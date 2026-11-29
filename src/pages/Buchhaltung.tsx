@@ -5,7 +5,7 @@ import { OffeneUmsaetze } from '../components/OffeneUmsaetze';
 import { AuszugImport } from '../components/AuszugImport';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, BookOpen, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, Gavel, Paperclip, Pencil, PiggyBank, Plus, Receipt, RefreshCw, Search, Sparkles, Trash2, Users, User, X } from 'lucide-react';
+import { BarChart3, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, Gavel, Paperclip, Pencil, PiggyBank, Plus, Receipt, RefreshCw, Search, Sparkles, Trash2, Users, User, X } from 'lucide-react';
 import { EntityTable, datum, eur, num } from '../components/EntityTable';
 import { db, insert, remove, update, type Row } from '../db';
 import { einheitLabel, einheitPerson, personLabel } from '../db/labels';
@@ -19,6 +19,7 @@ import { BELEGE_SQL, BuchungBelege } from '../components/BuchungBelege';
 import { DatevDialog } from '../components/DatevDialog';
 import { BuchenDialog } from '../components/BuchenDialog';
 import { Wiederkehrend } from '../components/Wiederkehrend';
+import { summeTeile, zahlungText, zahlungVerrechnung, zahlungenBuendeln } from '../logic/zahlungGruppen';
 import { BJ, aufteilungLoeschen, buchungLoeschen, loeschHinweis } from '../logic/buchung';
 import { buchungGesperrt, gesperrt, sperrText } from '../logic/abschluss';
 import { ruecklageMonate, ruecklageZeitraum } from '../logic/ruecklage';
@@ -96,6 +97,7 @@ export function JournalPage() {
   const [schl, setSchl] = useState<Record<number, string>>({});   // Verteilerschlüssel je Konto für „Alle Einheiten“
   const [proSeite, setProSeite] = useState(100);
   const [seiteNr, setSeiteNr] = useState(0);
+  const [aufgeklappt, setAufgeklappt] = useState<Set<string>>(new Set());
 
   useEffect(() => { db.select(kontoOptions).then(setKonten); }, []);
   // Jahr mit Buchungen zeigen: hat das gewählte Jahr keine, das neueste Jahr mit Buchungen wählen
@@ -174,11 +176,13 @@ export function JournalPage() {
   /** „Alle Einheiten“ mit dem Schlüssel, nach dem die Abrechnung den Betrag verteilt */
   const alleText = (r: Row) => (r.buchungskonto_id && schl[r.buchungskonto_id] ? `Alle · ${schl[r.buchungskonto_id]}` : 'Alle Einheiten');
   // Seitenweise anzeigen (0 = alle)
-  const seiten = proSeite ? Math.max(1, Math.ceil(rows.length / proSeite)) : 1;
+  // Eine Überweisung, die auf mehrere offene Posten verrechnet wurde, steht als eine Zeile mit dem kompletten Betrag
+  const zahlungen = zahlungenBuendeln(rows);
+  const seiten = proSeite ? Math.max(1, Math.ceil(zahlungen.length / proSeite)) : 1;
   const seiteJetzt = Math.min(seiteNr, seiten - 1);
   const seiteAb = proSeite ? seiteJetzt * proSeite : 0;
   // Neueste Buchung oben; die Exporte bleiben chronologisch
-  const neuesteZuerst = [...rows].reverse();
+  const neuesteZuerst = [...zahlungen].reverse();
   const seite = proSeite ? neuesteZuerst.slice(seiteAb, seiteAb + proSeite) : neuesteZuerst;
   const spalten = 15 + (mitBank ? 2 : 0) + (fix ? 0 : 1);
   /** Einheit direkt in der Tabelle ändern („Alle Einheiten“ = ganzes Objekt) */
@@ -289,7 +293,7 @@ export function JournalPage() {
     const zeitraum = `Zeitraum ${monat ? `01.${mm}.${jahr} bis ${bis}.${mm}.${jahr}` : `01.01.${jahr} bis 31.12.${jahr}`}${kontoText ? ` · nur Konten ${kontoText}` : ''}`;
     const name = objekt !== '' ? o.name ?? bez : 'Alle Liegenschaften';
     await ablegen(await einnahmenOderAusgabenPdf({ art, objekt: name, adresse: [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), zeitraum, mitLiegenschaft: objekt === '',
-      buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, objekt: r.objekt, einheit: r.einheit, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer' })) }),
+      buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, objekt: r.objekt, einheit: r.einheit, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer', bankumsatz_id: r.bankumsatz_id, sollstellung_id: r.sollstellung_id })) }),
       `${art} ${name} ${monat ? mm + '-' : ''}${jahr}.pdf`.replace(/\s+/g, ' '));
   };
 
@@ -304,13 +308,87 @@ export function JournalPage() {
       const zeitraum = `Zeitraum ${monat ? `01.${mm}.${jahr} bis ${bis}.${mm}.${jahr}` : `01.01.${jahr} bis 31.12.${jahr}`}${kontoText ? ` · nur Konten ${kontoText}` : ''}`;
       await ablegen(await einnahmenAusgabenPdf({ objekt: o.name ?? bez, adresse: [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), zeitraum,
         anlage: monat ? '' : `Anlage zur ${o.verwaltungsart === 'WEG' ? 'Hausgeldabrechnung' : 'Eigentümerabrechnung'} ${jahr}`,
-        buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, einheit: r.einheit, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer' })) }),
+        buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, einheit: r.einheit, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer', bankumsatz_id: r.bankumsatz_id, sollstellung_id: r.sollstellung_id })) }),
         `Einnahmen und Ausgaben ${o.name ?? ''} ${monat ? mm + '-' : ''}${jahr}.pdf`.replace(/\s+/g, ' '));
     } else {
       await ablegen(await listePdf('Buchungsjournal', bez, head,
         rows.map((r) => [String(r.id), dDatum(r.datum), r.objekt ?? '', `${r.nummer ?? ''} ${r.konto ?? 'ohne Konto'}`, r.firma ?? '', r.text ?? '', r.betrag < 0 ? geld(-r.betrag) : '', r.betrag > 0 ? geld(r.betrag) : '']),
         [['', '', '', '', '', 'Summe', geld(soll), geld(haben)]], [6, 7]), `Buchungsjournal ${bez}.pdf`);
     }
+  };
+
+  /** Eine Buchungszeile; teil = Teil einer auf mehrere Posten verrechneten Zahlung (unter der Summenzeile) */
+  const zeile = (r: Row, teil = false): ReactNode[] => { const st = bankStatus(r, saldoTag); const pu = passendU[r.id] ?? []; const wer = r.firma ?? (r.betrag > 0 ? (r.person || r.einheit_person) : null); return [
+              <tr key={r.id} className={[mitBank && st === 'ohne' ? 'ks-rot' : '', teil ? 'zahlung-teil' : ''].filter(Boolean).join(' ')} title={teil ? `Buchung ${r.id}: Teil der Zahlung darüber` : `Buchung ${r.id}`}>
+                <td className="wahl"><input type="checkbox" checked={wahl.has(r.id)} onChange={() => setWahl((w) => { const n = new Set(w); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} /></td>
+                {mitBank && <td><i className={'ks-dot ' + ({ bank: 'gruen', ohne: 'rot', bar: 'grau', vorher: 'leer' } as const)[st]} title={STATUS_TEXT[st]} /></td>}
+                <td className="ea-konto">{r.nummer ? <span title={`${r.nummer} ${r.konto}`}><b className="ea-nr">{r.nummer}</b><span className="ea-kurz">{r.konto}</span></span> : <span className="tag">ohne Konto</span>}</td>
+                <td className="nowrap">{datum(r.datum)}</td>
+                <td className="num"><span className={'ea-betrag ' + (r.betrag < 0 ? 'neg' : 'pos')}>{eur(Number(r.betrag))}</span></td>
+                {!fix && <td className="ea-kurz-zelle" title={r.objekt ?? ''}>{r.objekt}</td>}
+                <td className="nowrap">{fix && !r.aufteilung && !r.sollstellung_id
+                  ? <select className={'ea-einheit' + (r.einheit_id ? ' einzeln' : '')} value={r.einheit_id ?? ''} title="Einheit ändern" onChange={(e) => einheitSetzen(r, e.target.value)}>
+                      <option value="">{alleText(r)}</option>{einheiten.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</select>
+                  : <span className={'ea-einheit fest' + (r.einheit_id ? ' einzeln' : '')}>{r.einheit ?? alleText(r)}</span>}
+                  {r.aufteilung ? <span className="tag teil-tag" title={`Teil ${r.teil_nr} von ${r.teile_n} einer Aufteilung über ${eur(Math.abs(Number(r.teile_summe)))}`}>Teil {r.teil_nr}/{r.teile_n}</span> : ''}</td>
+                <td className="nowrap">{r.mwst_satz == null ? <span className="muted">–</span> : Number(r.mwst_satz) ? `${String(r.mwst_satz).replace('.', ',')} % MwSt` : 'ohne MwSt'}</td>
+                <td className="nowrap">{r.zeitraum_von || r.zeitraum_bis ? `${datum(r.zeitraum_von) || '…'} – ${datum(r.zeitraum_bis) || '…'}` : ''}</td>
+                <td className="ea-kurz-zelle" title={wer ?? ''}>{wer ?? ''}</td>
+                <td>{r.abr_jahr}</td>
+                <td className="ea-kurz-zelle" title={r.rechnungsnr ?? ''}>{r.rechnungsnr ?? ''}</td>
+                <td className="ea-text" title={r.text ?? ''}>{r.text}{!mitBank && r.bankumsatz_id ? <span className="muted"> · Bank</span> : ''}</td>
+                <td className="nowrap">{datum(r.rechnungsdatum)}</td>
+                <td className="nowrap"><button className={'ea-beleg ' + (r.belege ? 'hat' : 'kein')} title={r.belege ? `${r.belege} Beleg(e) ansehen oder anhängen` : 'Beleg anhängen'} onClick={() => setBelegFuer(r)}>
+                  {r.belege ? <><Paperclip size={12} />{r.belege === 1 ? '1 Beleg' : `${r.belege} Belege`}</> : 'Kein Beleg'}</button></td>
+                {mitBank && <td className="nowrap">{st === 'bank' ? <span className="pill ks-pill-gruen">Bank{r.bankumsatz_datum ? ` · ${datum(r.bankumsatz_datum)}` : ''}</span>
+                  : st === 'bar' ? <button className="pill ks-pill-grau" title="Bewusst ohne Bankkonto. Klicken, um es wieder als Bankzahlung zu führen." onClick={() => bankAktion(() => barSetzen(Number(r.id), false), `Buchung ${r.id} wird wieder als Bankzahlung geführt.`)}>bar</button>
+                  : st === 'vorher' ? <span className="muted small" title="Liegt vor dem ersten erfassten Kontoumsatz und steckt im Anfangssaldo">vor Kontostart</span>
+                  : <span className="pill ks-pill-rot">kein Kontoumsatz</span>}</td>}
+                <td className="actions nowrap">
+                  <button className="icon-btn" title="Buchung bearbeiten" onClick={() => bearbeiten(r)}><Pencil size={15} /></button>
+                  <button className="icon-btn" title="Buchung löschen" onClick={() => loeschen(r)}><Trash2 size={15} /></button></td>
+              </tr>,
+              mitBank && st === 'ohne' && <tr key={r.id + 'h'} className="ks-rot"><td /><td /><td colSpan={spalten - 2}>
+                <div className="ks-hinweis">{pu.length
+                  ? <span><b>Diese Buchung gibt es schon auf dem Konto:</b> Kontoumsatz vom {datum(pu[0].datum)}, {eur(Number(pu[0].betrag))}, „{[pu[0].gegenpartei, pu[0].verwendungszweck].filter(Boolean).join(' · ')}“ ist noch offen.{pu.length > 1 ? ` ${pu.length - 1} weitere passen ebenfalls.` : ''} Ohne Verbinden würde die Zahlung beim Zuordnen ein zweites Mal gebucht.</span>
+                  : <span>Noch kein passender Kontoumsatz (gleicher Betrag, bis {20} Tage Abstand). Sobald der Kontoauszug eingelesen ist, erscheint hier „Verbinden“. Bar oder ohne Bank bezahlt? Dann so kennzeichnen.</span>}
+                  <span className="grow" />
+                  {pu.length > 0 && <button className="primary small-btn" onClick={() => bankAktion(() => verbinden(Number(r.id), Number(pu[0].id)), `Buchung ${r.id} mit dem Kontoumsatz vom ${datum(pu[0].datum)} verbunden. Die Zahlung zählt nur einmal.`)}>Verbinden</button>}
+                  <button className="small-btn" onClick={() => bankAktion(() => barSetzen(Number(r.id), true), `Buchung ${r.id} als bar / ohne Bank gekennzeichnet. Sie zählt nicht im Kontostand.`)}>Bar / ohne Bank</button>
+                </div></td></tr>,
+            ];
+  };
+  /** Eine Überweisung, die auf mehrere offene Posten verrechnet wurde: eine Zeile mit dem kompletten Betrag, aufklappbar */
+  const summenZeile = (g: Row[]): ReactNode => {
+    const r = g[0], st = bankStatus(r, saldoTag), auf = aufgeklappt.has(String(r.id)), ids = g.map((x) => x.id);
+    const alleGewaehlt = ids.every((id) => wahl.has(id));
+    const konten = [...new Set(g.map((x) => x.nummer ? `${x.nummer} ${x.konto}` : ''))];
+    const nr = [...new Set(g.map((x) => x.nummer).filter(Boolean))];
+    const einh = [...new Set(g.map((x) => x.einheit).filter(Boolean))];
+    const summe = summeTeile(g), wer = r.person || r.einheit_person;
+    const umschalten = () => setAufgeklappt((s) => { const n = new Set(s); const k = String(r.id); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+    return (
+      <tr key={'z' + r.id} className="zahlung-summe" title={`Zahlung über ${eur(summe)}, verrechnet auf ${g.length} Posten (Buchungen ${ids.join(', ')})`}>
+        <td className="wahl"><input type="checkbox" checked={alleGewaehlt} onChange={() => setWahl((w) => { const n = new Set(w); for (const id of ids) { if (alleGewaehlt) n.delete(id); else n.add(id); } return n; })} /></td>
+        {mitBank && <td><i className={'ks-dot ' + ({ bank: 'gruen', ohne: 'rot', bar: 'grau', vorher: 'leer' } as const)[st]} title={STATUS_TEXT[st]} /></td>}
+        <td className="ea-konto">{konten.length === 1 && nr.length ? <span title={konten[0]}><b className="ea-nr">{r.nummer}</b><span className="ea-kurz">{r.konto}</span></span>
+          : <span title={konten.join('\n')}><b className="ea-nr">{nr.join(' + ')}</b><span className="ea-kurz">mehrere Konten</span></span>}</td>
+        <td className="nowrap">{datum(r.datum)}</td>
+        <td className="num"><span className={'ea-betrag ' + (summe < 0 ? 'neg' : 'pos')}>{eur(summe)}</span></td>
+        {!fix && <td className="ea-kurz-zelle" title={r.objekt ?? ''}>{r.objekt}</td>}
+        <td className="nowrap"><span className={'ea-einheit fest' + (einh.length ? ' einzeln' : '')}>{einh.join(', ') || alleText(r)}</span>
+          <button className="tag teil-tag zahlung-auf" onClick={umschalten} title={zahlungVerrechnung(g, eur)}>{auf ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{g.length} Posten</button></td>
+        <td className="nowrap"><span className="muted">–</span></td>
+        <td />
+        <td className="ea-kurz-zelle" title={wer ?? ''}>{wer ?? ''}</td>
+        <td>{[...new Set(g.map((x) => x.abr_jahr))].join(', ')}</td>
+        <td />
+        <td className="ea-text" title={`${zahlungText(g)}\n${zahlungVerrechnung(g, eur)}`}>{zahlungText(g)}</td>
+        <td />
+        <td />
+        {mitBank && <td className="nowrap">{st === 'bank' ? <span className="pill ks-pill-gruen">Bank{r.bankumsatz_datum ? ` · ${datum(r.bankumsatz_datum)}` : ''}</span> : ''}</td>}
+        <td className="actions nowrap"><button className="icon-btn" title={auf ? 'Verrechnung zuklappen' : 'Verrechnung auf die Posten zeigen'} onClick={umschalten}>{auf ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
+      </tr>);
   };
 
   return (
@@ -399,51 +477,13 @@ export function JournalPage() {
               onChange={(e) => setWahl(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>{mitBank && <th className="ks-dot-sp" title="Bankstatus" />}
               <th>Konto</th><th>Datum</th><th className="num">Betrag</th>{!fix && <th>Liegenschaft</th>}<th>Einheiten</th><th>MwSt</th><th>Leistungszeitraum</th><th>Lieferant / Zahler</th>
               <th title="Abrechnungsjahr">Abr.-Jahr</th><th>Rechnungs-Nr.</th><th>Buchungstext</th><th>Re.-Datum</th><th>Beleg</th>{mitBank && <th>Bank</th>}<th /></tr></thead>
-            <tbody>{seite.map((r) => { const st = bankStatus(r, saldoTag); const pu = passendU[r.id] ?? []; const wer = r.firma ?? (r.betrag > 0 ? (r.person || r.einheit_person) : null); return [
-              <tr key={r.id} className={mitBank && st === 'ohne' ? 'ks-rot' : ''} title={`Buchung ${r.id}`}>
-                <td className="wahl"><input type="checkbox" checked={wahl.has(r.id)} onChange={() => setWahl((w) => { const n = new Set(w); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} /></td>
-                {mitBank && <td><i className={'ks-dot ' + ({ bank: 'gruen', ohne: 'rot', bar: 'grau', vorher: 'leer' } as const)[st]} title={STATUS_TEXT[st]} /></td>}
-                <td className="ea-konto">{r.nummer ? <span title={`${r.nummer} ${r.konto}`}><b className="ea-nr">{r.nummer}</b><span className="ea-kurz">{r.konto}</span></span> : <span className="tag">ohne Konto</span>}</td>
-                <td className="nowrap">{datum(r.datum)}</td>
-                <td className="num"><span className={'ea-betrag ' + (r.betrag < 0 ? 'neg' : 'pos')}>{eur(Number(r.betrag))}</span></td>
-                {!fix && <td className="ea-kurz-zelle" title={r.objekt ?? ''}>{r.objekt}</td>}
-                <td className="nowrap">{fix && !r.aufteilung && !r.sollstellung_id
-                  ? <select className={'ea-einheit' + (r.einheit_id ? ' einzeln' : '')} value={r.einheit_id ?? ''} title="Einheit ändern" onChange={(e) => einheitSetzen(r, e.target.value)}>
-                      <option value="">{alleText(r)}</option>{einheiten.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</select>
-                  : <span className={'ea-einheit fest' + (r.einheit_id ? ' einzeln' : '')}>{r.einheit ?? alleText(r)}</span>}
-                  {r.aufteilung ? <span className="tag teil-tag" title={`Teil ${r.teil_nr} von ${r.teile_n} einer Aufteilung über ${eur(Math.abs(Number(r.teile_summe)))}`}>Teil {r.teil_nr}/{r.teile_n}</span> : ''}</td>
-                <td className="nowrap">{r.mwst_satz == null ? <span className="muted">–</span> : Number(r.mwst_satz) ? `${String(r.mwst_satz).replace('.', ',')} % MwSt` : 'ohne MwSt'}</td>
-                <td className="nowrap">{r.zeitraum_von || r.zeitraum_bis ? `${datum(r.zeitraum_von) || '…'} – ${datum(r.zeitraum_bis) || '…'}` : ''}</td>
-                <td className="ea-kurz-zelle" title={wer ?? ''}>{wer ?? ''}</td>
-                <td>{r.abr_jahr}</td>
-                <td className="ea-kurz-zelle" title={r.rechnungsnr ?? ''}>{r.rechnungsnr ?? ''}</td>
-                <td className="ea-text" title={r.text ?? ''}>{r.text}{!mitBank && r.bankumsatz_id ? <span className="muted"> · Bank</span> : ''}</td>
-                <td className="nowrap">{datum(r.rechnungsdatum)}</td>
-                <td className="nowrap"><button className={'ea-beleg ' + (r.belege ? 'hat' : 'kein')} title={r.belege ? `${r.belege} Beleg(e) ansehen oder anhängen` : 'Beleg anhängen'} onClick={() => setBelegFuer(r)}>
-                  {r.belege ? <><Paperclip size={12} />{r.belege === 1 ? '1 Beleg' : `${r.belege} Belege`}</> : 'Kein Beleg'}</button></td>
-                {mitBank && <td className="nowrap">{st === 'bank' ? <span className="pill ks-pill-gruen">Bank{r.bankumsatz_datum ? ` · ${datum(r.bankumsatz_datum)}` : ''}</span>
-                  : st === 'bar' ? <button className="pill ks-pill-grau" title="Bewusst ohne Bankkonto. Klicken, um es wieder als Bankzahlung zu führen." onClick={() => bankAktion(() => barSetzen(Number(r.id), false), `Buchung ${r.id} wird wieder als Bankzahlung geführt.`)}>bar</button>
-                  : st === 'vorher' ? <span className="muted small" title="Liegt vor dem ersten erfassten Kontoumsatz und steckt im Anfangssaldo">vor Kontostart</span>
-                  : <span className="pill ks-pill-rot">kein Kontoumsatz</span>}</td>}
-                <td className="actions nowrap">
-                  <button className="icon-btn" title="Buchung bearbeiten" onClick={() => bearbeiten(r)}><Pencil size={15} /></button>
-                  <button className="icon-btn" title="Buchung löschen" onClick={() => loeschen(r)}><Trash2 size={15} /></button></td>
-              </tr>,
-              mitBank && st === 'ohne' && <tr key={r.id + 'h'} className="ks-rot"><td /><td /><td colSpan={spalten - 2}>
-                <div className="ks-hinweis">{pu.length
-                  ? <span><b>Diese Buchung gibt es schon auf dem Konto:</b> Kontoumsatz vom {datum(pu[0].datum)}, {eur(Number(pu[0].betrag))}, „{[pu[0].gegenpartei, pu[0].verwendungszweck].filter(Boolean).join(' · ')}“ ist noch offen.{pu.length > 1 ? ` ${pu.length - 1} weitere passen ebenfalls.` : ''} Ohne Verbinden würde die Zahlung beim Zuordnen ein zweites Mal gebucht.</span>
-                  : <span>Noch kein passender Kontoumsatz (gleicher Betrag, bis {20} Tage Abstand). Sobald der Kontoauszug eingelesen ist, erscheint hier „Verbinden“. Bar oder ohne Bank bezahlt? Dann so kennzeichnen.</span>}
-                  <span className="grow" />
-                  {pu.length > 0 && <button className="primary small-btn" onClick={() => bankAktion(() => verbinden(Number(r.id), Number(pu[0].id)), `Buchung ${r.id} mit dem Kontoumsatz vom ${datum(pu[0].datum)} verbunden. Die Zahlung zählt nur einmal.`)}>Verbinden</button>}
-                  <button className="small-btn" onClick={() => bankAktion(() => barSetzen(Number(r.id), true), `Buchung ${r.id} als bar / ohne Bank gekennzeichnet. Sie zählt nicht im Kontostand.`)}>Bar / ohne Bank</button>
-                </div></td></tr>,
-            ]; })}
+            <tbody>{seite.flatMap((g) => g.length === 1 ? zeile(g[0]) : [summenZeile(g), ...(aufgeklappt.has(String(g[0].id)) ? g.flatMap((r) => zeile(r, true)) : [])])}
             </tbody>
           </table></div>
           <div className="ea-fuss">
             <label className="inline">Einträge pro Seite <select value={proSeite} onChange={(e) => { setProSeite(Number(e.target.value)); setSeiteNr(0); }}>
               {[25, 50, 100, 250, 0].map((n) => <option key={n} value={n}>{n || 'Alle'}</option>)}</select></label>
-            <span className="muted small">{rows.length > seite.length ? `${seiteAb + 1}–${seiteAb + seite.length} von ${rows.length}` : `${rows.length} Buchungen`}</span>
+            <span className="muted small">{zahlungen.length > seite.length ? `${seiteAb + 1}–${seiteAb + seite.length} von ${zahlungen.length}` : `${zahlungen.length} ${zahlungen.length === rows.length ? 'Buchungen' : `Einträge (${rows.length} Buchungen)`}`}</span>
             {seiten > 1 && <span className="ea-blaettern">
               <button className="icon-btn" title="Vorherige Seite" disabled={seiteJetzt === 0} onClick={() => setSeiteNr(seiteJetzt - 1)}><ChevronLeft size={16} /></button>
               <span className="small">Seite {seiteJetzt + 1} von {seiten}</span>

@@ -6,6 +6,7 @@ import { briefpapierLaden, type Briefpapier } from './briefpapier';
 import { unterschriftLaden, type Unterschrift } from './unterschrift';
 import { logoPng } from '../components/logoPfade';
 import { SCHRIFT, pdfSchriftLaden, schriftEinbinden } from './pdfSchrift';
+import { summeTeile, zahlungText, zahlungVerrechnung, zahlungenBuendeln } from '../logic/zahlungGruppen';
 
 export interface Absender { name: string; strasse?: string; plz?: string; ort?: string; telefon?: string; email?: string; briefpapier?: Briefpapier | null; unterschrift?: Unterschrift | null; logo?: string | null }
 
@@ -402,7 +403,7 @@ export function csv(head: string[], rows: (string | number | null | undefined)[]
 }
 
 /** Einnahmen und Ausgaben einer Liegenschaft auf dem Briefpapier, gegliedert nach Buchungskonten (Anlage zur Jahresabrechnung) */
-export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string; zeitraum: string; anlage?: string; buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; einheit?: string | null; betrag: number; eigentuemer?: boolean }[] }): Promise<Uint8Array> {
+export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string; zeitraum: string; anlage?: string; buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; einheit?: string | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null }[] }): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
   b.berichtKopf('Einnahmen und Ausgaben', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum, p.anlage ?? ''], new Date().toISOString().slice(0, 10));
   // Auszahlungen an den Eigentümer (Mietverwaltung) sind keine Ausgaben: eigener Block unter dem Ergebnis
@@ -424,7 +425,8 @@ export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string
     for (const x of z) { const k = x.datum.slice(0, 7); if (!monate.has(k)) monate.set(k, []); monate.get(k)!.push(x); }
     return { titel, summe: geld(summe(z)), zeilen: [...monate].map(([k, mz]) => {
       const einh = [...new Set(mz.map((x) => x.einheit).filter(Boolean))] as string[];
-      return [`${MON[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`, `${mz.length} ${mz.length === 1 ? 'Zahlung' : 'Zahlungen'}`, einh.length ? einh.join(', ') : '–', geld(summe(mz))];
+      const n = zahlungenBuendeln(mz).length;
+      return [`${MON[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`, `${n} ${n === 1 ? 'Zahlung' : 'Zahlungen'}`, einh.length ? einh.join(', ') : '–', geld(summe(mz))];
     }) };
   });
   const ausGruppen = nachKonto(aus).map(([titel, z]) => ({ titel, summe: geld(summe(z)),
@@ -469,7 +471,7 @@ export async function stammblattPdf(titel: string, zeilen: string[], gruppen: { 
 /** Nur Einnahmen oder nur Ausgaben als Liste auf dem Briefpapier: je Buchungskonto die Summe, darunter jede einzelne Buchung.
  *  Auszahlungen an den / Einzahlungen vom Eigentümer sind weder Einnahmen noch Ausgaben und stehen nicht in der Liste. */
 export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben'; objekt: string; adresse?: string; zeitraum: string; mitLiegenschaft?: boolean;
-  buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; objekt?: string | null; einheit?: string | null; betrag: number; eigentuemer?: boolean }[] }): Promise<Uint8Array> {
+  buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; objekt?: string | null; einheit?: string | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null }[] }): Promise<Uint8Array> {
   const ein = p.art === 'Einnahmen';
   const b = new Brief(await absender()).neuerBrief();
   b.berichtKopf(p.art, [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum], new Date().toISOString().slice(0, 10));
@@ -478,10 +480,14 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
   const summe = liste.reduce((a, x) => a + Math.abs(x.betrag), 0);
   const m = new Map<string, typeof liste>();
   for (const x of [...liste].sort((a, c) => a.konto.localeCompare(c.konto, 'de', { numeric: true }) || a.datum.localeCompare(c.datum))) { if (!m.has(x.konto)) m.set(x.konto, []); m.get(x.konto)!.push(x); }
-  b.kennzahlen([[`Summe ${p.art}`, geld(summe)], ['Buchungen', String(liste.length)], ['Buchungskonten', String(m.size)]], 0);
+  // Eine Überweisung, die auf mehrere Monate verrechnet wurde, steht als eine Zeile mit dem kompletten Betrag
+  const buendel = new Map([...m].map(([k, z]) => [k, zahlungenBuendeln(z)] as const));
+  const anzahl = [...buendel.values()].reduce((a, l) => a + l.length, 0);
+  b.kennzahlen([[`Summe ${p.art}`, geld(summe)], [ein ? 'Zahlungen' : 'Buchungen', String(anzahl)], ['Buchungskonten', String(m.size)]], 0);
   const wo = (x: (typeof liste)[number]) => (p.mitLiegenschaft ? [x.objekt, x.einheit].filter(Boolean).join(' · ') : x.einheit ?? '') || (ein ? '' : 'alle');
-  const gruppen = [...m].map(([titel, z]) => ({ titel, summe: geld(z.reduce((a, x) => a + Math.abs(x.betrag), 0)),
-    zeilen: z.map((x) => [dDatum(x.datum), [x.firma, x.text].filter(Boolean).join(' · ') || '–', wo(x), geld(Math.abs(x.betrag))]) }));
+  const gruppen = [...buendel].map(([titel, z]) => ({ titel, summe: geld(z.flat().reduce((a, x) => a + Math.abs(x.betrag), 0)),
+    zeilen: z.map((t) => { const x = t[0]; const v = zahlungVerrechnung(t, geld);
+      return [dDatum(x.datum), [x.firma, zahlungText(t)].filter(Boolean).join(' · ') + (v ? `\n${v}` : '') || '–', [...new Set(t.map(wo))].join(', '), geld(Math.abs(summeTeile(t)))]; }) }));
   if (liste.length) {
     b.gruppenTabelle(['Datum', ein ? 'Zahler / Buchungstext' : 'Unternehmen / Buchungstext', p.mitLiegenschaft ? 'Liegenschaft · Einheit' : 'Einheit', 'Betrag'], gruppen, geld(summe),
       p.mitLiegenschaft ? [22, 80, 42, 26] : [22, 98, 24, 26], ein ? [91, 140, 104] : [176, 138, 74]);
