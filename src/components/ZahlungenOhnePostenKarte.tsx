@@ -30,10 +30,25 @@ export function ZahlungenOhnePostenKarte({ objekt, jahr, liste, gesperrt, onChan
     } catch (e) { setFehler(String((e as Error)?.message ?? e)); }
     setBusy(false);
   }
+  /** Alle Zahlungen mit gewähltem Zahler auf einmal neu zuordnen (je Bankumsatz einmal) */
+  async function alleZuordnen() {
+    const l = liste.filter((z) => Number(wahl[z.buchungId]));
+    const je = new Map<number, ZahlungOhnePosten>();
+    for (const z of l) if (!je.has(z.bankumsatzId)) je.set(z.bankumsatzId, z);
+    if (!je.size || !window.confirm(`${je.size} Zahlung(en) dem jeweils gewählten Zahler neu zuordnen?\n\nJede Zahlung wird auf die offenen Posten des Zahlers verteilt (älteste zuerst oder der Monat aus dem Verwendungszweck).`)) return;
+    setFehler(''); setBusy(true);
+    let n = 0;
+    try {
+      for (const z of je.values()) { await zahlungNeuZuordnen(z.bankumsatzId, Number(wahl[z.buchungId])); n++; }
+      onChanged(`${n} Zahlung(en) neu zugeordnet.`);
+    } catch (e) { setFehler(`${n} zugeordnet, dann Fehler: ${String((e as Error)?.message ?? e)}`); if (n) onChanged(`${n} Zahlung(en) neu zugeordnet.`); }
+    setBusy(false);
+  }
   const gruppen = [...new Set(personen.map((p) => p.gruppe))];
   return (
     <section className="card abr-uebersicht">
-      <div className="card-head"><h2 className="title-ico"><AlertTriangle size={20} />Zahlungen ohne offenen Posten {jahr}</h2></div>
+      <div className="card-head"><h2 className="title-ico"><AlertTriangle size={20} />Zahlungen ohne offenen Posten {jahr}</h2>
+        {liste.filter((z) => Number(wahl[z.buchungId])).length > 1 && <button className="primary small-btn" disabled={gesperrt || busy} onClick={alleZuordnen}>Alle mit Zahler neu zuordnen</button>}</div>
       <p className="muted small">Diese Zahlungseingänge sind keinem Hausgeld- bzw. Miet-Posten zugeordnet. Meist wurde beim Zuordnen eine falsche Person gewählt
         oder die Zahlung frei gebucht. Dann steht beim eigentlichen Zahler eine Forderung offen, obwohl das Geld auf dem Konto ist. Mit „Neu zuordnen“ wird die Zahlung
         auf die offenen Posten des gewählten Eigentümers bzw. Mieters verteilt (älteste zuerst oder der Monat aus dem Verwendungszweck).

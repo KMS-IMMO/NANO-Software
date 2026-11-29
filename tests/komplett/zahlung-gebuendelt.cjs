@@ -81,6 +81,29 @@ const { chromium } = require('playwright');
   ok('PDF: eine Zahlung über 350,00 € mit beiden Monaten', t.includes('Hausgeld 11/2025 + 12/2025: Mona Bündel') && t.includes('350,00'), t.slice(0, 300));
   ok('PDF: Verrechnung steht darunter', t.includes('verrechnet: 11/2025 250,00 € · 12/2025 100,00 €'));
   ok('PDF: Teilbeträge nicht als eigene Zeilen', !t.includes('Hausgeld 2025-11: Mona Bündel'));
+  // Gelöste Bankzahlungen (Posten gelöscht und neu gestellt) mit einem Klick wieder zuordnen
+  const l = await p.evaluate(async () => {
+    const { db, insert } = await import('/src/db/index.ts');
+    const { zuordnenPerson } = await import('/src/logic/bank.ts');
+    const o = await insert('objekte', { verwaltungsart: 'WEG', name: 'Lösehaus Test', strasse: 'Weg 1', plz: '50667', ort: 'Köln' });
+    const e = await insert('einheiten', { objekt_id: o, nummer: 'EG' });
+    const pe = await insert('personen', { rolle: 'Eigentümer', vorname: 'Lea', nachname: 'Löser' });
+    await insert('eigentum', { einheit_id: e, person_id: pe, von: '2020-01-01' });
+    const k = await insert('bankkonten', { objekt_id: o, name: 'Konto Lösehaus' });
+    const s = [];
+    for (const m of ['03', '04']) s.push(await insert('sollstellungen', { einheit_id: e, person_id: pe, monat: `2025-${m}`, art: 'Hausgeld', betrag: 300, faellig: `2025-${m}-03` }));
+    for (const m of ['03', '04']) { const u = await insert('bankumsaetze', { bankkonto_id: k, datum: `2025-${m}-02`, betrag: 300, gegenpartei: 'Lea Löser', verwendungszweck: 'Hausgeld' });
+      await zuordnenPerson((await db.select('SELECT * FROM bankumsaetze WHERE id = $1', [u]))[0], pe); }
+    await db.execute(`UPDATE buchungen SET sollstellung_id = NULL WHERE sollstellung_id IN (${s.join(',')})`);
+    return { o, s };
+  });
+  await p.goto('http://localhost:5179/#/weg-abrechnung'); await p.waitForTimeout(2500);
+  await p.locator('select').first().selectOption({ label: 'Lösehaus Test' }); await p.locator('select.jahr-wahl').first().selectOption('2025'); await p.waitForTimeout(3500);
+  const karte = p.locator('section:has(h2:has-text("Zahlungen ohne offenen Posten"))');
+  ok('Karte zeigt beide gelösten Zahlungen', await karte.locator('tbody tr').count() === 2, await karte.locator('tbody tr').count());
+  await karte.getByRole('button', { name: 'Alle mit Zahler neu zuordnen' }).click(); await p.waitForTimeout(3500);
+  const nachher = await p.evaluate(async (s) => { const { db } = await import('/src/db/index.ts'); return db.select(`SELECT COUNT(*) AS n FROM buchungen WHERE sollstellung_id IN (${s.join(',')})`); }, l.s);
+  ok('„Alle mit Zahler neu zuordnen“: beide Posten wieder bezahlt', Number(nachher[0].n) === 2 && await karte.count() === 0, JSON.stringify(nachher));
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 2).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + e.message); process.exit(1); });
