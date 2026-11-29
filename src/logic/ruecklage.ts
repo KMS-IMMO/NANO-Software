@@ -14,10 +14,15 @@ async function bewegungen(objektId: number, nach: string, bis: string): Promise<
       JOIN buchungskonten k ON k.id = b.buchungskonto_id WHERE k.nummer = $1 AND b.objekt_id = $2 AND b.datum > $3 AND b.datum <= $4`,
     [nr, objektId, nach, bis]))[0].x));
   // Tatsächlich gezahlt: Rücklagenanteil jedes Hausgeld-Postens im Verhältnis der bis zum Stichtag gezahlten Summe
-  const zufIst = Number((await db.select(`SELECT COALESCE(SUM(h.davon_ruecklage * MIN(1.0, MAX(0.0,
-        COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id AND b.datum <= $3), 0)) / s.betrag)), 0) AS x FROM sollstellungen s
+  // Wird die Rücklage getrennt überwiesen (eigener Posten „Rücklage“ im Monat), zählt, was auf diesen Posten gezahlt ist.
+  const zufIst = Number((await db.select(`SELECT COALESCE(SUM(CASE WHEN r.id IS NOT NULL
+        THEN MIN(r.betrag, MAX(0.0, COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = r.id AND b.datum <= $3), 0)))
+        ELSE h.davon_ruecklage * MIN(1.0, MAX(0.0, COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id AND b.datum <= $3), 0)) / s.betrag) END), 0) AS x
+      FROM sollstellungen s
       JOIN hausgeld h ON h.id = (SELECT h2.id FROM hausgeld h2 WHERE h2.einheit_id = s.einheit_id AND h2.gueltig_ab <= s.monat || '-01' ORDER BY h2.gueltig_ab DESC LIMIT 1)
       JOIN einheiten e ON e.id = s.einheit_id
+      LEFT JOIN sollstellungen r ON r.id = (SELECT r2.id FROM sollstellungen r2 WHERE r2.einheit_id = s.einheit_id AND COALESCE(r2.person_id, 0) = COALESCE(s.person_id, 0)
+        AND r2.monat = s.monat AND r2.art = 'Rücklage' AND r2.vertrag_id IS NULL AND r2.betrag > 0 LIMIT 1)
       WHERE s.art = 'Hausgeld' AND s.betrag > 0 AND e.objekt_id = $1 AND s.monat || '-01' > $2 AND s.monat || '-01' <= $3`, [objektId, nach, bis]))[0].x);
   return { zufuehrung: zuf, zufuehrungIst: Math.round(zufIst * 100) / 100, sonder: await konto('1260'), entnahme: await konto('1261'), zinsen: await konto('1262') };
 }

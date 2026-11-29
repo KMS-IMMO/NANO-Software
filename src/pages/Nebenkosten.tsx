@@ -83,7 +83,7 @@ export function NebenkostenPage() {
   async function vorschauPdf(entwurf: boolean): Promise<Uint8Array> {
     const o = objekte.find((x) => x.id === objekt)!;
     const b = new Brief(await absender());
-    for (const r of erg.filter((x) => x.nutzer.art === 'Mieter')) abrechnungPdf(b.neuerBrief(), o, jahr, r, await vermieter(r.einheit.id, jahr));
+    for (const r of erg.filter((x) => x.nutzer.art === 'Mieter')) abrechnungPdf(b.neuerBrief(), o, jahr, r, await vermieter(r.einheit.id, jahr), await mieterAnschrift(r.nutzer.person_id, o, r.nutzer.name));
     return (entwurf ? b.entwurf() : b).bytes();
   }
 
@@ -94,7 +94,7 @@ export function NebenkostenPage() {
       const abs = await absender();
       let n = 0, letzter = '';
       for (const r of erg.filter((x) => x.nutzer.art === 'Mieter')) {
-        letzter = await speichern(abrechnungPdf(new Brief(abs), o, jahr, r, await vermieter(r.einheit.id, jahr)).bytes(), `NK-Abrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`,
+        letzter = await speichern(abrechnungPdf(new Brief(abs), o, jahr, r, await vermieter(r.einheit.id, jahr), await mieterAnschrift(r.nutzer.person_id, o, r.nutzer.name)).seitenzahlen().bytes(), `NK-Abrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`,
           { bezug: 'Objekt', bezugId: o.id, ordner: [o.name, 'Nebenkostenabrechnungen', String(jahr)] });
         n++;
       }
@@ -253,14 +253,22 @@ export function NebenkostenPage() {
 const zahl = (s: string) => betragZahl(s) ?? 0;
 
 /** Eigentümer der Einheit am Jahresende (bei vermieteten WEG-Einheiten der Vermieter) */
+/** Anschrift des Mieters: Anrede und Name, eigene Anschrift falls eingetragen, sonst die der Liegenschaft */
+async function mieterAnschrift(personId: number | null, o: Row, ersatz: string): Promise<string[]> {
+  const p: Row = personId ? (await db.select('SELECT * FROM personen WHERE id = $1', [personId]))[0] ?? {} : {};
+  const name = [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' ');
+  const eigene = p.strasse && (p.plz || p.ort);
+  return [p.firma, name || (p.firma ? '' : ersatz), eigene ? p.strasse : o.strasse, eigene ? [p.plz, p.ort].filter(Boolean).join(' ') : [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean);
+}
+
 async function vermieter(einheitId: number, jahr: number): Promise<string> {
   const p = (await db.select(`SELECT p.* FROM eigentum ei JOIN personen p ON p.id = ei.person_id WHERE ei.einheit_id = $1
     AND (ei.von IS NULL OR ei.von <= $2) ORDER BY ei.von DESC LIMIT 1`, [einheitId, `${jahr}-12-31`]))[0];
   return p ? [p.firma, [p.vorname, p.nachname].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
 }
 
-function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentuemer: string): Brief {
-  b.kopf([r.nutzer.name, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
+function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentuemer: string, anschrift?: string[]): Brief {
+  b.kopf(anschrift ?? [r.nutzer.name, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
   b.betreff(`Betriebs- und Heizkostenabrechnung ${jahr}`);
   b.absatz(`Objekt: ${o.name}, ${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')} · Einheit ${r.einheit.nummer}${wid(o.objekt_nr, r.einheit.lfd_nr) ? ` (W-ID ${wid(o.objekt_nr, r.einheit.lfd_nr)})` : ''}` +
     `${r.einheit.flaeche ? `, ${num(r.einheit.flaeche)} m²` : ''}\nAbrechnungszeitraum: 01.01.${jahr} bis 31.12.${jahr} · Ihr Nutzungszeitraum: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)} (${r.nutzer.tage} Tage)`);
