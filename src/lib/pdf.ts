@@ -139,7 +139,7 @@ export class Brief {
       messen(body, false); messen(foot, true);
       this.doc.setFont(SCHRIFT(), 'bold'); this.doc.setFontSize(9.5);
       for (const i of Object.keys(breite).map(Number)) {
-        const kopf = Math.max(...head[i].split(/\s+/).map((w) => this.doc.getTextWidth(w))) + 3.8;
+        const kopf = this.doc.getTextWidth(head[i]) + 3.8;   // Spaltenkopf bleibt einzeilig wie bisher
         align[i].cellWidth = Math.max(breite[i], kopf);
       }
       this.doc.setFont(SCHRIFT(), 'normal'); this.doc.setFontSize(10.5);
