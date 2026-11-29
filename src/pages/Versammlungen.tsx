@@ -615,6 +615,7 @@ function Niederschrift({ vs, neu, busy, onAlle, onAbschliessen, onEinzeln }: { v
             const meine = vs.stimmen.find((s) => s.top_id === top.id && s.teilnehmer_id === t.id)?.stimme;
             return <div key={top.id} style={{ marginTop: 10 }}><b>TOP {top.nr} · {top.titel}</b>
               {top.notiz && <div className="grau">{top.notiz}</div>}
+              {top.beschluss && top.antrag ? <div className="grau" style={{ margin: '4px 0' }}><b>Beschlussantrag:</b> {top.antrag}</div> : null}
               {bs ? <div className={'bt' + (bs.ergebnis === 'Angenommen' ? '' : ' ab')}><b>Beschluss {bs.nummer}:</b> {top.beschluss_text || top.antrag || top.titel}<br />
                 <span className={'pp ' + (bs.ergebnis === 'Angenommen' ? 'j' : 'n')}>{bs.ergebnis} {bs.ja ?? 0} : {bs.nein ?? 0} : {bs.enthaltung ?? 0}</span>
                 {meine && <span className={'pp ' + (meine === 'Ja' ? 'j' : meine === 'Nein' ? 'n' : '')}>Ihre Stimme: {meine} {meine === 'Ja' ? '👍' : meine === 'Nein' ? '👎' : ''}</span>}</div>

@@ -112,17 +112,27 @@ export async function niederschriftPdf(vs: Versammlung, nurPersonen?: number[]):
     b.abschnitt('Tagesordnung und Beschlüsse');
     b.y += 2;
     for (const top of vs.tops) {
+      if (top.beschluss) { // Überschrift, Antrag und Beschluss möglichst auf derselben Seite
+        const bs = vs.beschluesse.find((x) => x.id === top.beschluss_id);
+        b.doc.setFontSize(9.8);
+        const zl = (x: string) => (b.doc.splitTextToSize(x, 160) as string[]).length;
+        b.platz(12 + (top.antrag ? zl(top.antrag) * 4.6 + 12 : 0) + (bs ? zl(top.beschluss_text || top.antrag || top.titel) * 4.6 + 18 : 0));
+        b.doc.setFontSize(10.5);
+      }
       topKopf(b, `TOP ${top.nr} · ${top.titel}`);
       if (top.notiz) klein(b, top.notiz, 45);
       if (top.beschluss) {
         const bs = vs.beschluesse.find((x) => x.id === top.beschluss_id);
         const e = ergebnis(top.id, vs);
         const meine = vs.stimmen.find((s) => s.top_id === top.id && s.teilnehmer_id === t.id)?.stimme;
+        // erst der Beschlussantrag aus der Einladung, darunter der gefasste Beschluss
+        if (top.antrag) kasten(b, [{ text: 'Beschlussantrag', fett: true, klein: true, farbe: [150, 112, 52] }, { text: top.antrag }], [250, 246, 238], [176, 138, 74]);
         if (!bs) { klein(b, 'Über diesen Punkt wurde nicht abgestimmt.'); continue; }
         const mea = v.zaehlung === 'MEA';
         const f = (n: number, k: number) => mea ? `${zahl(n)} MEA` : String(k);
         kasten(b, [
-          { text: `Beschluss ${bs.nummer ?? ''}: ${top.beschluss_text || top.antrag || top.titel}`, fett: false },
+          { text: `Beschluss ${bs.nummer ?? ''}`.trim(), fett: true, klein: true, farbe: bs.ergebnis === 'Angenommen' ? [30, 122, 60] : [180, 35, 24] },
+          { text: top.beschluss_text || top.antrag || top.titel, fett: false },
           ...(e.mehrheit !== 'einfach' ? [{ text: e.begruendung, fett: false, klein: true }] : []),
           { text: `${bs.ergebnis} · Ja ${f(e.ja, e.jaN)} · Nein ${f(e.nein, e.neinN)} · Enthaltung ${f(e.enthaltung, e.enthN)}${t.status === 'Anwesend' || t.status === 'Vertreten' ? ` · Ihre Stimme: ${meine ?? 'keine'}` : ''}`, fett: true,
             farbe: bs.ergebnis === 'Angenommen' ? [30, 122, 60] : [180, 35, 24], klein: true },
