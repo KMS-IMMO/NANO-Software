@@ -249,19 +249,25 @@ export function WegAbrechnungPage() {
       g.absatz(`${k.name}: ${teile.join(' ')}`, 3);
     }
     const anteil = (r: typeof erg[number], u: boolean) => r.zeilen.filter((z) => z.pos.umlagefaehig === u).reduce((a, z) => a + z.betrag, 0);
+    const summeAlle = (f: (r: typeof erg[number]) => number) => erg.reduce((a, r) => a + f(r), 0);
+    g.platz(40);
+    g.absatz('Verteilung auf die Einheiten (Vorschüsse ohne Zuführung zur Erhaltungsrücklage; Spitze: + Nachschuss, − Erstattung)', 1);
     g.tabelle(['Einheit', 'Eigentümer', 'umlagefähig', 'nicht umlagef.', 'Kostenanteil', 'Vorschüsse', 'Spitze'],
-      erg.map((r) => [r.einheit.nummer, r.nutzer.name, geld(anteil(r, true)), geld(anteil(r, false)), geld(r.summe), geld(r.vorschuss), saldoZelle(r.spitze, geld(r.spitze))]), undefined, 2);
+      erg.map((r) => [r.einheit.nummer, r.nutzer.name, geld(anteil(r, true)), geld(anteil(r, false)), geld(r.summe), geld(r.vorschuss), saldoZelle(r.spitze, geld(r.spitze))]),
+      [['Summe', '', geld(summeAlle((r) => anteil(r, true))), geld(summeAlle((r) => anteil(r, false))), geld(summeAlle((r) => r.summe)), geld(summeAlle((r) => r.vorschuss)), geld(summeAlle((r) => r.spitze))]], 2);
     g.betreff(`Vermögensbericht zum 31.12.${jahr}`);
+    // Gesamt-MEA der Liegenschaft; ist sie nicht eingetragen, die Summe der Einheiten (wie bei der Verteilung)
+    const meaGes = Number(o.gesamt_mea) || einheiten.reduce((a, e) => a + (Number(e.mea) || 0), 0);
     /** Erhaltungsrücklage: Anfangsbestand, Bewegungen, Endbestand und Veränderung (grün Zunahme, rot Abnahme); mit r zusätzlich der Anteil der Einheit nach MEA */
     const rlTabelle = (brief: Brief, r?: typeof erg[number]) => {
-      const q = r ? (Number(r.einheit.mea) || 0) / (Number(o.gesamt_mea) || 1) : 0;
+      const q = r && meaGes ? (Number(r.einheit.mea) || 0) / meaGes : 0;
       const st = verm.rlStart ?? 0, zu = verm.zufJahr ?? 0, so = verm.sonderJahr ?? 0, en = verm.entnahmeJahr ?? 0, zi = verm.zinsJahr ?? 0, ende = verm.ruecklage ?? 0, d = r2(ende - st);
       const a = r ? { st: r2(st * q), zu: r.ruecklageSoll, so: r2(so * q), en: r2(en * q), zi: r2(zi * q) } : null;
       const aEnde = a ? r2(a.st + a.zu + a.so - a.en + a.zi) : 0, aD = a ? r2(aEnde - a.st) : 0;
       const z = (t: string, g: number, x?: number) => (a ? [t, geld(g), x === undefined ? '' : geld(x)] : [t, geld(g)]);
       const veraenderung = (v: number) => saldoZelle(-v, (v > 0 ? '+' : '') + geld(v));
       const ok = Math.abs(verm.rlAuszugDiff ?? 0) < 0.005;
-      brief.tabelle(a ? [`Erhaltungsrücklage ${jahr}`, 'Gesamt', `Ihr Anteil (${num(r!.einheit.mea, 0)} / ${num(o.gesamt_mea, 0)} MEA)`] : [`Erhaltungsrücklage ${jahr}`, 'Betrag'], [
+      brief.tabelle(a ? [`Erhaltungsrücklage ${jahr}`, 'Gesamt', `Ihr Anteil (${num(r!.einheit.mea, 0)} / ${num(meaGes, 0)} MEA)`] : [`Erhaltungsrücklage ${jahr}`, 'Betrag'], [
         z(`Anfangsbestand 01.01.${jahr}`, st, a?.st),
         z(`+ Zuführung ${jahr} laut Wirtschaftsplan`, zu, a?.zu),
         ...(so ? [z(`+ Sonderzuführungen ${jahr} (Konto 1260)`, so, a?.so)] : []),
@@ -288,20 +294,22 @@ export function WegAbrechnungPage() {
       ...(verm.verbindlichkeiten ? [[`Offene Rechnungen zum 31.12.${jahr} (noch nicht bezahlt, nicht in der Abrechnung)`, geld(verm.verbindlichkeiten)]] : []),
     ]);
     const orl: Row[] = verm.offeneRechnungen ?? [];
+    if (orl.length) { g.platz(30); g.absatz(`Offene Rechnungen zum 31.12.${jahr} (werden im Jahr der Zahlung abgerechnet)`, 1); }
     if (orl.length) g.tabelle(['Datum', 'Rechnung', 'Konto', 'Betrag'],
       orl.map((x) => [dDatum(x.datum), [x.firma, x.rechnungsnr].filter(Boolean).join(', ') || `Rechnung ${x.id}`, [x.nummer, x.konto].filter(Boolean).join(' '), geld(Number(x.betrag))]), undefined, 3);
     const opk: Row[] = verm.opKonten ?? [];
+    if (opk.length) { g.platz(30); g.absatz(`Offene Hausgeld-Forderungen und Guthaben je Eigentümer zum 31.12.${jahr}`, 1); }
     if (opk.length) g.tabelle(['Einheit', 'Eigentümer', 'Soll bis 31.12.', 'gezahlt', 'Forderung / Guthaben'],
       opk.map((z) => [z.einheit, z.name, geld(z.soll), geld(z.ist), saldoZelle(z.saldo, z.saldo > 0 ? geld(z.saldo) : `Guthaben ${geld(-z.saldo)}`)]), undefined, 2);
     g.gruss();
-    if (!gesamt) await speichern(g.bytes(), `Gesamtabrechnung und Vermögensbericht ${jahr}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
+    if (!gesamt) await speichern(g.seitenzahlen().bytes(), `Gesamtabrechnung und Vermögensbericht ${jahr}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     // Einzelabrechnungen
     for (const r of erg) {
       const p = (await db.select('SELECT * FROM personen WHERE id = $1', [r.nutzer.person_id]))[0] ?? {};
       const b = brief();
       b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
       b.betreff(`Einzelabrechnung ${jahr}: ${/^weg\b/i.test(o.name) ? '' : 'WEG '}${o.name}, Einheit ${r.einheit.nummer}${wid(o.objekt_nr, r.einheit.lfd_nr) ? ` (W-ID ${wid(o.objekt_nr, r.einheit.lfd_nr)})` : ''}`);
-      b.absatz(`Miteigentumsanteil: ${num(r.einheit.mea, 0)} / ${num(o.gesamt_mea, 0)} · Fläche ${num(r.einheit.flaeche)} m² · Eigentum im Jahr: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)}`);
+      b.absatz(`Miteigentumsanteil: ${num(r.einheit.mea, 0)} / ${num(meaGes, 0)} · Fläche ${num(r.einheit.flaeche)} m² · Eigentum im Jahr: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)}`);
       b.kennzahlen([['Ihr Kostenanteil', geld(r.summe)], ['Vorschüsse Bewirtschaftung', geld(r.vorschuss)], [r.spitze > 0 ? 'Nachschuss' : 'Erstattung', geld(Math.abs(r.spitze))]], 2);
       for (const [titel, filter] of [['Umlagefähige Kosten (für Ihre Betriebskostenabrechnung an Mieter)', true], ['Nicht umlagefähige Kosten', false]] as const) {
         const z = r.zeilen.filter((x) => x.pos.umlagefaehig === filter && Math.abs(x.betrag) > 0.004);
@@ -331,7 +339,7 @@ export function WegAbrechnungPage() {
       if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
       b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG).');
       b.gruss();
-      if (!gesamt) await speichern(b.bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
+      if (!gesamt) await speichern(b.seitenzahlen().bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     }
     if (gesamt) return (vorschau?.entwurf ? gesamt.entwurf() : gesamt).bytes();
     setInfo(`Gesamtabrechnung, Vermögensbericht und ${erg.length} Einzelabrechnungen abgelegt unter ${ordner.join('/')}.`);
@@ -577,7 +585,7 @@ export function EigentuemerAbrechnungPage() {
     b.tabelle(['Weitere Angaben', 'Betrag'], [['Offene Mietforderungen zum 31.12.', geld(offen)], ['Arbeitskosten § 35a Abs. 2 (haushaltsnahe Dienstleistungen)', geld(hdl)], ['Arbeitskosten § 35a Abs. 3 (Handwerkerleistungen)', geld(hwl)]]);
     if (hdl || hwl) b.absatz(HINWEIS_35A_VERMIETER, 6);
     b.gruss();
-    const pfad = await speichern(b.bytes(), `Eigentümerabrechnung ${jahr} ${o.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner: [o.name, 'Eigentümerabrechnungen'] });
+    const pfad = await speichern(b.seitenzahlen().bytes(), `Eigentümerabrechnung ${jahr} ${o.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner: [o.name, 'Eigentümerabrechnungen'] });
     setInfo(`Abrechnung abgelegt: ${pfad}`);
     oeffnen(pfad);
   }

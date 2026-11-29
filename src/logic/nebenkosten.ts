@@ -33,14 +33,15 @@ export function vorauszahlungSoll(v: Row, anp: Row[], jahr: number): number {
 
 export async function nkBerechnen(objektId: number, jahr: number): Promise<{ einheiten: Row[]; positionen: Position[]; erg: NkErgebnis[] }> {
   const { einheiten, nutzer } = await nutzerErmitteln(objektId, jahr, 'Mieter');
-  let positionen = await kostenErmitteln(objektId, jahr, true);
+  const o = (await db.select('SELECT verwaltungsart FROM objekte WHERE id = $1', [objektId]))[0];
+  // WEG: wie in der Hausgeldabrechnung nur im Jahr bezahlte Rechnungen (Abflussprinzip), damit der Mieter genau den umlagefähigen Anteil des Eigentümers trägt
+  let positionen = await kostenErmitteln(objektId, jahr, true, { nurBezahlt: o?.verwaltungsart === 'WEG' });
   const h = await db.select(`SELECT h.* FROM heizkosten_ergebnisse h JOIN einheiten e ON e.id = h.einheit_id WHERE e.objekt_id = $1 AND h.jahr = $2`, [objektId, jahr]);
   const messdienst: Record<number, number> = Object.fromEntries(h.map((x) => [x.einheit_id, Number(x.heizkosten) + Number(x.warmwasser)]));
   // Heizkosten nach Messdienst verteilen, sobald Ergebnisse eingetragen sind
   if (Object.keys(messdienst).length) positionen = positionen.map((p) => (p.nummer === HEIZ_KONTO ? { ...p, schluessel: 'Messdienst' } : p));
   // In der WEG gelten dieselben Schlüssel wie in der Jahresabrechnung (MEA, solange für das Objekt kein eigener eingestellt ist),
   // damit der Mieter genau den umlagefähigen Anteil des Eigentümers für seine Mietzeit trägt
-  const o = (await db.select('SELECT verwaltungsart FROM objekte WHERE id = $1', [objektId]))[0];
   if (o?.verwaltungsart === 'WEG') {
     const eigene = await eigeneSchluessel(objektId, jahr);
     positionen = positionen.map((p) => (p.schluessel === 'Messdienst' || eigene.has(p.konto_id) ? p : { ...p, schluessel: 'MEA' }));

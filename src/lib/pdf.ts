@@ -117,8 +117,33 @@ export class Brief {
   }
 
   tabelle(head: string[], body: RowInput[], foot?: RowInput[], rechtsAb = 1) {
-    const align: Record<number, { halign: 'right'; cellWidth: 'wrap' }> = {};
+    const align: Record<number, { halign: 'right'; cellWidth: 'wrap' | number }> = {};
     for (let i = rechtsAb; i < head.length; i++) align[i] = { halign: 'right', cellWidth: 'wrap' };
+    // Beträge in Summenzeilen (oft mit zusammengefassten Zellen davor) dürfen nicht umbrechen:
+    // dann bekommt die Spalte die Breite ihres längsten Eintrags aus Zeilen und Summenzeilen
+    if (foot?.length) {
+      const breite: Record<number, number> = {};
+      const messen = (zeilen: RowInput[], fett: boolean) => {
+        this.doc.setFont(SCHRIFT(), fett ? 'bold' : 'normal'); this.doc.setFontSize(9.5);
+        for (const z of zeilen) {
+          if (!Array.isArray(z)) continue;
+          let spalte = 0;
+          for (const c of z as unknown[]) {
+            const o = c && typeof c === 'object' ? c as { content?: unknown; colSpan?: number } : null;
+            const span = o?.colSpan ?? 1;
+            if (span === 1 && align[spalte]) breite[spalte] = Math.max(breite[spalte] ?? 0, this.doc.getTextWidth(String(o ? o.content ?? '' : c ?? '')) + 3.8);
+            spalte += span;
+          }
+        }
+      };
+      messen(body, false); messen(foot, true);
+      this.doc.setFont(SCHRIFT(), 'bold'); this.doc.setFontSize(9.5);
+      for (const i of Object.keys(breite).map(Number)) {
+        const kopf = Math.max(...head[i].split(/\s+/).map((w) => this.doc.getTextWidth(w))) + 3.8;
+        align[i].cellWidth = Math.max(breite[i], kopf);
+      }
+      this.doc.setFont(SCHRIFT(), 'normal'); this.doc.setFontSize(10.5);
+    }
     autoTable(this.doc, {
       startY: this.y, head: [head], body, foot, showFoot: 'lastPage', margin: { left: 20, right: 20, top: this.abs.briefpapier ? this.obenFolge : 15, bottom: this.abs.briefpapier ? 297 - this.grenzeUnten : 15 },
       theme: 'plain',
@@ -316,7 +341,19 @@ export class Brief {
     return this;
   }
 
-  bytes(): Uint8Array { return new Uint8Array(this.doc.output('arraybuffer')); }
+  /** PDF als Bytes. jsPDF schreibt bei eingebetteten Schriften „/Ordering (Identity-H)“ statt des richtigen „Identity“;
+   *  das wird hier gleich lang ersetzt (Leerzeichen), damit strenge PDF-Programme die Schrift sicher lesen. */
+  bytes(): Uint8Array {
+    const u = new Uint8Array(this.doc.output('arraybuffer'));
+    const such = Array.from('/Ordering (Identity-H)', (c) => c.charCodeAt(0)), neu = Array.from('/Ordering (Identity)  ', (c) => c.charCodeAt(0));
+    for (let i = 0; i <= u.length - such.length; i++) {
+      if (u[i] !== 47) continue;
+      let gleich = true;
+      for (let j = 1; j < such.length; j++) if (u[i + j] !== such[j]) { gleich = false; break; }
+      if (gleich) { u.set(neu, i); i += such.length - 1; }
+    }
+    return u;
+  }
 }
 
 /** Liste als PDF hochkant auf dem Briefpapier (Mieterliste, Eigentümerliste, Journal …). Viele Spalten: kleinere Schrift, Text bricht um. */

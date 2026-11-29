@@ -97,8 +97,9 @@ export function verteilen(jahr: number, einheiten: Row[], nutzer: Nutzer[], posi
     // Anteil am direkt zugeordneten Betrag je Nutzer
     const direktVon = (n: Nutzer) => (dt[n.einheit_id] ?? 0) * (n.tage / T) * (n.anteil / 100);
     if (p.schluessel === 'Personen') {
-      const gesamt = nutzer.reduce((a, n) => a + n.personen * n.tage, 0);
-      centGenau(nutzer.map((n) => { const nb = n.personen * n.tage, d = direktVon(n); return { r: res.get(n.key)!, gb: gesamt, nb, d, betrag: (gesamt ? (rest * nb) / gesamt : 0) + d }; }))
+      // Personentage; bei mehreren Eigentümern einer Einheit zählen deren Personen nur einmal (Anteil am Eigentum)
+      const gesamt = nutzer.reduce((a, n) => a + n.personen * n.tage * (n.anteil / 100), 0);
+      centGenau(nutzer.map((n) => { const nb = n.personen * n.tage * (n.anteil / 100), d = direktVon(n); return { r: res.get(n.key)!, gb: gesamt, nb, d, betrag: (gesamt ? (rest * nb) / gesamt : 0) + d }; }))
         .forEach((z) => add(z.r, p, z.gb, z.nb, z.betrag, z.d));
       continue;
     }
