@@ -491,3 +491,45 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
   if (!ein) b.absatz('Enthalten sind die gebuchten, also bezahlten Ausgaben. Noch offene Rechnungen stehen unter „Offene Rechnungen“.', 4);
   return b.seitenzahlen().bytes();
 }
+
+/** Zahlungsliste je Einheit (Sollstellungen): jeder Posten mit Soll, Zahldatum, bezahltem und offenem Betrag.
+ *  Mehrere Einheiten: vorne eine Übersicht, danach jede Einheit auf eigener Seite mit eigenem Briefkopf. */
+export type ZahlPosten = { einheit: string; objekt: string; schuldner?: string | null; monat: string; art: string; faellig?: string | null; betrag: number; bezahlt: number; zahldaten: string[] };
+export async function zahlungslistePdf(p: { objekt: string; adresse?: string; zeitraum: string; einheiten: { name: string; objekt: string; posten: ZahlPosten[] }[] }): Promise<Uint8Array> {
+  const b = new Brief(await absender());
+  const heute = new Date().toISOString().slice(0, 10);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const summen = (l: ZahlPosten[]) => { const soll = r2(l.reduce((a, x) => a + x.betrag, 0)), bez = r2(l.reduce((a, x) => a + x.bezahlt, 0)); return { soll, bez, offen: r2(soll - bez) }; };
+  const zahler = (l: ZahlPosten[]) => [...new Set(l.map((x) => x.schuldner).filter(Boolean))].join(' / ');
+  const kopfZeile = (objekt: string) => [objekt || p.objekt, objekt && objekt !== p.objekt ? '' : p.adresse].filter(Boolean).join(', ');
+  const monatText = (m: string) => /^\d{4}-\d{2}$/.test(m) ? `${MONATE[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : m;
+  const offenZelle = (n: number) => saldoZelle(n, geld(n));
+  const mehrere = p.einheiten.length > 1;
+  if (mehrere) {
+    b.neuerBrief();
+    b.berichtKopf('Zahlungsliste aller Einheiten', [[p.objekt, p.adresse].filter(Boolean).join(', '), `Zeitraum ${p.zeitraum}`, 'Hausgeld und Vorauszahlungen laut Sollstellungen'], heute);
+    const alle = summen(p.einheiten.flatMap((e) => e.posten));
+    b.kennzahlen([['Soll im Zeitraum', geld(alle.soll)], ['Bezahlt', geld(alle.bez)], ['Offen', geld(alle.offen)], ['Einheiten', String(p.einheiten.length)]], alle.offen > 0.005 ? 2 : -1);
+    const mitObjekt = new Set(p.einheiten.map((e) => e.objekt)).size > 1;
+    b.tabelle(['Einheit', 'Zahler', 'Soll', 'Bezahlt', 'Offen'],
+      p.einheiten.map((e) => { const s = summen(e.posten); return [mitObjekt ? `${e.objekt} · ${e.name}` : e.name, zahler(e.posten) || '–', geld(s.soll), geld(s.bez), offenZelle(s.offen)]; }),
+      [['Summe', '', geld(alle.soll), geld(alle.bez), offenZelle(alle.offen)]], 2);
+    b.absatz('Auf den folgenden Seiten steht für jede Einheit die genaue Liste: jeder Monat mit Soll, Zahldatum, bezahltem und offenem Betrag.', 4);
+  }
+  for (const e of p.einheiten) {
+    b.neuerBrief();
+    const s = summen(e.posten);
+    b.berichtKopf(`Zahlungsliste Einheit ${e.name}`, [kopfZeile(e.objekt), zahler(e.posten) ? `Zahler: ${zahler(e.posten)}` : '', `Zeitraum ${p.zeitraum}`], heute);
+    b.kennzahlen([['Soll im Zeitraum', geld(s.soll)], ['Bezahlt', geld(s.bez)], ['Offen', geld(s.offen)], ['Posten', String(e.posten.length)]], s.offen > 0.005 ? 2 : -1);
+    if (!e.posten.length) { b.absatz('Im Zeitraum gibt es für diese Einheit keine Sollstellungen.'); continue; }
+    const arten = [...new Set(e.posten.map((x) => x.art))];
+    b.tabelle(['Monat', 'Art', 'Fällig', 'Bezahlt am', 'Soll', 'Bezahlt', 'Offen'],
+      e.posten.map((x) => [monatText(x.monat), x.art, x.faellig ? dDatum(String(x.faellig).slice(0, 10)) : '–', x.zahldaten.length ? x.zahldaten.map((d) => dDatum(d)).join('\n') : '–', geld(x.betrag), geld(x.bezahlt), offenZelle(r2(x.betrag - x.bezahlt))]),
+      [['Summe', '', '', '', geld(s.soll), geld(s.bez), offenZelle(s.offen)]], 4);
+    if (arten.length > 1) {
+      b.tabelle(['Summe je Art', 'Soll', 'Bezahlt', 'Offen'], arten.map((a) => { const t = summen(e.posten.filter((x) => x.art === a)); return [a, geld(t.soll), geld(t.bez), offenZelle(t.offen)]; }), undefined, 1);
+    }
+    b.absatz('Offene Beträge sind rot, Überzahlungen (Guthaben) grün. Maßgeblich sind die in der Verwaltung gebuchten Zahlungen.', 4);
+  }
+  return b.seitenzahlen().bytes();
+}

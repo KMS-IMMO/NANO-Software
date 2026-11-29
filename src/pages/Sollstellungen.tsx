@@ -3,7 +3,9 @@ import { MonatWahl } from '../components/MonatWahl';
 // Sollstellungen: monatlich zu zahlende Beträge (Miete, Vorauszahlungen, Hausgeld) je Einheit auflisten,
 // für einen Zeitraum aus den Stammdaten erzeugen, einzeln bearbeiten, löschen oder von Hand anlegen.
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, Plus, Trash2 } from 'lucide-react';
+import { CalendarRange, Download, Plus, Trash2 } from 'lucide-react';
+import { zahlungslistePdf, type ZahlPosten } from '../lib/pdf';
+import { oeffnen, speichern } from '../lib/dateien';
 import { db, update, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur } from '../components/EntityTable';
@@ -31,6 +33,7 @@ export function SollstellungenPage() {
   const [grenze, setGrenze] = useState(14);
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   const [sicher, setSicher] = useState(false);
+  const [pdfMenue, setPdfMenue] = useState(false);
 
   useEffect(() => { db.select('SELECT id, name FROM objekte ORDER BY name').then(setObjekte); mahnenAbTage().then(setGrenze); }, []);
   const load = async () => {
@@ -75,6 +78,41 @@ export function SollstellungenPage() {
     setSicher(false); load();
   }
 
+  // Einheiten im angezeigten Zeitraum (für die Zahlungsliste als PDF)
+  const einheiten = useMemo(() => {
+    const m = new Map<number, { id: number; name: string; objekt: string; objektId: number; lfd: number }>();
+    for (const r of rows) if (!m.has(Number(r.einheit_id))) m.set(Number(r.einheit_id), { id: Number(r.einheit_id), name: String(r.einheit ?? ''), objekt: String(r.objekt ?? ''), objektId: Number(r.objekt_id), lfd: Number(r.einheit_lfd ?? 0) });
+    return [...m.values()].sort((a, b) => a.objekt.localeCompare(b.objekt, 'de') || a.lfd - b.lfd || a.name.localeCompare(b.name, 'de', { numeric: true }));
+  }, [rows]);
+
+  async function zahlungsliste(einheitId?: number) {
+    setPdfMenue(false);
+    try {
+      const wahlE = einheiten.filter((e) => einheitId === undefined || e.id === einheitId);
+      if (!wahlE.length) { setInfo('Im Zeitraum gibt es keine Sollstellungen für eine Zahlungsliste.'); return; }
+      const ids = rows.filter((r) => wahlE.some((e) => e.id === Number(r.einheit_id))).map((r) => Number(r.id));
+      const zahlungen = ids.length ? await db.select(`SELECT sollstellung_id AS s, datum FROM buchungen WHERE sollstellung_id IN (${ids.join(',')}) ORDER BY datum`) : [];
+      const daten = new Map<number, string[]>();
+      for (const z of zahlungen) daten.set(Number(z.s), [...(daten.get(Number(z.s)) ?? []), String(z.datum).slice(0, 10)]);
+      const reihe = (a: string) => ['Hausgeld', 'Rücklage', 'Kaltmiete', 'NK', 'HK', 'USt'].indexOf(a) + 1 || 99;
+      const objektIds = [...new Set(wahlE.map((e) => e.objektId))];
+      const o = objektIds.length === 1 ? (await db.select('SELECT name, strasse, plz, ort FROM objekte WHERE id = $1', [objektIds[0]]))[0] : null;
+      const name = o?.name ?? 'Alle Liegenschaften';
+      const zeitraum = von === bis ? monatName(von) : `${monatName(von)} bis ${monatName(bis)}`;
+      const bytes = await zahlungslistePdf({
+        objekt: name, adresse: o ? [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') : undefined, zeitraum,
+        einheiten: wahlE.map((e) => ({ name: e.name, objekt: e.objekt, posten: rows.filter((r) => Number(r.einheit_id) === e.id)
+          .sort((a, b) => String(a.monat).localeCompare(String(b.monat)) || reihe(a.art) - reihe(b.art) || String(a.art).localeCompare(String(b.art)))
+          .map((r): ZahlPosten => ({ einheit: e.name, objekt: e.objekt, schuldner: r.schuldner, monat: String(r.monat), art: String(r.art), faellig: r.faellig, betrag: Number(r.betrag) || 0, bezahlt: Number(r.bezahlt) || 0, zahldaten: daten.get(Number(r.id)) ?? [] })) })),
+      });
+      const zr = von === bis ? von : `${von} bis ${bis}`;
+      const datei = `Zahlungsliste ${name} ${wahlE.length === 1 ? wahlE[0].name + ' ' : ''}${zr}.pdf`;
+      const ordner = o ? [o.name, 'Zahlungslisten'] : ['Berichte'];
+      oeffnen(await speichern(bytes, datei, wahlE.length === 1 ? { bezug: 'Einheit', bezugId: wahlE[0].id, ordner } : { bezug: 'Objekt', bezugId: objektIds[0] ?? 0, ordner }));
+      setInfo(`Zahlungsliste erstellt: ${datei}`);
+    } catch (e) { setInfo(String((e as Error)?.message ?? e)); }
+  }
+
   const monate = useMemo(() => {
     const m = new Map<string, Row[]>();
     for (const r of rows) { const k = String(r.monat).slice(0, 7); m.set(k, [...(m.get(k) ?? []), r]); }
@@ -93,6 +131,13 @@ export function SollstellungenPage() {
         <label className="inline">bis <MonatWahl value={bis} onChange={setBis} /></label>
         <button className="primary" onClick={erzeugen}>Aus Stammdaten erzeugen</button>
         <span className="grow" />
+        <span className="ol-menue pdf-menue">
+          <button onClick={() => setPdfMenue(!pdfMenue)} aria-expanded={pdfMenue} disabled={!einheiten.length} title="Genaue Liste der Zahlungen je Einheit im gewählten Zeitraum"><Download size={16} />Zahlungsliste PDF ▾</button>
+          {pdfMenue && <span className="ol-pop" onMouseLeave={() => setPdfMenue(false)}>
+            <button onClick={() => zahlungsliste()}><b>Alle Einheiten</b></button>
+            {einheiten.map((e) => <button key={e.id} onClick={() => zahlungsliste(e.id)}>{!fix && objekt === '' ? `${e.objekt} · ` : ''}{e.name}</button>)}
+          </span>}
+        </span>
         <button onClick={() => setNeu({ monat: heute().slice(0, 7), art: 'Kaltmiete' })} disabled={objekt === ''} title={objekt === '' ? 'Bitte zuerst eine Liegenschaft wählen' : ''}><Plus size={16} />Posten hinzufügen</button>
       </section>
       {info && <p className="info">{info}</p>}
