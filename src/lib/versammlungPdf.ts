@@ -102,7 +102,7 @@ export async function niederschriftPdf(vs: Versammlung, nurPersonen?: number[]):
     b.betreff('Protokoll und Beschluss-Niederschrift');
     klein(b, `${v.art} der ${weg(v)}, ${[v.o_strasse, [v.o_plz, v.o_ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')}`, 70);
     b.y += 1;
-    b.kennzahlen([['Datum', dDatum(v.datum)], ['Zeit', `${v.beginn || v.uhrzeit || '–'}${v.ende ? `–${v.ende}` : ''} Uhr`], ['Ort', `${String(v.ort || '').split(',')[0] || '–'}${v.online ? ' + online' : ''}`], ['Leitung', v.leitung || abs.unterschrift?.name || abs.name]].map(([a, c]) => [a, String(c).slice(0, 26)] as [string, string]));
+    b.kennzahlen([['Datum', dDatum(v.datum)], ['Zeit', `${v.beginn || v.uhrzeit || '–'}${v.ende ? `–${v.ende}` : ''} Uhr`], ['Ort', `${String(v.ort || '').split(',')[0] || '–'}${v.online ? ' + online' : ''}`], ['Leitung', String(v.leitung || abs.unterschrift?.name || abs.name || '–').split(',').map((x) => x.trim()).filter(Boolean).pop() ?? '–']].map(([a, c]) => [a, String(c)] as [string, string]));
     b.abschnitt('Anwesenheit');
     b.y += 1;
     b.tabelle(['Einheit', 'Eigentümer', 'Status', 'MEA'], vs.teilnehmer.map((x) => [x.einheiten ?? '', x.name, x.status === 'Vertreten' ? `vertreten durch ${x.vertreter || '–'}` : (x.status || 'nicht erfasst'), zahl(Number(x.mea) || 0)]),

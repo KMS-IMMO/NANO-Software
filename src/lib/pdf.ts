@@ -322,7 +322,12 @@ export class Brief {
       d.setLineWidth(h ? 0.45 : 0.25); d.setDrawColor(...(h ? GOLD : LINIE)); d.setFillColor(...(h ? [246, 239, 227] as [number, number, number] : [255, 255, 255] as [number, number, number]));
       d.roundedRect(x, this.y, w - 3, 15, 2, 2, 'FD');
       d.setFontSize(7.5); d.setTextColor(...(h ? GOLD_DUNKEL : [107, 111, 118] as [number, number, number])); d.text(t.toUpperCase(), x + 3.5, this.y + 5.2, { charSpace: 0.25 });
-      d.setFont(SCHRIFT(), 'bold'); d.setFontSize(12); d.setTextColor(25); d.text(v, x + 3.5, this.y + 11.6);
+      // Wert passt sich der Kachel an: erst kleiner (bis 8 pt), dann mit „…“ gekürzt
+      d.setFont(SCHRIFT(), 'bold'); d.setTextColor(25);
+      const frei = w - 3 - 6.5; let gr = 12; d.setFontSize(gr);
+      while (gr > 8 && d.getTextWidth(v) > frei) d.setFontSize(gr -= 0.5);
+      let txt = v; while (txt.length > 1 && d.getTextWidth(txt) > frei) txt = txt.slice(0, -2).trimEnd() + '…';
+      d.text(txt, x + 3.5, this.y + 11.6);
       d.setFont(SCHRIFT(), 'normal');
     });
     d.setTextColor(0); d.setFontSize(10.5);
