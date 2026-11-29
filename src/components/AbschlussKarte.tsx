@@ -37,7 +37,8 @@ export function AbschlussKarte({ objekt, jahr, art, extra, stand, vorschau, able
 
   const blocker = checks.filter((c) => !c.ok && c.sperrt), hinweise = checks.filter((c) => !c.ok && !c.sperrt);
 
-  async function zeigen(entwurf = !ab) {
+  // Vorschau ohne Schriftzug ENTWURF (Wunsch: gut lesbar); der Dateiname zeigt bis zum Abschluss weiter „Entwurf“
+  async function zeigen(entwurf = false) {
     setBusy('vorschau');
     try {
       const bytes = await vorschau(entwurf);
