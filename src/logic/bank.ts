@@ -393,6 +393,10 @@ export async function zuordnenPerson(u: Row, personId: number) {
   // dieser Monat zuerst, sonst wie bisher der älteste offene Posten (§ 366 Abs. 2 BGB)
   const genannt = monatImText(u.verwendungszweck ?? '', ops);
   if (genannt) ops = [...ops.filter((o) => o.monat === genannt), ...ops.filter((o) => o.monat !== genannt)];
+  // Was im Jahr gezahlt wurde, bleibt in diesem Jahr: nicht automatisch auf Posten eines späteren Jahres verrechnen.
+  // Ein Rest bleibt als Guthaben im Zahljahr stehen. Nennt der Verwendungszweck ausdrücklich den Monat (z. B. „Hausgeld Januar 2026“), gilt er.
+  const zahljahr = String(u.datum ?? '').slice(0, 4);
+  if (/^\d{4}$/.test(zahljahr)) ops = ops.filter((o) => String(o.monat).slice(0, 4) <= zahljahr || o.monat === genannt);
   const sp = await sperreNeu(u, objekt ? [objekt] : ops.map((o) => o.objekt_id));
   if (sp) throw new Error(sp);
   const getrennt = ops.length ? await zahlweiseGetrennt(ops[0].objekt_id, personId, ops[0].einheit_id, ops[0].vertrag_id) : false;

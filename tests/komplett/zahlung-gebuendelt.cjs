@@ -1,4 +1,4 @@
-// Eine Überweisung, die auf mehrere offene Posten verrechnet wurde (250 € Dezember + 100 € Januar), steht in
+// Eine Überweisung, die auf mehrere offene Posten verrechnet wurde (250 € November + 100 € Dezember), steht in
 // Einnahmen & Ausgaben und im Einnahmen-PDF als eine Zahlung mit dem kompletten Betrag; die Verrechnung ist aufklappbar.
 const AUS = process.env.NEOSS_TEST_AUSGABE || require('path').join(__dirname, 'ausgabe'); require('fs').mkdirSync(AUS, { recursive: true });
 const { chromium } = require('playwright');
@@ -16,23 +16,36 @@ const { chromium } = require('playwright');
     const e = await insert('einheiten', { objekt_id: o, nummer: '1. OG' });
     const pe = await insert('personen', { rolle: 'Eigentümer', vorname: 'Mona', nachname: 'Bündel' });
     await insert('eigentum', { einheit_id: e, person_id: pe, von: '2020-01-01' });
-    // Dezember ist schon zum Teil bezahlt (nur noch 250 € offen), Januar ganz offen
-    const dez = await insert('sollstellungen', { einheit_id: e, person_id: pe, monat: '2025-12', art: 'Hausgeld', betrag: 350, faellig: '2025-12-03' });
-    await insert('sollstellungen', { einheit_id: e, person_id: pe, monat: '2026-01', art: 'Hausgeld', betrag: 350, faellig: '2026-01-03' });
+    // November ist schon zum Teil bezahlt (nur noch 250 € offen), Dezember und Januar ganz offen
+    const dez = await insert('sollstellungen', { einheit_id: e, person_id: pe, monat: '2025-11', art: 'Hausgeld', betrag: 350, faellig: '2025-11-03' });
+    await insert('sollstellungen', { einheit_id: e, person_id: pe, monat: '2025-12', art: 'Hausgeld', betrag: 350, faellig: '2025-12-03' });
+    const jan = await insert('sollstellungen', { einheit_id: e, person_id: pe, monat: '2026-01', art: 'Hausgeld', betrag: 350, faellig: '2026-01-03' });
     const kh = (await db.select(`SELECT id FROM buchungskonten WHERE nummer = '1010'`))[0]?.id;
-    await insert('buchungen', { datum: '2025-11-20', objekt_id: o, einheit_id: e, buchungskonto_id: kh, betrag: 100, sollstellung_id: dez, text: 'Hausgeld 2025-12: Teilzahlung bar' });
+    await insert('buchungen', { datum: '2025-11-20', objekt_id: o, einheit_id: e, buchungskonto_id: kh, betrag: 100, sollstellung_id: dez, text: 'Hausgeld 2025-11: Teilzahlung bar' });
     const k = await insert('bankkonten', { objekt_id: o, name: 'Hausgeldkonto Bündel' });
-    const u = await insert('bankumsaetze', { bankkonto_id: k, datum: '2025-12-01', betrag: 350, gegenpartei: 'Mona Bündel', verwendungszweck: 'Hausgeld' });
+    const u = await insert('bankumsaetze', { bankkonto_id: k, datum: '2025-11-01', betrag: 350, gegenpartei: 'Mona Bündel', verwendungszweck: 'Hausgeld' });
     await zuordnenPerson((await db.select('SELECT * FROM bankumsaetze WHERE id = $1', [u]))[0], pe);
-    return { o, teile: await db.select('SELECT betrag, text FROM buchungen WHERE bankumsatz_id = $1 ORDER BY id', [u]) };
+    // Zahljahr: 350 € am 01.12.2025 für den Rest Dezember (250 €) – die übrigen 100 € gehen nicht auf Januar 2026, sondern bleiben Guthaben 2025
+    const u2 = await insert('bankumsaetze', { bankkonto_id: k, datum: '2025-12-01', betrag: 350, gegenpartei: 'Mona Bündel', verwendungszweck: 'Hausgeld' });
+    await zuordnenPerson((await db.select('SELECT * FROM bankumsaetze WHERE id = $1', [u2]))[0], pe);
+    const dez2 = await db.select('SELECT b.betrag, b.sollstellung_id, b.text FROM buchungen b WHERE b.bankumsatz_id = $1 ORDER BY b.id', [u2]);
+    // Nennt der Verwendungszweck den Januar 2026 ausdrücklich, gilt das
+    const u3 = await insert('bankumsaetze', { bankkonto_id: k, datum: '2025-12-28', betrag: 350, gegenpartei: 'Mona Bündel', verwendungszweck: 'Hausgeld Januar 2026' });
+    await zuordnenPerson((await db.select('SELECT * FROM bankumsaetze WHERE id = $1', [u3]))[0], pe);
+    const jan3 = await db.select('SELECT b.betrag, b.sollstellung_id FROM buchungen b WHERE b.bankumsatz_id = $1', [u3]);
+    return { o, jan, dez2, jan3, teile: await db.select('SELECT betrag, text FROM buchungen WHERE bankumsatz_id = $1 ORDER BY id', [u]) };
   });
-  ok('Zuordnung verteilt 350 € auf zwei Posten (250 € Dezember, 100 € Januar)', o.teile.length === 2 && o.teile[0].betrag === 250 && o.teile[1].betrag === 100, JSON.stringify(o.teile));
+  ok('Zahljahr: Rest 100 € vom 01.12.2025 bleibt Guthaben 2025, nicht auf Januar 2026', o.dez2.length === 2 && o.dez2[0].betrag === 250 && o.dez2[1].betrag === 100 && o.dez2[1].sollstellung_id === null && o.dez2[1].text.startsWith('Überzahlung'), JSON.stringify(o.dez2));
+  ok('Verwendungszweck „Januar 2026“ geht auf den Januar-Posten', o.jan3.length === 1 && o.jan3[0].sollstellung_id === o.jan, JSON.stringify(o.jan3));
+  ok('Zuordnung verteilt 350 € auf zwei Posten (250 € November, 100 € Dezember)', o.teile.length === 2 && o.teile[0].betrag === 250 && o.teile[1].betrag === 100, JSON.stringify(o.teile));
   await p.goto(`http://localhost:5179/#/objekte/${o.o}/buchungen`); await p.waitForTimeout(1500);
   await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(1200);
   const zeilen = p.locator('table.ea-tabelle tbody tr');
-  const summe = p.locator('tr.zahlung-summe');
+  const summe = p.locator('tr.zahlung-summe', { hasText: 'Hausgeld 11/2025' });
   ok('Eine Zeile mit dem kompletten Betrag 350,00 €', await summe.count() === 1 && (await summe.first().innerText()).includes('350,00'), await summe.count());
-  ok('Text nennt beide Monate', (await summe.first().locator('td.ea-text').innerText()).includes('Hausgeld 12/2025 + 01/2026: Mona Bündel'), await summe.first().locator('td.ea-text').innerText());
+  const mitGuthaben = p.locator('tr.zahlung-summe', { hasText: 'Überzahlung' });
+  ok('Dezember-Zahlung mit Guthaben ebenfalls eine Zeile 350,00 €', await mitGuthaben.count() === 1 && (await mitGuthaben.first().innerText()).includes('350,00'), await mitGuthaben.count());
+  ok('Text nennt beide Monate', (await summe.first().locator('td.ea-text').innerText()).includes('Hausgeld 11/2025 + 12/2025: Mona Bündel'), await summe.first().locator('td.ea-text').innerText());
   ok('Teilbeträge 250 € und 100 € sind zugeklappt', await p.locator('tr.zahlung-teil').count() === 0, await zeilen.count());
   await p.screenshot({ path: `${AUS}/zahlung-gebuendelt-zu.png` });
   await summe.first().getByRole('button', { name: /2 Posten/ }).click(); await p.waitForTimeout(300);
@@ -50,9 +63,9 @@ const { chromium } = require('playwright');
     for (let i = 1; i <= d.numPages; i++) t += (await (await d.getPage(i)).getTextContent()).items.map((x) => x.str).join(' ') + '\n';
     return t.replace(/\s+/g, ' ');
   }, bytes.toString('base64'));
-  ok('PDF: eine Zahlung über 350,00 € mit beiden Monaten', t.includes('Hausgeld 12/2025 + 01/2026: Mona Bündel') && t.includes('350,00'), t.slice(0, 300));
-  ok('PDF: Verrechnung steht darunter', t.includes('verrechnet: 12/2025 250,00 € · 01/2026 100,00 €'));
-  ok('PDF: Teilbeträge nicht als eigene Zeilen', !t.includes('Hausgeld 2025-12: Mona Bündel'));
+  ok('PDF: eine Zahlung über 350,00 € mit beiden Monaten', t.includes('Hausgeld 11/2025 + 12/2025: Mona Bündel') && t.includes('350,00'), t.slice(0, 300));
+  ok('PDF: Verrechnung steht darunter', t.includes('verrechnet: 11/2025 250,00 € · 12/2025 100,00 €'));
+  ok('PDF: Teilbeträge nicht als eigene Zeilen', !t.includes('Hausgeld 2025-11: Mona Bündel'));
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 2).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + e.message); process.exit(1); });
