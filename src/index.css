@@ -1642,3 +1642,8 @@ select.ea-einheit.einzeln, .ea-einheit.fest.einzeln { background-color: #fff; co
 .ea-blaettern { display: inline-flex; align-items: center; gap: 6px; }
 .ea-blaettern .icon-btn:disabled { opacity: .35; cursor: default; }
 .ea-summe { font-size: 13px; color: var(--muted); } .ea-summe b { margin-left: 6px; font-size: 14px; }
+
+/* Einnahmen & Ausgaben: eine Zahlung, die auf mehrere offene Posten verrechnet wurde */
+.zahlung-auf { border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: 12px; }
+tr.zahlung-teil td { background: var(--accent-soft); opacity: .85; }
+tr.zahlung-teil td.ea-konto { padding-left: 18px; }
