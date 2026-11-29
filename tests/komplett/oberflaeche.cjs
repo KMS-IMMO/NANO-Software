@@ -67,9 +67,10 @@ const { chromium } = require('playwright');
   const alle = await anzahl();
   await suche.fill('8.959,63'); await p.waitForTimeout(400); ok('Suche nach Betrag 8.959,63 findet die Funkanlage', await anzahl() === 1, await anzahl());
   await suche.fill('8959.63'); await p.waitForTimeout(300); ok('… auch als 8959.63', await anzahl() === 1);
-  await suche.fill('Albers'); await p.waitForTimeout(300); ok('Suche nach Eigentümer (Albers: ihr Teil und der Text der geteilten Überweisung)', await anzahl() === 2, await anzahl());
-  await suche.fill('05.01.2025'); await p.waitForTimeout(300); ok('Suche nach Datum 05.01.2025', await anzahl() === 2, await anzahl());
-  await suche.fill('320'); await p.waitForTimeout(300); ok('Suche nach Betrag 320', await anzahl() >= 2, await anzahl());
+  await suche.fill('Albers'); await p.waitForTimeout(300); // Die geteilte Überweisung steht als eine Zeile mit 640 €; beim Suchen ist sie aufgeklappt (Summenzeile + 2 Teile)
+  ok('Suche nach Eigentümer (Albers: ihr Teil und der Text der geteilten Überweisung)', await anzahl() === 3 && await p.locator('tr.zahlung-teil').count() === 2, await anzahl());
+  await suche.fill('05.01.2025'); await p.waitForTimeout(300); ok('Suche nach Datum 05.01.2025', await anzahl() === 3 && await p.locator('tr.zahlung-teil').count() === 2, await anzahl());
+  await suche.fill('320'); await p.waitForTimeout(300); ok('Suche nach Betrag 320', await p.locator('tr.zahlung-teil').count() >= 2, await anzahl());
   await bild('3-suche');
   await suche.fill(''); await p.waitForTimeout(300); ok('Suche leeren zeigt wieder alle', await anzahl() === alle, `${await anzahl()} / ${alle}`);
   await p.evaluate(async (bk) => { const bank = await import('/src/logic/bank.ts'); await bank.importieren(bk, [{ datum: '2025-03-04', betrag: 320, verwendungszweck: 'Hausgeld März', gegenpartei: 'Bea Mittel', gegen_iban: 'DE0100000000000000000044' }]); }, ids.bk);

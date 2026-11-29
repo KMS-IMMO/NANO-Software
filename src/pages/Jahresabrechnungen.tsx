@@ -11,6 +11,7 @@ import { AbschlussKarte } from '../components/AbschlussKarte';
 import { AbschlussListe } from '../components/AbschlussListe';
 import { KontoabgleichKarte } from '../components/KontoabgleichKarte';
 import { ZahlungenOhnePostenKarte } from '../components/ZahlungenOhnePostenKarte';
+import { ZahljahrKarte } from '../components/ZahljahrKarte';
 import { zahlungenOhnePosten, type ZahlungOhnePosten } from '../logic/zahlungenOhnePosten';
 import { handzahlungenDatieren, spaeteHandzahlungen } from '../logic/soll';
 import { kontoabgleich } from '../logic/kontoabgleich';
@@ -428,6 +429,8 @@ export function WegAbrechnungPage() {
           try { const n = await handzahlungenDatieren(Number(objekt), jahr); setInfo(`${n} Zahlungen auf den Fälligkeitstag datiert.`); setStand(stand + 1); rechnen(); }
           catch (e) { setInfo(String((e as Error)?.message ?? e)); } }}>Alle {spaet.length} auf den Fälligkeitstag datieren</button></div>
       </section>}
+      {objekt !== '' && <ZahljahrKarte objekt={Number(objekt)} jahr={jahr} stand={stand} gesperrt={!!zu}
+        onChanged={(t) => { setInfo(t); setStand(stand + 1); rechnen(); }} />}
       {objekt !== '' && <ZahlungenOhnePostenKarte objekt={Number(objekt)} jahr={jahr} liste={ohnePosten} gesperrt={!!zu}
         onChanged={(t) => { setInfo(t); setStand(stand + 1); rechnen(); }} />}
       {objekt !== '' && <KontoabgleichKarte objekt={Number(objekt)} jahr={jahr} stand={stand} gesperrt={!!zu} />}

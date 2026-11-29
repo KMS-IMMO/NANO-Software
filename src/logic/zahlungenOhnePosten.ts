@@ -3,7 +3,7 @@
 // anderen Liegenschaft). Dann bleibt der Posten des echten Zahlers offen, obwohl das Geld da ist. Hier lässt sich die Zahlung
 // mit einem Klick dem richtigen Eigentümer bzw. Mieter zuordnen; sie wird dann wie jede Bankzahlung auf seine offenen Posten verteilt.
 import { db } from '../db';
-import { personInObjekt, zuordnenPerson, zuordnungLoesen } from './bank';
+import { monatImText, personInObjekt, zuordnenPerson, zuordnungLoesen } from './bank';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Einnahmekonten für Miete und Hausgeld (siehe KONTO_FUER_ART) */
@@ -78,4 +78,48 @@ export async function zahlungNeuZuordnen(bankumsatzId: number, personId: number)
   if (objekt && !(await personInObjekt(personId, objekt))) throw new Error('Diese Person ist in der Liegenschaft weder Eigentümer noch Mieter.');
   await zuordnungLoesen(u);
   await zuordnenPerson(u, personId);
+}
+
+/** Zahlung aus dem Jahr, die (noch nach der alten Regel) ganz oder teilweise auf Posten eines späteren Jahres verrechnet ist */
+export interface FolgejahrZahlung { bankumsatzId: number; datum: string; gegenpartei: string; betrag: number; folgejahr: number; monate: string; personId: number | null }
+
+const FOLGE_TEXT = /^\S+ (\d{4})-(\d{2}): /;
+
+/** Bankzahlungen des Jahres, die auf Posten eines späteren Jahres gebucht sind (auch wenn der Posten inzwischen gelöscht wurde).
+ *  Ausgenommen: Der Verwendungszweck nennt den Monat ausdrücklich (dann ist die Verrechnung gewollt). */
+export async function folgejahrZahlungen(objekt: number, jahr: number): Promise<FolgejahrZahlung[]> {
+  const rows = await db.select(`SELECT b.id, b.bankumsatz_id, b.betrag, b.text, b.sollstellung_id, s.monat, s.person_id, u.datum, u.betrag AS ubetrag, u.gegenpartei, u.verwendungszweck
+    FROM buchungen b JOIN bankumsaetze u ON u.id = b.bankumsatz_id LEFT JOIN sollstellungen s ON s.id = b.sollstellung_id
+    WHERE b.objekt_id = $1 AND substr(u.datum, 1, 4) = $2 AND b.betrag > 0 AND b.rechnung_id IS NULL ORDER BY u.datum, b.id`, [objekt, String(jahr)]);
+  const je = new Map<number, typeof rows>();
+  for (const r of rows) { const k = Number(r.bankumsatz_id); if (!je.has(k)) je.set(k, []); je.get(k)!.push(r); }
+  const out: FolgejahrZahlung[] = [];
+  for (const [uid, teile] of je) {
+    const spaeter = teile.filter((t) => {
+      const m = t.sollstellung_id ? String(t.monat ?? '') : (FOLGE_TEXT.exec(String(t.text ?? '')) ?? []).slice(1, 3).join('-');
+      if (!/^\d{4}-\d{2}$/.test(m) || Number(m.slice(0, 4)) <= jahr) return false;
+      // ausdrücklich im Verwendungszweck genannt: gewollt
+      return monatImText(String(t.verwendungszweck ?? ''), [{ monat: m }]) !== m;
+    });
+    if (!spaeter.length) continue;
+    const personen = [...new Set(teile.map((t) => t.person_id).filter((x) => x != null).map(Number))];
+    const monate = [...new Set(spaeter.map((t) => t.sollstellung_id ? String(t.monat) : (FOLGE_TEXT.exec(String(t.text)) ?? []).slice(1, 3).join('-')))];
+    out.push({ bankumsatzId: uid, datum: teile[0].datum, gegenpartei: teile[0].gegenpartei ?? '', betrag: r2(Number(teile[0].ubetrag)),
+      folgejahr: r2(spaeter.reduce((a, t) => a + Number(t.betrag), 0)), monate: monate.map((m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`).join(', '),
+      personId: personen.length === 1 ? personen[0] : null });
+  }
+  return out;
+}
+
+/** Diese Zahlungen nach der Zahljahr-Regel neu verrechnen: Zuordnung lösen und für denselben Zahler neu zuordnen.
+ *  Der Rest, der bisher auf dem Folgejahr lag, bleibt als Guthaben im Zahljahr. Rückgabe: Anzahl neu verrechnet, übersprungen. */
+export async function insZahljahrHolen(objekt: number, jahr: number): Promise<{ neu: number; ohneZahler: number }> {
+  const l = await folgejahrZahlungen(objekt, jahr);
+  let neu = 0, ohneZahler = 0;
+  for (const z of l) {
+    if (!z.personId) { ohneZahler++; continue; }
+    await zahlungNeuZuordnen(z.bankumsatzId, z.personId);
+    neu++;
+  }
+  return { neu, ohneZahler };
 }

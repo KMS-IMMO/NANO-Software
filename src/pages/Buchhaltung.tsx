@@ -358,9 +358,11 @@ export function JournalPage() {
                 </div></td></tr>,
             ];
   };
+  // Beim Suchen sind gebündelte Zahlungen aufgeklappt, damit der gefundene Teil (z. B. ein Betrag von 320 €) sichtbar ist
+  const offenZeigen = (g: Row[]) => aufgeklappt.has(String(g[0].id)) !== !!suche.trim();
   /** Eine Überweisung, die auf mehrere offene Posten verrechnet wurde: eine Zeile mit dem kompletten Betrag, aufklappbar */
   const summenZeile = (g: Row[]): ReactNode => {
-    const r = g[0], st = bankStatus(r, saldoTag), auf = aufgeklappt.has(String(r.id)), ids = g.map((x) => x.id);
+    const r = g[0], st = bankStatus(r, saldoTag), auf = offenZeigen(g), ids = g.map((x) => x.id);
     const alleGewaehlt = ids.every((id) => wahl.has(id));
     const konten = [...new Set(g.map((x) => x.nummer ? `${x.nummer} ${x.konto}` : ''))];
     const nr = [...new Set(g.map((x) => x.nummer).filter(Boolean))];
@@ -477,7 +479,7 @@ export function JournalPage() {
               onChange={(e) => setWahl(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>{mitBank && <th className="ks-dot-sp" title="Bankstatus" />}
               <th>Konto</th><th>Datum</th><th className="num">Betrag</th>{!fix && <th>Liegenschaft</th>}<th>Einheiten</th><th>MwSt</th><th>Leistungszeitraum</th><th>Lieferant / Zahler</th>
               <th title="Abrechnungsjahr">Abr.-Jahr</th><th>Rechnungs-Nr.</th><th>Buchungstext</th><th>Re.-Datum</th><th>Beleg</th>{mitBank && <th>Bank</th>}<th /></tr></thead>
-            <tbody>{seite.flatMap((g) => g.length === 1 ? zeile(g[0]) : [summenZeile(g), ...(aufgeklappt.has(String(g[0].id)) ? g.flatMap((r) => zeile(r, true)) : [])])}
+            <tbody>{seite.flatMap((g) => g.length === 1 ? zeile(g[0]) : [summenZeile(g), ...(offenZeigen(g) ? g.flatMap((r) => zeile(r, true)) : [])])}
             </tbody>
           </table></div>
           <div className="ea-fuss">
