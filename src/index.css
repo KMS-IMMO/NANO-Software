@@ -1647,3 +1647,6 @@ select.ea-einheit.einzeln, .ea-einheit.fest.einzeln { background-color: #fff; co
 .zahlung-auf { border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: 12px; }
 tr.zahlung-teil td { background: var(--accent-soft); opacity: .85; }
 tr.zahlung-teil td.ea-konto { padding-left: 18px; }
+
+/* Einnahmen & Ausgaben: Klick auf die Zeile öffnet die Bearbeitung */
+table.list.ea-tabelle tbody tr[title*="Klicken"] { cursor: pointer; }

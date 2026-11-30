@@ -317,9 +317,11 @@ export function JournalPage() {
     }
   };
 
+  /** Klick auf ein Bedienelement in der Zeile (Häkchen, Auswahl, Knopf, Link) öffnet nicht die Bearbeitung */
+  const zeilenKlick = (e: React.MouseEvent) => !!(e.target as HTMLElement).closest('input, select, button, a, label, textarea') || !!window.getSelection()?.toString();
   /** Eine Buchungszeile; teil = Teil einer auf mehrere Posten verrechneten Zahlung (unter der Summenzeile) */
   const zeile = (r: Row, teil = false): ReactNode[] => { const st = bankStatus(r, saldoTag); const pu = passendU[r.id] ?? []; const wer = r.firma ?? (r.betrag > 0 ? (r.person || r.einheit_person) : null); return [
-              <tr key={r.id} className={[mitBank && st === 'ohne' ? 'ks-rot' : '', teil ? 'zahlung-teil' : ''].filter(Boolean).join(' ')} title={teil ? `Buchung ${r.id}: Teil der Zahlung darüber` : `Buchung ${r.id}`}>
+              <tr key={r.id} className={[mitBank && st === 'ohne' ? 'ks-rot' : '', teil ? 'zahlung-teil' : ''].filter(Boolean).join(' ')} title={teil ? `Buchung ${r.id}: Teil der Zahlung darüber · Klicken zum Bearbeiten` : `Buchung ${r.id} · Klicken zum Bearbeiten`} onClick={(e) => { if (!zeilenKlick(e)) bearbeiten(r); }}>
                 <td className="wahl"><input type="checkbox" checked={wahl.has(r.id)} onChange={() => setWahl((w) => { const n = new Set(w); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} /></td>
                 {mitBank && <td><i className={'ks-dot ' + ({ bank: 'gruen', ohne: 'rot', bar: 'grau', vorher: 'leer' } as const)[st]} title={STATUS_TEXT[st]} /></td>}
                 <td className="ea-konto">{r.nummer ? <span title={`${r.nummer} ${r.konto}`}><b className="ea-nr">{r.nummer}</b><span className="ea-kurz">{r.konto}</span></span> : <span className="tag">ohne Konto</span>}</td>
@@ -370,7 +372,7 @@ export function JournalPage() {
     const summe = summeTeile(g), wer = r.person || r.einheit_person;
     const umschalten = () => setAufgeklappt((s) => { const n = new Set(s); const k = String(r.id); if (n.has(k)) n.delete(k); else n.add(k); return n; });
     return (
-      <tr key={'z' + r.id} className="zahlung-summe" title={`Zahlung über ${eur(summe)}, verrechnet auf ${g.length} Posten (Buchungen ${ids.join(', ')})`}>
+      <tr key={'z' + r.id} className="zahlung-summe" title={`Zahlung über ${eur(summe)}, verrechnet auf ${g.length} Posten (Buchungen ${ids.join(', ')}) · Klicken zum Auf-/Zuklappen`} onClick={(e) => { if (!zeilenKlick(e)) umschalten(); }}>
         <td className="wahl"><input type="checkbox" checked={alleGewaehlt} onChange={() => setWahl((w) => { const n = new Set(w); for (const id of ids) { if (alleGewaehlt) n.delete(id); else n.add(id); } return n; })} /></td>
         {mitBank && <td><i className={'ks-dot ' + ({ bank: 'gruen', ohne: 'rot', bar: 'grau', vorher: 'leer' } as const)[st]} title={STATUS_TEXT[st]} /></td>}
         <td className="ea-konto">{konten.length === 1 && nr.length ? <span title={konten[0]}><b className="ea-nr">{r.nummer}</b><span className="ea-kurz">{r.konto}</span></span>

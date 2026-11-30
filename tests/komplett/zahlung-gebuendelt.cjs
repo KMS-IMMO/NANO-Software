@@ -67,6 +67,14 @@ const { chromium } = require('playwright');
   const teile = await p.locator('tr.zahlung-teil').allInnerTexts();
   ok('Aufgeklappt: die Verrechnung auf beide Posten', teile.length === 2 && teile.some((t) => t.includes('250,00')) && teile.some((t) => t.includes('100,00')), teile.length);
   await p.screenshot({ path: `${AUS}/zahlung-gebuendelt-auf.png` });
+  // Klick irgendwo auf eine Buchungszeile öffnet die Bearbeitung (nicht nur der Stift); Häkchen öffnet sie nicht
+  await p.locator('tr.zahlung-teil').first().locator('td.wahl input').click(); await p.waitForTimeout(200);
+  ok('Klick aufs Häkchen öffnet keine Bearbeitung', await p.locator('h3:has-text("Buchung bearbeiten")').count() === 0);
+  await p.locator('tr.zahlung-teil').first().locator('td.ea-text').click(); await p.waitForTimeout(400);
+  ok('Klick auf die Zeile öffnet „Buchung bearbeiten“', await p.locator('h3:has-text("Buchung bearbeiten")').count() === 1);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  if (await p.locator('h3:has-text("Buchung bearbeiten")').count()) { await p.locator('.modal button:has-text("Abbrechen")').first().click(); await p.waitForTimeout(200); }
+  await p.locator('tr.zahlung-teil').first().locator('td.wahl input').click(); await p.waitForTimeout(200);
   // Einnahmen-PDF: eine Zeile mit 350,00 € und der Verrechnung darunter
   await p.getByRole('button', { name: 'PDF ▾' }).click(); await p.waitForTimeout(200);
   const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.getByRole('button', { name: 'Nur Einnahmen', exact: true }).click()]);
