@@ -962,4 +962,19 @@ INSERT OR IGNORE INTO buchungskonten (nummer, name, gruppe, art, euer, mwst, uml
  ('1410', 'Hausgeld an die WEG (Mietverwaltung)', 'Mietverwaltung', 'Aufwand', 1, 0, 0, 0, 0, NULL),
  ('1411', 'Umsatzsteuer-Zahlung Finanzamt (Gewerbe)', 'Mietverwaltung', 'Aufwand', 1, 0, 0, 0, 0, NULL);
 `,
+  // 41: Kosten nur für die Nebenkostenabrechnung einer Einheit (WEG, z. B. Grundsteuer B laut Bescheid des Eigentümers).
+  //     Keine Buchung: erscheint nur beim Mieter dieser Einheit, nicht in Hausgeldabrechnung, Einnahmen & Ausgaben oder Vermögensbericht.
+  `
+CREATE TABLE nk_kosten (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  objekt_id INTEGER NOT NULL REFERENCES objekte(id) ON DELETE CASCADE,
+  einheit_id INTEGER NOT NULL REFERENCES einheiten(id) ON DELETE CASCADE,
+  jahr INTEGER NOT NULL,
+  buchungskonto_id INTEGER NOT NULL REFERENCES buchungskonten(id),
+  datum TEXT NOT NULL,
+  betrag REAL NOT NULL,
+  text TEXT
+);
+CREATE INDEX nk_kosten_objekt_jahr ON nk_kosten(objekt_id, jahr);
+`,
 ];

@@ -46,6 +46,7 @@ export async function nkBerechnen(objektId: number, jahr: number): Promise<{ ein
     const eigene = await eigeneSchluessel(objektId, jahr);
     positionen = positionen.map((p) => (p.schluessel === 'Messdienst' || eigene.has(p.konto_id) ? p : { ...p, schluessel: 'MEA' }));
   }
+  positionen = await nurNkDazu(objektId, jahr, positionen);
   const v = await db.select(`SELECT v.* FROM verbrauch v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1 AND v.jahr = $2`, [objektId, jahr]);
   const verbrauch = Object.fromEntries(v.map((x) => [`${x.einheit_id}-${x.buchungskonto_id}`, Number(x.menge)]));
   const vz = await vorauszahlungen(jahr, ['NK', 'HK']);
@@ -60,6 +61,43 @@ export async function nkBerechnen(objektId: number, jahr: number): Promise<{ ein
     return { ...r, vz: r2(gezahlt), saldo: r2(r.summe - gezahlt), ueberEigentuemer: ueber };
   });
   return { einheiten, positionen, erg };
+}
+
+/** Kosten nur für die Nebenkostenabrechnung je Einheit (z. B. Grundsteuer B laut Bescheid des Eigentümers einer WEG-Einheit) */
+export async function nurNkKosten(objektId: number, jahr: number): Promise<Row[]> {
+  return db.select(`SELECT n.*, e.nummer AS einheit FROM nk_kosten n JOIN einheiten e ON e.id = n.einheit_id
+    WHERE n.objekt_id = $1 AND n.jahr = $2 ORDER BY n.datum, n.id`, [objektId, jahr]);
+}
+
+/**
+ * Nimmt die Kosten nur für die Nebenkostenabrechnung in die Positionen auf. Sie sind keine Buchung und erscheinen deshalb
+ * nicht in der Hausgeldabrechnung, in Einnahmen & Ausgaben oder im Vermögensbericht, sondern nur beim Mieter der Einheit.
+ * Gibt es das Konto schon, gehen die Beträge vorab direkt an die Einheit; sonst entsteht eine eigene Position „Direkt“.
+ */
+async function nurNkDazu(objektId: number, jahr: number, positionen: Position[]): Promise<Position[]> {
+  const nk = await nurNkKosten(objektId, jahr);
+  if (!nk.length) return positionen;
+  const out = positionen.map((p) => ({ ...p, direkt: { ...(p.direkt ?? {}) } }));
+  for (const kontoId of [...new Set(nk.map((n) => Number(n.buchungskonto_id)))]) {
+    const zeilen = nk.filter((n) => Number(n.buchungskonto_id) === kontoId);
+    const summe = r2(zeilen.reduce((a, n) => a + Number(n.betrag), 0));
+    const je: Record<number, number> = {};
+    for (const n of zeilen) je[n.einheit_id] = r2((je[n.einheit_id] ?? 0) + Number(n.betrag));
+    let p = out.find((x) => x.konto_id === kontoId);
+    if (!p) {
+      const k = (await db.select('SELECT * FROM buchungskonten WHERE id = $1', [kontoId]))[0];
+      if (!k) continue;
+      p = { konto_id: k.id, nummer: k.nummer, name: k.name, gruppe: k.gruppe ?? '', umlagefaehig: true, hdl: !!k.hdl, hwl: !!k.hwl, hbg: !!k.hbg,
+        euer: Number(k.euer ?? 1) === 1, betrag: 0, betrag35a: 0, schluessel: 'Direkt', direkt: {} };
+      out.push(p);
+    }
+    p.betrag = r2(p.betrag + summe);
+    if (p.betrag35a !== undefined) p.betrag35a = r2(p.betrag35a + summe);
+    if (p.gebucht !== undefined) p.gebucht = r2(p.gebucht + summe);
+    p.nurNk = r2((p.nurNk ?? 0) + summe);
+    for (const [e, b] of Object.entries(je)) p.direkt![Number(e)] = r2((p.direkt![Number(e)] ?? 0) + b);
+  }
+  return out.sort((a, b) => String(a.nummer).localeCompare(String(b.nummer)));
 }
 
 /**

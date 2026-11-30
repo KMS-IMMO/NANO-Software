@@ -40,6 +40,7 @@ export interface Position {
   direkt?: Record<number, number>; // Kosten, die direkt einer Einheit zugeordnet sind
   gebucht?: number;       // nur bei angepasstem Betrag: Summe laut Buchhaltung
   grund?: string | null;  // nur bei angepasstem Betrag: Begründung
+  nurNk?: number;         // darin enthaltene Kosten nur für die Nebenkostenabrechnung (keine Buchung, z. B. Grundsteuer je Einheit)
 }
 
 export interface Ergebnis {
