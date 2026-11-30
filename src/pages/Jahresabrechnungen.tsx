@@ -259,6 +259,11 @@ export function WegAbrechnungPage() {
     g.betreff(`Vermögensbericht zum 31.12.${jahr}`);
     // Gesamt-MEA der Liegenschaft; ist sie nicht eingetragen, die Summe der Einheiten (wie bei der Verteilung)
     const meaGes = Number(o.gesamt_mea) || einheiten.reduce((a, e) => a + (Number(e.mea) || 0), 0);
+    const flGes = einheiten.reduce((a, e) => a + (Number(e.flaeche) || 0), 0);
+    /** Schlüssel mit dem Anteil der Einheit, z. B. „12 / 100 MEA“ oder „83,64 / 697,00 m²“ */
+    const anteilText = (sl: string, e: Row) => sl === 'MEA' && meaGes ? `${num(e.mea, 0)} / ${num(meaGes, 0)} MEA`
+      : sl === 'Fläche' && flGes && Number(e.flaeche) ? `${num(e.flaeche)} / ${num(flGes)} m²`
+      : sl === 'Einheiten' && einheiten.length ? `1 / ${einheiten.length} Einheiten` : sl;
     /** Erhaltungsrücklage: Anfangsbestand, Bewegungen, Endbestand und Veränderung (grün Zunahme, rot Abnahme); mit r zusätzlich der Anteil der Einheit nach MEA */
     const rlTabelle = (brief: Brief, r?: typeof erg[number]) => {
       const q = r && meaGes ? (Number(r.einheit.mea) || 0) / meaGes : 0;
@@ -316,7 +321,7 @@ export function WegAbrechnungPage() {
         const z = r.zeilen.filter((x) => x.pos.umlagefaehig === filter && Math.abs(x.betrag) > 0.004);
         if (!z.length) continue;
         b.absatz(titel, 1);
-        b.tabelle(['Kostenart', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], z.map((x) => [x.pos.name, geld(x.pos.betrag), x.pos.schluessel + (x.direkt ? ` + direkt ${geld(x.direkt)}` : ''), geld(x.betrag)]),
+        b.tabelle(['Kostenart', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], z.map((x) => [x.pos.name, geld(x.pos.betrag), anteilText(x.pos.schluessel, r.einheit) + (x.direkt ? ` + direkt ${geld(x.direkt)}` : ''), geld(x.betrag)]),
           [['Zwischensumme', '', '', geld(z.reduce((a, x) => a + x.betrag, 0))]], 1);
       }
       b.tabelle(['Ergebnis', 'Betrag'], [
