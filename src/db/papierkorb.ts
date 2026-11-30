@@ -28,6 +28,7 @@ const NAMEN: Record<string, string> = {
   dokumente: 'Dokument', versammlungen: 'Eigentümerversammlung', termine: 'Termin', erinnerungen: 'Erinnerung', todos: 'Aufgabe',
   notizen: 'Notiz', tickets: 'Karte', vorgaenge: 'Instandhaltung', boards: 'Board', mietanpassungen: 'Mietänderung', beiraete: 'Beirat',
   zaehler: 'Zähler', fristen: 'Frist', buchungskonten: 'Buchungskonto', wiederkehrend: 'Wiederkehrende Buchung', beschluesse: 'Beschluss',
+  nk_kosten: 'Kosten nur Nebenkostenabrechnung',
 };
 export const artVon = (t: string) => NAMEN[t] ?? t;
 

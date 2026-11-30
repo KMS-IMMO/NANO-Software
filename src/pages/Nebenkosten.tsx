@@ -209,7 +209,7 @@ export function NebenkostenPage() {
 
       {objekt !== '' && <AbrechnungsUebersicht objekt={Number(objekt)} jahr={jahr} pos={pos} titel={`Abrechnungsübersicht ${jahr}: umlagefähige Kosten`} nurUmlagefaehig
         verteilung={{ einheiten, jeEinheit: (k) => { const m: Record<number, number> = {}; for (const r of erg) for (const z of r.zeilen) if (z.pos.konto_id === k) m[r.nutzer.einheit_id] = (m[r.nutzer.einheit_id] ?? 0) + z.betrag; return m; } }}
-        mitEinnahmen={!weg} einnahmeKonten={['1001', '1002']} einnahmenTitel="Vorauszahlungen der Mieter"
+        mitEinnahmen={!weg} einnahmeKonten={['1001', '1002']} einnahmenTitel="Vorauszahlungen der Mieter" nkEinheiten={weg ? einheiten : undefined}
         onChanged={zu ? undefined : (t) => { setInfo(t); setStand((x) => x + 1); laden(); }}
         schluessel={(p) => zu ? <>{schluesselText(p.schluessel)}</> : <SchluesselWahl objekt={Number(objekt)} jahr={jahr} p={p} onChanged={(t) => { setInfo(t); laden(); }} anteile={(k) => {
           const m: Record<number, number> = {};
@@ -234,7 +234,7 @@ export function NebenkostenPage() {
               </tr>))}
             </tbody>
           </table>)}
-        {weg && <p className="muted small">Hier steht nur, was die Mieter betrifft: umlagefähige Kosten und ihre Vorauszahlungen. Hausgeld, Erhaltungsrücklage und die Anteile selbst genutzter Einheiten gehören den Eigentümern und stehen nur in der Hausgeldabrechnung. Diese Abrechnung ändert an der Hausgeldabrechnung nichts.</p>}
+        {weg && <p className="muted small">Hier steht nur, was die Mieter betrifft: umlagefähige Kosten und ihre Vorauszahlungen. Hausgeld, Erhaltungsrücklage und die Anteile selbst genutzter Einheiten gehören den Eigentümern und stehen nur in der Hausgeldabrechnung. Diese Abrechnung ändert an der Hausgeldabrechnung nichts. Kosten, die nur der Mieter einer Einheit trägt (z. B. Grundsteuer B laut Bescheid des Eigentümers), fügst du in der Abrechnungsübersicht mit „Gilt für: nur Mieter von …“ hinzu. Sie sind keine Buchung und erscheinen nicht in der Hausgeldabrechnung.</p>}
       </section>
       {objekt !== '' && oAkt && <AbschlussKarte unten objekt={Number(objekt)} jahr={jahr} art="Nebenkosten" stand={stand} ordner={[oAkt.name, 'Nebenkostenabrechnungen', String(jahr)]}
         extra={[

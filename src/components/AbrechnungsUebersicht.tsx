@@ -11,12 +11,13 @@ import { eur } from './EntityTable';
 import { belegAnteile, type Position } from '../logic/verteilung';
 import { BJ, buchungLoeschen, loeschHinweis } from '../logic/buchung';
 import { gesperrt, sperrText } from '../logic/abschluss';
+import { nurNkKosten } from '../logic/nebenkosten';
 import { DatumFeld } from './DatumFeld';
 
 const datum = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE') : '');
 
 /** Einzelbelege je Buchungskonto, nach derselben Regel wie die Kostenermittlung (Buchungen plus noch nicht gebuchte Rechnungen) */
-async function belegeLaden(objekt: number, jahr: number, nurBezahlt = false): Promise<{ aus: Row[]; ein: Row[] }> {
+async function belegeLaden(objekt: number, jahr: number, nurBezahlt = false, mitNk = false): Promise<{ aus: Row[]; ein: Row[] }> {
   const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
   const buch = await db.select(`SELECT b.id, b.datum, b.betrag, b.text, b.buchungskonto_id, k.art,
       COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, e.nummer AS einheit, b.einheit_id, b.bankumsatz_id, b.sollstellung_id, b.rechnung_id
@@ -28,7 +29,10 @@ async function belegeLaden(objekt: number, jahr: number, nurBezahlt = false): Pr
     FROM rechnungen r LEFT JOIN firmen f ON f.id = r.firma_id LEFT JOIN einheiten e ON e.id = r.einheit_id
     WHERE r.objekt_id = $1 AND ${nurBezahlt ? 'r.bezahlt_am' : 'COALESCE(r.bezahlt_am, r.datum)'} BETWEEN $2 AND $3
       AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.rechnung_id = r.id) ORDER BY 2`, [objekt, von, bis]);
+  // Kosten nur für die Nebenkostenabrechnung einer Einheit (keine Buchung), nur in der Nebenkostenabrechnung
+  const nk = mitNk ? await nurNkKosten(objekt, jahr) : [];
   const aus: Row[] = [
+    ...nk.map((n) => ({ ...n, betrag: Number(n.betrag), nk: true, quelle: 'nur Nebenkostenabrechnung' })),
     ...buch.filter((b) => b.art === 'Aufwand' || b.art === 'Ertrag').map((b) => ({ ...b, betrag: -Number(b.betrag),
       quelle: b.bankumsatz_id ? 'Bank' : b.rechnungsnr ? 'Rechnung' : 'Buchung' })),
     ...rech.map((r) => ({ ...r, betrag: Number(r.betrag), text: r.notiz, quelle: 'Rechnung, Zahlung noch nicht gebucht' })),
@@ -40,26 +44,48 @@ async function belegeLaden(objekt: number, jahr: number, nurBezahlt = false): Pr
 const zahl = (s: string) => Number(String(s).replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
 const fmt = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 type Entwurf = { key: string; datum: string; text: string; betrag: string };
-const keyVon = (b: Row) => (b.quelle?.startsWith('Rechnung, Zahlung') ? 'r' : 'b') + b.id;
+const keyVon = (b: Row) => (b.nk ? 'n' : b.quelle?.startsWith('Rechnung, Zahlung') ? 'r' : 'b') + b.id;
 
 /** Beleg ändern oder löschen. Ausgaben stehen in der Buchhaltung negativ, Einnahmen positiv. */
 async function belegSpeichern(b: Row, e: Entwurf, ausgabe: boolean) {
   const betrag = Math.round(zahl(e.betrag) * 100) / 100;
-  if (keyVon(b)[0] === 'r') await db.execute(`UPDATE rechnungen SET betrag = $1, notiz = $2, ${b.bezahlt_am ? 'bezahlt_am' : 'datum'} = $3 WHERE id = $4`,
+  if (b.nk) await db.execute('UPDATE nk_kosten SET betrag = $1, text = $2, datum = $3, jahr = $4 WHERE id = $5',
+    [betrag, e.text || null, e.datum, Number(e.datum.slice(0, 4)), b.id]);
+  else if (keyVon(b)[0] === 'r') await db.execute(`UPDATE rechnungen SET betrag = $1, notiz = $2, ${b.bezahlt_am ? 'bezahlt_am' : 'datum'} = $3 WHERE id = $4`,
     [betrag, e.text || null, e.datum, b.id]);
   else await db.execute('UPDATE buchungen SET betrag = $1, text = $2, datum = $3 WHERE id = $4', [ausgabe ? -betrag : betrag, e.text || null, e.datum, b.id]);
 }
 async function belegLoeschen(b: Row) {
-  if (keyVon(b)[0] === 'r') await inPapierkorb('rechnungen', Number(b.id));
+  if (b.nk) await inPapierkorb('nk_kosten', Number(b.id));
+  else if (keyVon(b)[0] === 'r') await inPapierkorb('rechnungen', Number(b.id));
   else await buchungLoeschen(Number(b.id), { mitRechnung: true });   // Kosten verschwinden ganz aus der Abrechnung
+}
+
+/** Kosten nur für die Nebenkostenabrechnung einer Einheit speichern (keine Buchung) */
+async function nurNkSpeichern(objekt: number, einheit: number, konto: number, datum: string, betrag: number, text: string | null) {
+  await db.execute('INSERT INTO nk_kosten (objekt_id, einheit_id, jahr, buchungskonto_id, datum, betrag, text) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [objekt, einheit, Number(datum.slice(0, 4)), konto, datum, Math.round(betrag * 100) / 100, text]);
+}
+
+/** Auswahl in der WEG-Nebenkostenabrechnung: nur für den Mieter einer Einheit (z. B. Grundsteuer laut Bescheid) oder als Buchung der Gemeinschaft */
+function FuerWahl({ einheiten, value, onChange }: { einheiten: Row[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <select className="nk-fuer" value={value} onChange={(x) => onChange(x.target.value)} title="Wofür gelten die Kosten?">
+      <option value="">– wählen –</option>
+      <optgroup label="Nur Nebenkostenabrechnung (nicht beim Eigentümer)">
+        {einheiten.map((x) => <option key={x.id} value={x.id}>nur Mieter von {x.nummer}</option>)}</optgroup>
+      <optgroup label="Gemeinschaft">
+        <option value="g">Buchung der Gemeinschaft (auch in der Hausgeldabrechnung)</option></optgroup>
+    </select>);
 }
 
 /** Verteilung der Belege auf die Einheiten (nur in Abrechnungen mit Einheiten) */
 export type BelegVerteilung = { einheiten: Row[]; jeEinheit: (kontoId: number) => Record<number, number> };
 type VtBelege = { einheiten: Row[]; anteile: Record<number, number>[]; abrechnung: Record<number, number>; betrag: number };
 
-function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt }: { liste: Row[]; ausgabe: boolean; kontoId: number; objekt: number; jahr: number; onChanged?: (t: string) => void; vt?: VtBelege }) {
+function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinheiten }: { liste: Row[]; ausgabe: boolean; kontoId: number; objekt: number; jahr: number; onChanged?: (t: string) => void; vt?: VtBelege; nkEinheiten?: Row[] }) {
   const [e, setE] = useState<Entwurf | null>(null);
+  const [fuer, setFuer] = useState('');
   const [fehler, setFehler] = useState('');
   const bearbeitbar = !!onChanged;
   const neuDatum = `${jahr}-12-31` < new Date().toISOString().slice(0, 10) ? `${jahr}-12-31` : new Date().toISOString().slice(0, 10);
@@ -70,11 +96,14 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt }: { list
     if (!Number.isFinite(betrag) || !e.betrag.trim()) { setFehler('Bitte einen gültigen Betrag eintragen, z. B. 125,50.'); return; }
     if (!e.datum || e.datum.slice(0, 4) !== String(jahr)) { setFehler(`Das Datum muss im Abrechnungsjahr ${jahr} liegen.`); return; }
     if (b?.bankumsatz_id && !window.confirm('Diese Buchung stammt aus dem Bankimport. Wenn du den Betrag änderst, passt er nicht mehr zum Kontoauszug. Trotzdem ändern?')) return;
+    if (!b && nkEinheiten && !fuer) { setFehler('Bitte wählen, wofür der Betrag gilt: nur für den Mieter einer Einheit oder für die ganze Gemeinschaft.'); return; }
+    const nurNk = !b && !!nkEinheiten && fuer !== 'g';
     if (b) await belegSpeichern(b, e, ausgabe);
+    else if (nurNk) await nurNkSpeichern(objekt, Number(fuer), kontoId, e.datum, betrag, e.text.trim() || null);
     else await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
       [e.datum, Math.round((ausgabe ? -betrag : betrag) * 100) / 100, kontoId, objekt, e.text.trim() || 'Korrektur Abrechnung']);
-    setE(null); setFehler('');
-    onChanged?.(b ? `Betrag geändert auf ${eur(betrag)}.` : `Betrag ${eur(betrag)} hinzugefügt.`);
+    setE(null); setFehler(''); setFuer('');
+    onChanged?.(b ? `Betrag geändert auf ${eur(betrag)}.` : nurNk ? `${eur(betrag)} nur für die Nebenkostenabrechnung von ${nkEinheiten?.find((x) => x.id === Number(fuer))?.nummer ?? ''} hinzugefügt.` : `Betrag ${eur(betrag)} hinzugefügt.`);
   }
   async function loeschen(b: Row) {
     const was = keyVon(b)[0] === 'r' ? 'Rechnung' : 'Buchung';
@@ -86,7 +115,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt }: { list
   const zeile = (b: Row | null) => e && (
     <tr className="beleg-edit" key={'e' + (b ? keyVon(b) : 'neu')}>
       <td><DatumFeld className="cell" value={e.datum} onChange={(x) => setE({ ...e, datum: x.target.value })} /></td>
-      <td colSpan={4 + (vt?.einheiten.length ?? 0)}><input className="cell" style={{ width: '100%', textAlign: 'left' }} placeholder="Text, z. B. Korrektur oder Rechnung Hausmeister" value={e.text} onChange={(x) => setE({ ...e, text: x.target.value })} /></td>
+      <td colSpan={4 + (vt?.einheiten.length ?? 0)}>{!b && nkEinheiten && <FuerWahl einheiten={nkEinheiten} value={fuer} onChange={setFuer} />}<input className="cell" style={{ width: '100%', textAlign: 'left' }} placeholder="Text, z. B. Korrektur oder Rechnung Hausmeister" value={e.text} onChange={(x) => setE({ ...e, text: x.target.value })} /></td>
       <td className="num"><BetragFeld zelle className="cell" autoFocus style={{ width: 130 }} value={e.betrag} onChange={(x) => setE({ ...e, betrag: x.target.value })}
         onKeyDown={(x) => { if (x.key === 'Enter') speichern(b); if (x.key === 'Escape') setE(null); }} /></td>
       <td className="actions nowrap"><button className="icon-btn" title="Speichern" onClick={() => speichern(b)}><Check size={16} /></button>
@@ -124,7 +153,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt }: { list
   );
 }
 
-export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0, mitEinnahmen = true, titel, onChanged, nurUmlagefaehig = false, nurBezahlt = false, einnahmeKonten, einnahmenTitel, verteilung }: {
+export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0, mitEinnahmen = true, titel, onChanged, nurUmlagefaehig = false, nurBezahlt = false, einnahmeKonten, einnahmenTitel, verteilung, nkEinheiten }: {
   objekt: number; jahr: number; pos: Position[]; schluessel: (p: Position) => ReactNode; stand?: number; mitEinnahmen?: boolean; titel?: string;
   /** Wird nach Ändern, Löschen oder Hinzufügen eines Betrags aufgerufen; ohne diese Funktion ist die Übersicht nur lesbar */
   onChanged?: (text: string) => void; nurUmlagefaehig?: boolean; nurBezahlt?: boolean;
@@ -132,8 +161,10 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
   einnahmeKonten?: string[]; einnahmenTitel?: string;
   /** Einheiten und Abrechnungsergebnis je Konto: aufgeklappte Belege zeigen dann den Anteil jeder Einheit */
   verteilung?: BelegVerteilung;
+  /** WEG-Nebenkostenabrechnung: neue Beträge wahlweise nur für den Mieter einer dieser Einheiten (keine Buchung, nicht in der Hausgeldabrechnung) */
+  nkEinheiten?: Row[];
 }) {
-  const [neu, setNeu] = useState<{ konto: string; datum: string; text: string; betrag: string } | null>(null);
+  const [neu, setNeu] = useState<{ konto: string; datum: string; text: string; betrag: string; fuer: string } | null>(null);
   const [neuFehler, setNeuFehler] = useState('');
   const [anp, setAnp] = useState<{ konto: number; betrag: string; grund: string; fehler?: string } | null>(null);
   const [intern, setIntern] = useState(0);
@@ -145,7 +176,7 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
   const [offen, setOffen] = useState<Set<string>>(new Set());
   useEffect(() => {
     if (!objekt || jahr < 1900) return;
-    belegeLaden(objekt, jahr, nurBezahlt).then(setBelege);
+    belegeLaden(objekt, jahr, nurBezahlt, !!nkEinheiten).then(setBelege);
     db.select(`SELECT id, nummer, name, art, umlagefaehig FROM buchungskonten ORDER BY nummer`).then(setKonten);
     db.select(`SELECT a.*, k.nummer, k.name FROM abrechnung_betraege a JOIN buchungskonten k ON k.id = a.buchungskonto_id
       WHERE a.objekt_id = $1 AND a.jahr = $2 AND a.ausgeschlossen = 1 ${nurUmlagefaehig ? 'AND k.umlagefaehig = 1' : ''} ORDER BY k.nummer`, [objekt, jahr]).then(setRaus);
@@ -163,13 +194,15 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
   const abgleich = () => {
     const out: { text: string; ok: boolean }[] = [];
     for (const p of pos) {
-      const ea = belege.aus.filter((b) => b.buchungskonto_id === p.konto_id).reduce((a, b) => a + b.betrag, 0);
+      const ea = belege.aus.filter((b) => b.buchungskonto_id === p.konto_id && !b.nk).reduce((a, b) => a + b.betrag, 0);
+      const nk = p.nurNk ?? 0;
       const je = verteilung?.jeEinheit(p.konto_id) ?? {};
       const verteilt = Object.values(je).reduce((a, v) => a + v, 0);
       const name = `${p.nummer} ${p.name}`;
-      if (Math.abs(ea - p.betrag) >= 0.01) out.push({ ok: p.gebucht !== undefined, text: p.gebucht !== undefined
-        ? `${name}: in Einnahmen & Ausgaben ${eur(ea)}, für die Abrechnung angepasst auf ${eur(p.betrag)}${p.grund ? ` (${p.grund})` : ''}.`
-        : `${name}: in Einnahmen & Ausgaben ${eur(ea)}, in der Abrechnung ${eur(p.betrag)}.` });
+      if (Math.abs(ea - (p.betrag - nk)) >= 0.01) out.push({ ok: p.gebucht !== undefined, text: p.gebucht !== undefined
+        ? `${name}: in Einnahmen & Ausgaben ${eur(ea)}, für die Abrechnung angepasst auf ${eur(p.betrag - nk)}${p.grund ? ` (${p.grund})` : ''}.`
+        : `${name}: in Einnahmen & Ausgaben ${eur(ea)}, in der Abrechnung ${eur(p.betrag - nk)}.` });
+      if (Math.abs(nk) >= 0.005) out.push({ ok: true, text: `${name}: ${eur(nk)} nur für die Nebenkostenabrechnung einzelner Einheiten erfasst (keine Buchung, nicht in der Hausgeldabrechnung).` });
       if (Math.abs(verteilt - p.betrag) >= 0.01) out.push({ ok: false, text: `${name}: ${eur(p.betrag)} in der Abrechnung, aber nur ${eur(verteilt)} auf die Einheiten verteilt. Es fehlen Werte (Verbrauch, Messdienst, Personen oder Betrag je Einheit).` });
     }
     for (const r of raus) {
@@ -208,11 +241,15 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
     if (!neu.konto) { setNeuFehler('Bitte ein Buchungskonto wählen.'); return; }
     if (!neu.betrag.trim() || !Number.isFinite(betrag) || !betrag) { setNeuFehler('Bitte einen Betrag eintragen, z. B. 125,50.'); return; }
     if (!neu.datum || neu.datum.slice(0, 4) !== String(jahr)) { setNeuFehler(`Das Datum muss im Abrechnungsjahr ${jahr} liegen.`); return; }
-    await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
+    if (nkEinheiten && !neu.fuer) { setNeuFehler('Bitte wählen, wofür die Kosten gelten: nur für den Mieter einer Einheit oder für die ganze Gemeinschaft.'); return; }
+    const nurNk = !!nkEinheiten && neu.fuer !== 'g';
+    if (nurNk) await nurNkSpeichern(objekt, Number(neu.fuer), Number(neu.konto), neu.datum, betrag, neu.text.trim() || null);
+    else await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
       [neu.datum, -Math.round(betrag * 100) / 100, Number(neu.konto), objekt, neu.text.trim() || 'Nachtrag Abrechnung']);
     const k = konten.find((x) => x.id === Number(neu.konto));
     setNeu(null); setNeuFehler(''); setOffen(new Set([...offen, 'a' + neu.konto]));
-    geaendert?.(`Kostenposition ${k?.nummer ?? ''} ${k?.name ?? ''} mit ${eur(betrag)} hinzugefügt.`);
+    geaendert?.(nurNk ? `${k?.nummer ?? ''} ${k?.name ?? ''} mit ${eur(betrag)} nur für die Nebenkostenabrechnung von ${nkEinheiten?.find((x) => x.id === Number(neu.fuer))?.nummer ?? ''} hinzugefügt.`
+      : `Kostenposition ${k?.nummer ?? ''} ${k?.name ?? ''} mit ${eur(betrag)} hinzugefügt.`);
   }
 
   // Gesamtkosten nur für die Abrechnung anpassen; die Buchungen bleiben, wie sie sind
@@ -226,12 +263,14 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
     }
     const b = zahl(anp.betrag);
     if (!anp.betrag.trim() || !Number.isFinite(b)) { setAnp({ ...anp, fehler: 'Bitte einen Betrag eintragen, z. B. 11.850,00.' }); return; }
-    const gebucht = p.gebucht ?? p.betrag;
-    if (Math.abs(b - gebucht) < 0.005) {   // gleich dem gebuchten Betrag: Anpassung entfernen
+    // Kosten nur für die Nebenkostenabrechnung sind keine Buchung: sie kommen in der Berechnung wieder dazu
+    const nk = p.nurNk ?? 0;
+    const gebucht = (p.gebucht ?? p.betrag) - nk;
+    if (Math.abs(b - nk - gebucht) < 0.005) {   // gleich dem gebuchten Betrag: Anpassung entfernen
       await db.execute('DELETE FROM abrechnung_betraege WHERE objekt_id = $1 AND jahr = $2 AND buchungskonto_id = $3', [objekt, jahr, p.konto_id]);
     } else {
       await db.execute(`INSERT INTO abrechnung_betraege (objekt_id, jahr, buchungskonto_id, betrag, grund) VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (objekt_id, jahr, buchungskonto_id) DO UPDATE SET betrag = excluded.betrag, grund = excluded.grund`, [objekt, jahr, p.konto_id, Math.round(b * 100) / 100, anp.grund.trim() || null]);
+        ON CONFLICT (objekt_id, jahr, buchungskonto_id) DO UPDATE SET betrag = excluded.betrag, grund = excluded.grund`, [objekt, jahr, p.konto_id, Math.round((b - nk) * 100) / 100, anp.grund.trim() || null]);
     }
     setAnp(null);
     geaendert?.(`${p.nummer} ${p.name}: Gesamtkosten für die Abrechnung ${jahr} ${eur(b)} (gebucht ${eur(gebucht)}).`);
@@ -259,7 +298,7 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
     <section className="card abr-uebersicht">
       <div className="card-head"><h2>{titel ?? `Abrechnungsübersicht ${jahr}`}</h2>
         <div className="row">
-          {geaendert && <button onClick={() => { setNeuFehler(''); setNeu({ konto: '', datum: `${jahr}-12-31`, text: '', betrag: '' }); }}><Plus size={15} />Kostenposition hinzufügen</button>}
+          {geaendert && <button onClick={() => { setNeuFehler(''); setNeu({ konto: '', datum: `${jahr}-12-31`, text: '', betrag: '', fuer: '' }); }}><Plus size={15} />Kostenposition hinzufügen</button>}
           <button className="link" onClick={() => setOffen(new Set(alleSchluessel))}>Alle aufklappen</button>
           <button className="link" onClick={() => setOffen(new Set())}>Alle zuklappen</button>
         </div></div>
@@ -270,6 +309,7 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
             {pos.length > 0 && <optgroup label="Schon in der Abrechnung">{pos.map((p) => <option key={p.konto_id} value={p.konto_id}>{p.nummer} {p.name}</option>)}</optgroup>}
             <optgroup label="Weitere Konten">{neueKonten.map((k) => <option key={k.id} value={k.id}>{k.nummer} {k.name}</option>)}</optgroup>
           </select></label>
+          {nkEinheiten && <label><span>Gilt für</span><FuerWahl einheiten={nkEinheiten} value={neu.fuer} onChange={(x) => setNeu({ ...neu, fuer: x })} /></label>}
           <label><span>Datum</span><DatumFeld value={neu.datum} onChange={(x) => setNeu({ ...neu, datum: x.target.value })} /></label>
           <label className="grow"><span>Text</span><input placeholder="z. B. Rechnung Hausmeister Dezember" value={neu.text} onChange={(x) => setNeu({ ...neu, text: x.target.value })} /></label>
           <label><span>Betrag</span><BetragFeld value={neu.betrag} onChange={(x) => setNeu({ ...neu, betrag: x.target.value })} onKeyDown={(x) => x.key === 'Enter' && neuSpeichern()} /></label>
@@ -292,11 +332,12 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
                   <td>{schluessel(p)}{eigeneJahr.has(p.konto_id) && <span className="pill st-aktiv klein" title={`Eigener Schlüssel nur für ${jahr}`}>nur {jahr}</span>}</td>
                   <td className="num">{liste.length}</td>
                   <td className="num abr-betrag"><span className="abr-betrag-zeile">
+                    {!!p.nurNk && <span className="pill klein abr-nur-nk" title="Nur für die Nebenkostenabrechnung einzelner Einheiten erfasst, nicht in der Hausgeldabrechnung">davon {eur(p.nurNk)} nur NK</span>}
                     {p.gebucht !== undefined && <span className="pill klein abr-angepasst" title={p.grund ?? 'Für die Abrechnung angepasst'}>angepasst</span>}
                     <b>{eur(p.betrag)}</b>
                     {geaendert && <button className="icon-btn" title="Gesamtkosten für die Abrechnung anpassen" onClick={() => setAnp({ konto: p.konto_id, betrag: String(p.betrag.toFixed(2)).replace('.', ','), grund: p.grund ?? '' })}><Pencil size={14} /></button>}
                     {geaendert && <button className="icon-btn" title="Kostenposition aus der Abrechnung nehmen" onClick={() => herausnehmen(p)}><Trash2 size={14} /></button>}</span>
-                    {p.gebucht !== undefined && <div className="muted small">gebucht {eur(p.gebucht)}{p.grund ? ` · ${p.grund}` : ''}</div>}</td>
+                    {p.gebucht !== undefined && <div className="muted small">gebucht {eur(p.gebucht - (p.nurNk ?? 0))}{p.grund ? ` · ${p.grund}` : ''}</div>}</td>
                 </tr>
                 {anp?.konto === p.konto_id && <tr className="abr-anpassen"><td /><td colSpan={5}>
                   <div className="abr-neu">
@@ -308,8 +349,8 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
                     <p className="muted small" style={{ flexBasis: '100%', margin: 0 }}>Gebucht sind {eur(p.gebucht ?? p.betrag)}. Der neue Betrag gilt nur für die Abrechnung {jahr} dieser Liegenschaft. Die Buchhaltung bleibt unverändert.</p>
                     {anp.fehler && <p className="error small">{anp.fehler}</p>}
                   </div></td></tr>}
-                {offen.has(k) && <tr className="belege-zeile"><td /><td colSpan={5}><Belege liste={liste} ausgabe kontoId={p.konto_id} objekt={objekt} jahr={jahr} onChanged={geaendert} vt={vtFuer(p, liste)} />
-                  {Math.abs(liste.reduce((a, b) => a + b.betrag, 0) - (p.gebucht ?? p.betrag)) > 0.005 && <p className="warn small">Die Belege ergeben {eur(liste.reduce((a, b) => a + b.betrag, 0))}, gebucht sind {eur(p.gebucht ?? p.betrag)}.</p>}</td></tr>}
+                {offen.has(k) && <tr className="belege-zeile"><td /><td colSpan={5}><Belege liste={liste} ausgabe kontoId={p.konto_id} objekt={objekt} jahr={jahr} onChanged={geaendert} vt={vtFuer(p, liste)} nkEinheiten={nkEinheiten} />
+                  {Math.abs(liste.reduce((a, b) => a + b.betrag, 0) - (p.gebucht ?? p.betrag)) > 0.005 && <p className="warn small">Die Belege ergeben {eur(liste.reduce((a, b) => a + b.betrag, 0))}, gebucht sind {eur((p.gebucht ?? p.betrag) - (p.nurNk ?? 0))}.</p>}</td></tr>}
               </Fragment>);
           })}
             <tr className="abr-zwischensumme"><td /><td colSpan={4}>Summe {gTitel.toLowerCase().replace('kosten', 'Kosten')}</td><td className="num">{eur(gPos.reduce((a, p) => a + p.betrag, 0))}</td></tr>
@@ -341,6 +382,7 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
       </>}
       <p className="muted small">Den Verteilerschlüssel wählst du je Buchungskonto. Er gilt nur für diese Liegenschaft und nur für {jahr}. Andere Jahre behalten ihren eigenen Schlüssel.
         Ohne eigene Wahl gilt der Standard unter „Umlageschlüssel“. Bei „Manuell“ trägst du den Betrag je Einheit selbst ein.
+        {nkEinheiten && ' Mit „Gilt für: nur Mieter von …“ erfasst du Kosten, die nur in der Nebenkostenabrechnung dieser Einheit stehen (z. B. Grundsteuer B laut Bescheid des Eigentümers). Sie sind keine Buchung und erscheinen nicht in der Hausgeldabrechnung, in Einnahmen & Ausgaben oder im Vermögensbericht.'}
         {geaendert && ' Beträge änderst oder löschst du in der aufgeklappten Zeile mit Stift und Papierkorb. Jede Änderung wird als Buchung gespeichert und gilt auch in der Buchhaltung. Mit dem Stift neben den Gesamtkosten passt du dagegen nur den Betrag für diese Abrechnung an, zum Beispiel Heizkosten laut Messdienst statt der Abschläge. Mit dem Papierkorb daneben nimmst du die ganze Kostenposition aus der Abrechnung. In beiden Fällen bleibt die Buchhaltung unverändert.'}</p>
     </section>
   );
