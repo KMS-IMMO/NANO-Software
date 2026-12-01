@@ -377,7 +377,7 @@ export function WegAbrechnungPage() {
         { text: nach ? '= Ihre Nachzahlung' : erst ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.spitze)),
           erklaerung: nach ? 'Die Vorschüsse haben nicht ganz gereicht.' : erst ? 'Sie haben mehr gezahlt, als an Kosten angefallen ist.' : 'Vorschüsse und Kosten sind gleich.' },
       ], farbe);
-      b.klein('Auf den nächsten Seiten: Ihre Kosten, getrennt nach umlagefähig und nicht umlagefähig, die Verteilungsschlüssel mit Ihren Zahlen erklärt und Ihre Rücklage.', 20, b.y, 170, [107, 111, 118], 8.8);
+      b.klein('Auf den nächsten Seiten: Ihre Kosten, getrennt nach umlagefähig und nicht umlagefähig, und Ihre Rücklage. Auf dem Sonderblatt am Ende erklären wir die Verteilungsschlüssel mit Ihren Zahlen.', 20, b.y, 170, [107, 111, 118], 8.8);
 
       // (3, 4, 6) Kosten nach Gruppen mit Vorjahr und Mieter-Spalte
       b.neueSeite();
@@ -425,9 +425,16 @@ export function WegAbrechnungPage() {
         [[nach ? 'Nachschuss (Abrechnungsspitze)' : 'Erstattung (Abrechnungsspitze)', geld(Math.abs(r.spitze))]]);
       if (r.rueckstand > 0.005) b.absatz(`Hinweis: Aus dem Jahr ${jahr} sind noch Hausgeldzahlungen von ${geld(r.rueckstand)} offen. Diese sind unabhängig von der Abrechnungsspitze zu zahlen.`);
 
-      // (5) Schlüssel erklärt, mit den Werten der Einheit und einem Rechenbeispiel, wenn es genau aufgeht
-      b.y += 4; b.platz(70);   // Schlüssel direkt anschließend, neue Seite nur wenn der Platz nicht reicht
-      b.abschnitt('So wurden die Kosten verteilt'); b.y += 3;
+      // Rücklage: Kontostand 01.01. und 31.12., Veränderung
+      b.platz(50);
+      b.abschnitt('Ihre Erhaltungsrücklage'); b.y += 2;
+      rlTabelle(b, r);
+      if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
+      b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.');
+      b.gruss();
+      // Sonderblatt am Ende: Verteilungsschlüssel mit den Werten der Einheit erklärt (Rechenbeispiel nur, wenn es genau aufgeht), dazu die Begriffe
+      b.neueSeite();
+      b.abschnitt('Sonderblatt: So wurden Ihre Kosten verteilt'); b.y += 3;
       const beispiel = (sl: string, rechne: (t: Teil) => number, text: (t: Teil) => string) => {
         const t = teile.find((x) => !x.direkt && x.zeile.pos.schluessel === sl && x.gesamt > 0.005 && Math.abs(r2(rechne(x)) - x.betrag) < 0.015);
         return t ? ` Beispiel ${t.zeile.pos.name}: ${text(t)} = ${geld(t.betrag)}.` : '';
@@ -457,12 +464,6 @@ export function WegAbrechnungPage() {
         ['Nachschuss / Erstattung', 'Der Unterschied zwischen Ihren Kosten und Ihren Vorschüssen (Abrechnungsspitze).'],
         ['Erhaltungsrücklage', 'Das Sparkonto der Gemeinschaft für größere Reparaturen. Ihr Anteil gehört weiter zu Ihrer Einheit.'],
       ], undefined, 9);
-      // Rücklage: Kontostand 01.01. und 31.12., Veränderung
-      b.abschnitt('Ihre Erhaltungsrücklage'); b.y += 2;
-      rlTabelle(b, r);
-      if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
-      b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.');
-      b.gruss();
       if (!gesamt) await speichern(b.seitenzahlen().bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     }
     if (gesamt) return (vorschau?.entwurf ? gesamt.entwurf() : gesamt).bytes();
