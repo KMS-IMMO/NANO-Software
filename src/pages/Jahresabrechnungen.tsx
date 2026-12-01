@@ -19,11 +19,13 @@ import { bankStart } from '../logic/kontostart';
 import { gruendeText, kontoentwicklung, type Kontoentwicklung } from '../logic/kontoentwicklung';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
-import { direktHinweis, eigeneSchluessel, kostenErmitteln, nichtVerteilteKosten, nutzerErmitteln, verteilen, zeileTeile, type Ergebnis, type Position } from '../logic/verteilung';
-import { Brief, EIGENTUEMER_HINWEIS, HINWEIS_35A_VERMIETER, absender, dDatum, eigentuemerGruppen, geld, saldoZelle } from '../lib/pdf';
+import { direktHinweis, eigeneSchluessel, kostenErmitteln, nichtVerteilteKosten, nutzerErmitteln, tageImJahr, verteilen, zeileTeile, type Ergebnis, type Position, type Teil } from '../logic/verteilung';
+import { Brief, EIGENTUEMER_HINWEIS, GRUEN, HINWEIS_35A_VERMIETER, ROT, absender, dDatum, eigentuemerGruppen, geld, saldoZelle } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { WerteJeEinheit } from '../components/WerteJeEinheit';
-import { ruecklageAbgleich, ruecklageJahr } from '../logic/ruecklage';
+import { auszugSpeichern, ruecklageAbgleich, ruecklageJahr, type RuecklageAuszug } from '../logic/ruecklage';
+import { BetragFeld } from '../components/BetragFeld';
+import { betragLesen } from '../logic/kontostart';
 import { HEIZ_HINWEIS, heizkostenOhneMessung, nkBerechnen } from '../logic/nebenkosten';
 import { JahrWahl } from '../components/DatumFeld';
 
@@ -65,6 +67,39 @@ function Kopf({ titel, text, objekte, objekt, setObjekt, jahr, setJahr, children
 
 /* =================== WEG-Jahresabrechnung =================== */
 
+/** Gruppen der Einzelabrechnung: umlagefähige Kosten zuerst, dann Instandhaltung, Verwaltung und der Rest */
+const KOSTEN_GRUPPEN: { titel: string; passt: (p: Position) => boolean }[] = [
+  { titel: 'Laufender Betrieb', passt: (p) => p.umlagefaehig },
+  { titel: 'Instandhaltung und Reparaturen', passt: (p) => /instandhalt|rücklage|schäden/i.test(p.gruppe) || /^1(3|5)\d\d$/.test(p.nummer) || p.nummer === '1261' },
+  { titel: 'Verwaltung und Bank', passt: (p) => /verwaltung/i.test(p.gruppe) || /^14\d\d$/.test(p.nummer) },
+  { titel: 'Sonstige Kosten und Erträge', passt: () => true },
+];
+const teilSchluessel = (t: Teil) => `${t.zeile.pos.konto_id}|${t.direkt ? 'd' : 'g'}`;
+
+/** Anteile des Vorjahres je Eigentümer und Einheit („einheit|person“) und Kostenzeile; nur wer das ganze Vorjahr Eigentümer war */
+async function vorjahrAnteile(objektId: number, jahr: number): Promise<Record<string, Record<string, number>>> {
+  try {
+    const { einheiten, nutzer } = await nutzerErmitteln(objektId, jahr, 'Eigentümer');
+    if (!nutzer.length) return {};
+    const eigene = await eigeneSchluessel(objektId, jahr);
+    const h = await db.select(`SELECT h.* FROM heizkosten_ergebnisse h JOIN einheiten e ON e.id = h.einheit_id WHERE e.objekt_id = $1 AND h.jahr = $2`, [objektId, jahr]);
+    const messdienst = Object.fromEntries(h.map((x) => [x.einheit_id, Number(x.heizkosten) + Number(x.warmwasser)]));
+    const v = await db.select(`SELECT v.* FROM verbrauch v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1 AND v.jahr = $2`, [objektId, jahr]);
+    const verbrauch = Object.fromEntries(v.map((x) => [`${x.einheit_id}-${x.buchungskonto_id}`, Number(x.menge)]));
+    const p = (await kostenErmitteln(objektId, jahr, false, { nurBezahlt: true }))
+      .filter((x) => !RUECKLAGE.includes(x.nummer) && !VORJAHRESABRECHNUNG.includes(x.nummer))
+      .map((x) => ({ ...x, schluessel: x.nummer === HEIZ_KONTO && h.length ? 'Messdienst' as const : eigene.has(x.konto_id) ? x.schluessel : 'MEA' as const }));
+    if (!p.length) return {};
+    const aus: Record<string, Record<string, number>> = {};
+    for (const r of verteilen(jahr, einheiten, nutzer, p, { verbrauch, messdienst })) {
+      if (r.nutzer.tage < tageImJahr(jahr)) continue;
+      const m = aus[`${r.nutzer.einheit_id}|${r.nutzer.person_id}`] ??= {};
+      for (const t of r.zeilen.flatMap((z) => zeileTeile(z).teile)) m[teilSchluessel(t)] = r2((m[teilSchluessel(t)] ?? 0) + t.betrag);
+    }
+    return aus;
+  } catch { return {}; }
+}
+
 interface Einzel extends Ergebnis { soll: number; ist: number; ruecklageSoll: number; vorschuss: number; spitze: number; rueckstand: number;
   mieter?: { name: string; kosten: number; vz: number; saldo: number; ueberEigentuemer: boolean } }
 
@@ -82,6 +117,7 @@ export function WegAbrechnungPage() {
   const [heizOhne, setHeizOhne] = useState(false);
   const [ohnePosten, setOhnePosten] = useState<ZahlungOhnePosten[]>([]);
   const [spaet, setSpaet] = useState<Row[]>([]);
+  const [vorjahr, setVorjahr] = useState<Record<string, Record<string, number>>>({});
   const nichtVerteilt = nichtVerteilteKosten(pos, erg);
   const anteile = (kontoId: number) => {
     const m: Record<number, number> = {};
@@ -140,6 +176,7 @@ export function WegAbrechnungPage() {
       return { ...r, mieter, soll: r2(Number(x.soll)), ist: r2(Number(x.ist)), ruecklageSoll: r2(rs), vorschuss, spitze: r2(r.summe - vorschuss), rueckstand: r2(Number(x.soll) - Number(x.ist)) };
     });
     setErg(res);
+    setVorjahr(await vorjahrAnteile(Number(objekt), jahr - 1));
     // Vermögensbericht
     const ende = `${jahr}-12-31`;
     const rl = await ruecklageJahr(Number(objekt), jahr);
@@ -207,13 +244,21 @@ export function WegAbrechnungPage() {
     const einSumme = r2(einnahmen.reduce((a, x) => a + Number(x.betrag), 0));
     setOhnePosten(await zahlungenOhnePosten(Number(objekt), jahr));
     setSpaet(await spaeteHandzahlungen(Number(objekt), jahr));
-    setVerm({ einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rl.bestandIst, ruecklageOffen: rl.offen, zufIstJahr: rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlAuszug: rlAb.auszug.ende, rlAuszugDatum: rlAb.auszug.endeDatum, rlAuszugDiff: rlAb.endeDiff, banken,
+    setVerm({ einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rl.bestandIst, ruecklageOffen: rl.offen, zufIstJahr: rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlAuszug: rlAb.auszug.ende, rlAuszugDatum: rlAb.auszug.endeDatum, rlAuszugDiff: rlAb.endeDiff, rlKonto: rlAb.auszug, banken,
       forderungen: r2(offen.filter((z) => z.saldo > 0).reduce((a, z) => a + z.saldo, 0)),
       guthaben: r2(offen.filter((z) => z.saldo < 0).reduce((a, z) => a - z.saldo, 0)),
       opKonten: offen, hgImJahr, offeneRechnungen,
       verbindlichkeiten: r2(offeneRechnungen.reduce((a: number, x: Row) => a + Number(x.betrag), 0)) });
   }
   useEffect(() => { if (jahr >= 1900 && jahr <= 2200) rechnen(); }, [objekt, jahr]);
+
+  /** Rücklage: Kontostand 01.01. und 31.12. wie von Hand eingegeben (Kontoauszug), sonst laut Buchungen; Veränderung = 31.12. − 01.01. */
+  const rlWerte = () => {
+    const a = verm.rlKonto as RuecklageAuszug | undefined;
+    const anfang = a?.anfang ?? null, ende = a && a.ende !== null && a.endeDatum === `${jahr}-12-31` ? a.ende : null;
+    const st = anfang ?? r2(verm.rlStart ?? 0), en = ende ?? r2(verm.ruecklage ?? 0);
+    return { st, en, d: r2(en - st), stAuszug: anfang !== null, enAuszug: ende !== null };
+  };
 
   /** Alle Schreiben erzeugen: einzeln ablegen oder (Vorschau) zusammen in einem PDF zurückgeben */
   async function erzeugen(vorschau: { entwurf: boolean } | null): Promise<Uint8Array | null> {
@@ -264,25 +309,21 @@ export function WegAbrechnungPage() {
     const anteilText = (sl: string, e: Row) => sl === 'MEA' && meaGes ? `${num(e.mea, 0)} / ${num(meaGes, 0)} MEA`
       : sl === 'Fläche' && flGes && Number(e.flaeche) ? `${num(e.flaeche)} / ${num(flGes)} m²`
       : sl === 'Einheiten' && einheiten.length ? `1 / ${einheiten.length} Einheiten` : sl;
-    /** Erhaltungsrücklage: Anfangsbestand, Bewegungen, Endbestand und Veränderung (grün Zunahme, rot Abnahme); mit r zusätzlich der Anteil der Einheit nach MEA */
+    /** Erhaltungsrücklage: Kontostand 01.01. und 31.12. (wie eingegeben laut Kontoauszug, sonst laut Buchungen) und die Veränderung
+     *  (grün Zunahme, rot Abnahme); mit r zusätzlich der Anteil der Einheit nach MEA */
     const rlTabelle = (brief: Brief, r?: typeof erg[number]) => {
       const q = r && meaGes ? (Number(r.einheit.mea) || 0) / meaGes : 0;
-      const st = verm.rlStart ?? 0, zu = verm.zufJahr ?? 0, so = verm.sonderJahr ?? 0, en = verm.entnahmeJahr ?? 0, zi = verm.zinsJahr ?? 0, ende = verm.ruecklage ?? 0, d = r2(ende - st);
-      const a = r ? { st: r2(st * q), zu: r.ruecklageSoll, so: r2(so * q), en: r2(en * q), zi: r2(zi * q) } : null;
-      const aEnde = a ? r2(a.st + a.zu + a.so - a.en + a.zi) : 0, aD = a ? r2(aEnde - a.st) : 0;
-      const z = (t: string, g: number, x?: number) => (a ? [t, geld(g), x === undefined ? '' : geld(x)] : [t, geld(g)]);
+      const w = rlWerte(), ant = (n: number) => r2(n * q);
+      const quelle = (x: boolean) => (x ? 'laut Kontoauszug' : 'laut Buchungen');
       const veraenderung = (v: number) => saldoZelle(-v, (v > 0 ? '+' : '') + geld(v));
-      const ok = Math.abs(verm.rlAuszugDiff ?? 0) < 0.005;
-      brief.tabelle(a ? [`Erhaltungsrücklage ${jahr}`, 'Gesamt', `Ihr Anteil (${num(r!.einheit.mea, 0)} / ${num(meaGes, 0)} MEA)`] : [`Erhaltungsrücklage ${jahr}`, 'Betrag'], [
-        z(`Anfangsbestand 01.01.${jahr}`, st, a?.st),
-        z(`+ Zuführung ${jahr} laut Wirtschaftsplan`, zu, a?.zu),
-        ...(so ? [z(`+ Sonderzuführungen ${jahr} (Konto 1260)`, so, a?.so)] : []),
-        z(`− Entnahmen ${jahr} (Konto 1261)`, -en, a ? -a.en : undefined),
-        z(`+ Zinserträge ${jahr} (Konto 1262)`, zi, a?.zi),
-        z(`Endbestand 31.12.${jahr}`, ende, a ? aEnde : undefined),
-        ...(verm.rlAuszug != null ? [[`Endbestand laut Kontoauszug vom ${dDatum(verm.rlAuszugDatum)}`,
-          saldoZelle(ok ? -1 : 1, `${geld(verm.rlAuszug)} ${ok ? 'stimmt überein' : `(Differenz ${geld(verm.rlAuszugDiff)})`}`), ...(a ? [''] : [])]] : []),
-      ], [[d >= 0 ? 'Veränderung im Jahr (Zunahme)' : 'Veränderung im Jahr (Abnahme)', veraenderung(d), ...(a ? [veraenderung(aD)] : [])]], 1);
+      const z = (t: string, n: number) => (r ? [t, geld(n), geld(ant(n))] : [t, geld(n)]);
+      brief.tabelle(r ? [`Erhaltungsrücklage ${jahr}`, 'Gesamt', `Ihr Anteil (${num(r.einheit.mea, 0)} / ${num(meaGes, 0)} MEA)`] : [`Erhaltungsrücklage ${jahr}`, 'Betrag'], [
+        z(`Kontostand 01.01.${jahr} ${quelle(w.stAuszug)}`, w.st),
+        z(`Kontostand 31.12.${jahr} ${quelle(w.enAuszug)}`, w.en),
+      ], [[w.d >= 0 ? 'Veränderung im Jahr (Zunahme)' : 'Veränderung im Jahr (Abnahme)', veraenderung(w.d), ...(r ? [veraenderung(r2(ant(w.en) - ant(w.st)))] : [])]], 1);
+      if (!r && w.enAuszug && verm.rlAuszugDiff != null) brief.absatz(Math.abs(verm.rlAuszugDiff) < 0.005
+        ? `Abgleich mit den Buchungen: Der Kontostand laut Kontoauszug zum 31.12.${jahr} stimmt überein.`
+        : `Abgleich mit den Buchungen: Der Kontostand laut Kontoauszug zum 31.12.${jahr} weicht um ${geld(verm.rlAuszugDiff)} ab.`, 3);
     };
     rlTabelle(g);
     g.tabelle(['Position', 'Betrag'], [
@@ -309,43 +350,129 @@ export function WegAbrechnungPage() {
       opk.map((z) => [z.einheit, z.name, geld(z.soll), geld(z.ist), saldoZelle(z.saldo, z.saldo > 0 ? geld(z.saldo) : `Guthaben ${geld(-z.saldo)}`)]), undefined, 2);
     g.gruss();
     if (!gesamt) await speichern(g.seitenzahlen().bytes(), `Gesamtabrechnung und Vermögensbericht ${jahr}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
-    // Einzelabrechnungen
+    // Einzelabrechnungen: Seite 1 Ergebnis auf einen Blick, dann Kosten nach Gruppen, dann Schlüssel erklärt und Rücklage
+    const giro = ((verm.banken ?? []) as Row[]).find((x) => !/r(ü|ue)cklage|erhaltungsr/i.test(`${x.name ?? ''}`)) ?? (verm.banken ?? [])[0];
+    const versammlung = (await db.select(`SELECT datum FROM versammlungen WHERE objekt_id = $1 AND datum >= date('now') AND COALESCE(status, '') <> 'Durchgeführt' ORDER BY datum LIMIT 1`, [o.id]))[0]?.datum as string | undefined;
+    const beschluss = `nach dem Beschluss der Eigentümerversammlung${versammlung ? ` (geplant am ${dDatum(versammlung)})` : ''}`;
+    const prozent = (x: number) => `${num(x * 100, 1).replace(/,0$/, '')} %`;
+    const fl = (n: number) => num(n);
     for (const r of erg) {
       const p = (await db.select('SELECT * FROM personen WHERE id = $1', [r.nutzer.person_id]))[0] ?? {};
       const b = brief();
+      const nr = r.einheit.nummer, meaE = Number(r.einheit.mea) || 0, q = meaGes ? meaE / meaGes : 0;
+      const nach = r.spitze > 0.005, erst = r.spitze < -0.005, farbe = nach ? ROT : erst ? GRUEN : [31, 35, 40] as [number, number, number];
+      const ergebnisText = nach ? 'Ihre Nachzahlung' : erst ? 'Ihr Guthaben' : 'Ausgeglichen';
+      const wohnung = wid(o.objekt_nr, r.einheit.lfd_nr);
       b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
-      b.betreff(`Einzelabrechnung ${jahr}: ${/^weg\b/i.test(o.name) ? '' : 'WEG '}${o.name}, Einheit ${r.einheit.nummer}${wid(o.objekt_nr, r.einheit.lfd_nr) ? ` (W-ID ${wid(o.objekt_nr, r.einheit.lfd_nr)})` : ''}`);
-      b.absatz(`Miteigentumsanteil: ${num(r.einheit.mea, 0)} / ${num(meaGes, 0)} · Fläche ${num(r.einheit.flaeche)} m² · Eigentum im Jahr: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)}`);
-      b.kennzahlen([['Ihr Kostenanteil', geld(r.summe)], ['Vorschüsse Bewirtschaftung', geld(r.vorschuss)], [r.spitze > 0 ? 'Nachschuss' : 'Erstattung', geld(Math.abs(r.spitze))]], 2);
-      for (const [titel, filter] of [['Umlagefähige Kosten (für Ihre Betriebskostenabrechnung an Mieter)', true], ['Nicht umlagefähige Kosten', false]] as const) {
-        const z = r.zeilen.filter((x) => x.pos.umlagefaehig === filter && Math.abs(x.betrag) > 0.004);
-        if (!z.length) continue;
-        b.absatz(titel, 1);
-        // Direkt zugeordnete Kosten als eigene Zeile, damit „Gesamt × Schlüssel = Ihr Anteil“ in jeder Zeile aufgeht
-        b.tabelle(['Kostenart', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], z.flatMap((x) => zeileTeile(x).teile).map((t) => [t.name, geld(t.gesamt), t.direkt ? 'direkt' : anteilText(t.zeile.pos.schluessel, r.einheit), geld(t.betrag)]),
-          [['Zwischensumme', '', '', geld(z.reduce((a, x) => a + x.betrag, 0))]], 1);
-        const hw = direktHinweis(z, geld); if (hw) b.absatz(hw);
+      b.betreff(`Einzelabrechnung ${jahr}: ${/^weg\b/i.test(o.name) ? '' : 'WEG '}${o.name}, Einheit ${nr}${wohnung ? ` (W-ID ${wohnung})` : ''}`);
+      b.y -= 4;
+      b.y += b.klein(`Miteigentumsanteil ${num(meaE, 0)} von ${num(meaGes, 0)}${q ? ` (${prozent(q)})` : ''} · Fläche ${fl(r.einheit.flaeche)} m² · Eigentum im Jahr: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)}`, 20, b.y, 170, [107, 111, 118], 9) + 6;
+      b.absatz(p.anrede === 'Frau' && p.nachname ? `Sehr geehrte Frau ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : p.anrede === 'Herr' && p.nachname ? `Sehr geehrter Herr ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : 'Sehr geehrte Damen und Herren,', 2);
+      b.absatz(`hier ist Ihre Abrechnung für das Jahr ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, die Einzelheiten folgen auf den nächsten Seiten.`, 6);
+      // (1) Ergebnis vorne
+      b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: ergebnisText, betrag: geld(Math.abs(r.spitze)), farbe,
+        tunTitel: nach ? 'Was Sie tun müssen' : erst ? 'Was wir tun' : 'Was Sie tun müssen',
+        tun: nach ? `Bitte überweisen Sie den Betrag ${beschluss}. Den genauen Termin nennen wir Ihnen mit dem Beschluss.`
+          : erst ? `Sie erhalten den Betrag ${beschluss}. Sie müssen nichts tun.` : 'Nichts. Ihre Vorschüsse und Ihre Kosten sind gleich hoch.',
+        ...(nach && giro?.iban ? { fett: `IBAN ${String(giro.iban).replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim()}`, klein: `Zweck: Hausgeldabrechnung ${jahr} ${nr}` } : {}) });
+      // (2) Drei-Zeilen-Rechnung
+      b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
+      b.rechnung([
+        { text: `Ihre Kosten ${jahr}`, betrag: geld(r.summe), erklaerung: 'Ihr Anteil an allen Ausgaben des Hauses, einzeln aufgeführt unter „Ihre Kosten im Einzelnen“' },
+        { text: 'minus Ihre Vorschüsse', betrag: '− ' + geld(r.vorschuss), erklaerung: r.ruecklageSoll > 0.005
+          ? `Hausgeld laut Wirtschaftsplan ${geld(r.soll)}. Davon gehen ${geld(r.ruecklageSoll)} in die Rücklage, das zählt hier nicht mit.` : `Hausgeld laut Wirtschaftsplan ${geld(r.soll)}.` },
+        { text: nach ? '= Ihre Nachzahlung' : erst ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.spitze)),
+          erklaerung: nach ? 'Die Vorschüsse haben nicht ganz gereicht.' : erst ? 'Sie haben mehr gezahlt, als an Kosten angefallen ist.' : 'Vorschüsse und Kosten sind gleich.' },
+      ], farbe);
+      b.klein('Auf den nächsten Seiten: Ihre Kosten nach Gruppen mit Vorjahr, die Verteilungsschlüssel mit Ihren Zahlen erklärt und Ihre Rücklage.', 20, b.y, 170, [107, 111, 118], 8.8);
+
+      // (3, 4, 6) Kosten nach Gruppen mit Vorjahr und Mieter-Spalte
+      b.neueSeite();
+      b.abschnitt('Ihre Kosten im Einzelnen'); b.y += 2;
+      const vj = vorjahr[`${r.nutzer.einheit_id}|${r.nutzer.person_id}`];
+      const mitVj = !!vj && Object.keys(vj).length > 0;
+      b.y += b.klein(`Nach Gruppen sortiert, mit Zwischensumme.${mitVj ? ` Die Spalte „Vorjahr“ zeigt Ihren Anteil ${jahr - 1}, Änderungen ab 10 % sind farbig markiert.` : ''} „ja“ in der Spalte Mieter heißt: umlagefähig.`, 20, b.y, 170, [107, 111, 118], 8.8) + 3;
+      const teile = r.zeilen.filter((x) => Math.abs(x.betrag) > 0.004).flatMap((x) => zeileTeile(x).teile).filter((t) => Math.abs(t.betrag) > 0.004 || Math.abs(t.gesamt) > 0.004);
+      const gruppen = KOSTEN_GRUPPEN.map((g) => ({ titel: g.titel, teile: [] as Teil[] }));
+      for (const t of teile) gruppen[KOSTEN_GRUPPEN.findIndex((g) => g.passt(t.zeile.pos))].teile.push(t);
+      const vjWert = (t: Teil) => vj?.[teilSchluessel(t)] ?? 0;
+      const aenderung = (jetzt: number, vor: number): any => {
+        if (Math.abs(vor) < 0.005) return { content: Math.abs(jetzt) < 0.005 ? '' : 'neu', styles: { textColor: [107, 111, 118] } };
+        const pz = (jetzt - vor) / Math.abs(vor) * 100, auff = Math.abs(pz) >= 10 && Math.abs(jetzt - vor) >= 10;
+        return { content: `${pz > 0.5 ? '+' : pz < -0.5 ? '−' : '±'}${Math.abs(Math.round(pz))} %`, styles: { textColor: auff ? (pz > 0 ? ROT : GRUEN) : [107, 111, 118], fontStyle: auff ? 'bold' : 'normal' } };
+      };
+      const summe = (l: Teil[], f: (t: Teil) => number = (t) => t.betrag) => r2(l.reduce((a, t) => a + f(t), 0));
+      const body: any[] = [];
+      for (const g of gruppen.filter((x) => x.teile.length)) {
+        const k = { fontStyle: 'bold', fillColor: [246, 239, 227], textColor: 30 };
+        body.push([{ content: g.titel, colSpan: 3, styles: k }, { content: geld(summe(g.teile)), styles: { ...k, halign: 'right' } },
+          ...(mitVj ? [{ content: summe(g.teile, vjWert) ? geld(summe(g.teile, vjWert)) : '–', styles: { ...k, halign: 'right', textColor: 90 } }, { content: '', styles: k }] : []), { content: '', styles: k }]);
+        for (const t of g.teile) body.push([t.name, geld(t.gesamt), t.direkt ? 'direkt' : anteilText(t.zeile.pos.schluessel, r.einheit), { content: geld(t.betrag), styles: { fontStyle: 'bold' } },
+          ...(mitVj ? [vjWert(t) ? geld(vjWert(t)) : '–', aenderung(t.betrag, vjWert(t))] : []),
+          { content: t.zeile.pos.umlagefaehig ? 'ja' : '', styles: { halign: 'center', textColor: [147, 115, 59], fontStyle: 'bold' } }]);
       }
-      b.tabelle(['Ergebnis', 'Betrag'], [
-        ['Ihr Kostenanteil gesamt', geld(r.summe)],
-        ['Hausgeld-Vorschüsse laut Wirtschaftsplan (Soll)', geld(r.soll)],
-        ['abzüglich Zuführung Erhaltungsrücklage', geld(-r.ruecklageSoll)],
-        ['Vorschüsse für Bewirtschaftung (ohne Rücklage)', geld(r.vorschuss)],
-      ], [[r.spitze > 0 ? 'Nachschuss (Abrechnungsspitze)' : 'Erstattung (Abrechnungsspitze)', geld(Math.abs(r.spitze))]]);
-      rlTabelle(b, r);
+      const vjSumme = mitVj ? summe(teile, vjWert) : 0;
+      b.tabelle(['Kostenart', 'Haus gesamt', 'Schlüssel', 'Ihr Anteil', ...(mitVj ? ['Vorjahr', 'Änderung'] : []), 'Mieter'], body,
+        [[{ content: `Ihre Kosten ${jahr}`, colSpan: 3 }, geld(r.summe), ...(mitVj ? [geld(vjSumme), aenderung(r.summe, vjSumme)] : []), '']], 1);
+      const hw = direktHinweis(r.zeilen, geld); if (hw) { b.y -= 3; b.y += b.klein(hw, 20, b.y, 170, [107, 111, 118], 8.5) + 5; }
+      // (6) Umlagefähig für den Mieter
+      const uml = r2(r.zeilen.filter((z) => z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0));
+      b.hinweisKasten(r.mieter ? `Ihre Einheit ist vermietet (${r.mieter.name})` : 'Falls Sie Ihre Einheit vermieten', `Alle Kosten mit „ja“ in der Spalte Mieter dürfen Sie auf Ihren Mieter umlegen, zusammen ${geld(uml)}. `
+        + `Die übrigen Kosten (${geld(r2(r.summe - uml))}) tragen Sie als Eigentümer selbst.${r.mieter ? ' Die Nebenkostenabrechnung für Ihren Mieter erstellen wir gesondert.' : ''}`, geld(uml));
       if (r.mieter) {
-        b.absatz(`Ihre Einheit ist vermietet (${r.mieter.name})`, 1);
         b.tabelle(['Verrechnung mit Ihrem Mieter (Nebenkostenabrechnung)', 'Betrag'], [
           ['Umlagefähige Kosten für den Mietzeitraum', geld(r.mieter.kosten)],
           [r.mieter.ueberEigentuemer ? 'Vorauszahlungen des Mieters laut Mietvertrag (an Sie gezahlt)' : 'Vorauszahlungen des Mieters', geld(r.mieter.vz)],
         ], [[r.mieter.saldo > 0 ? 'Nachzahlung des Mieters' : 'Guthaben des Mieters', geld(Math.abs(r.mieter.saldo))]]);
-        b.absatz(r.mieter.ueberEigentuemer
-          ? `Die Nebenkostenabrechnung für Ihren Mieter erstellen wir gesondert. Die ${r.mieter.saldo > 0 ? 'Nachzahlung zahlt der Mieter an Sie' : 'Erstattung an den Mieter leisten Sie'}.`
-          : 'Die Nebenkostenabrechnung für Ihren Mieter erstellen und buchen wir gesondert.');
+        if (r.mieter.ueberEigentuemer) b.absatz(`Die ${r.mieter.saldo > 0 ? 'Nachzahlung zahlt der Mieter an Sie' : 'Erstattung an den Mieter leisten Sie'}.`);
       }
+      // Vorschüsse und Ergebnis
+      b.platz(60);
+      b.tabelle(['Ihre Vorschüsse', 'Betrag'], [
+        ['Hausgeld-Vorschüsse laut Wirtschaftsplan (Soll)', geld(r.soll)],
+        ['abzüglich Zuführung Erhaltungsrücklage', geld(-r.ruecklageSoll)],
+      ], [['Vorschüsse für Bewirtschaftung (ohne Rücklage)', geld(r.vorschuss)]]);
+      b.tabelle(['Ergebnis', 'Betrag'], [[`Ihre Kosten ${jahr}`, geld(r.summe)], ['minus Ihre Vorschüsse', geld(-r.vorschuss)]],
+        [[nach ? 'Nachschuss (Abrechnungsspitze)' : 'Erstattung (Abrechnungsspitze)', geld(Math.abs(r.spitze))]]);
       if (r.rueckstand > 0.005) b.absatz(`Hinweis: Aus dem Jahr ${jahr} sind noch Hausgeldzahlungen von ${geld(r.rueckstand)} offen. Diese sind unabhängig von der Abrechnungsspitze zu zahlen.`);
+
+      // (5) Schlüssel erklärt, mit den Werten der Einheit und einem Rechenbeispiel, wenn es genau aufgeht
+      b.neueSeite();
+      b.abschnitt('So wurden die Kosten verteilt'); b.y += 3;
+      const beispiel = (sl: string, rechne: (t: Teil) => number, text: (t: Teil) => string) => {
+        const t = teile.find((x) => !x.direkt && x.zeile.pos.schluessel === sl && x.gesamt > 0.005 && Math.abs(r2(rechne(x)) - x.betrag) < 0.015);
+        return t ? ` Beispiel ${t.zeile.pos.name}: ${text(t)} = ${geld(t.betrag)}.` : '';
+      };
+      const flE = Number(r.einheit.flaeche) || 0, nE = einheiten.length;
+      const karten: { kurz: string; titel: string; text: string }[] = [];
+      const genutzt = new Set(teile.map((t) => (t.direkt ? 'direkt' : t.zeile.pos.schluessel)));
+      const zeitHinweis = r.nutzer.tage < tageImJahr(jahr) ? ' Weil Sie nicht das ganze Jahr Eigentümer waren, zählt nur Ihre Zeit.' : '';
+      if (genutzt.has('MEA')) karten.push({ kurz: 'MEA', titel: 'Miteigentumsanteil', text: `Ihre Einheit hat ${num(meaE, 0)} von ${num(meaGes, 0)} Anteilen am Haus. Sie tragen also ${prozent(q)} dieser Kosten.${zeitHinweis}`
+        + beispiel('MEA', (t) => t.gesamt * q, (t) => `${geld(t.gesamt)} × ${num(meaE, 0)} / ${num(meaGes, 0)}`) });
+      if (genutzt.has('Fläche')) karten.push({ kurz: 'Fläche', titel: 'Nach Wohnfläche', text: `Ihre Einheit hat ${fl(flE)} m² von ${fl(flGes)} m² im Haus. Sie tragen also ${prozent(flGes ? flE / flGes : 0)} dieser Kosten.${zeitHinweis}`
+        + beispiel('Fläche', (t) => t.gesamt * flE / (flGes || 1), (t) => `${geld(t.gesamt)} × ${fl(flE)} / ${fl(flGes)} m²`) });
+      if (genutzt.has('Einheiten')) karten.push({ kurz: 'Einheiten', titel: 'Gleich je Einheit', text: `Jede der ${nE} Einheiten zahlt gleich viel, egal wie groß sie ist.${zeitHinweis}`
+        + beispiel('Einheiten', (t) => t.gesamt / (nE || 1), (t) => `${geld(t.gesamt)} ÷ ${nE}`) });
+      if (genutzt.has('Personen')) karten.push({ kurz: 'Personen', titel: 'Nach Personen', text: 'Verteilt nach der Zahl der Personen im Haushalt und den Tagen, an denen sie dort gewohnt haben.' });
+      if (genutzt.has('Messdienst')) karten.push({ kurz: 'Messdienst', titel: 'Nach Messung', text: 'Heizung und Warmwasser nach Ihrem gemessenen Verbrauch. Die Zahlen stammen aus der Abrechnung des Messdienstes.' });
+      if (genutzt.has('Verbrauch')) karten.push({ kurz: 'Verbrauch', titel: 'Nach Zähler', text: 'Nach dem gemessenen Verbrauch Ihrer Einheit, zum Beispiel laut Wasserzähler.' });
+      if (genutzt.has('Summe')) karten.push({ kurz: 'Betrag', titel: 'Fester Betrag', text: 'Für Ihre Einheit ist ein fester Betrag festgelegt (zum Beispiel laut Beschluss).' });
+      if (genutzt.has('direkt') || genutzt.has('Direkt')) {
+        const t = teile.find((x) => x.direkt || x.zeile.pos.schluessel === 'Direkt');
+        karten.push({ kurz: 'direkt', titel: 'Nur Ihre Einheit', text: `Diese Kosten betreffen nur Ihre Einheit${t ? `, zum Beispiel ${t.zeile.pos.name} mit ${geld(t.betrag)}` : ''}. Sie tragen sie ganz, die anderen Eigentümer zahlen davon nichts.` });
+      }
+      if (karten.length) b.karten(karten);
+      b.abschnitt('Begriffe kurz erklärt'); b.y += 2;
+      b.tabelle(['Begriff', 'Bedeutung'], [
+        ['Vorschüsse', 'Das monatliche Hausgeld ohne den Teil für die Rücklage. Es ist eine Anzahlung auf die Kosten des Jahres.'],
+        ['Nachschuss / Erstattung', 'Der Unterschied zwischen Ihren Kosten und Ihren Vorschüssen (Abrechnungsspitze).'],
+        ['Erhaltungsrücklage', 'Das Sparkonto der Gemeinschaft für größere Reparaturen. Ihr Anteil gehört weiter zu Ihrer Einheit.'],
+      ], undefined, 9);
+      // Rücklage: Kontostand 01.01. und 31.12., Veränderung
+      b.abschnitt('Ihre Erhaltungsrücklage'); b.y += 2;
+      rlTabelle(b, r);
       if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
-      b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG).');
+      b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.');
       b.gruss();
       if (!gesamt) await speichern(b.seitenzahlen().bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     }
@@ -443,8 +570,10 @@ export function WegAbrechnungPage() {
       {objekt !== '' && <KontoabgleichKarte objekt={Number(objekt)} jahr={jahr} stand={stand} gesperrt={!!zu} />}
       <section className="card abr-uebersicht">
         <div className="card-head"><h2>Vermögensbericht zum 31.12.{jahr}</h2></div>
+        {objekt !== '' && <RuecklageKontostand key={`${objekt}-${jahr}-${stand}-${verm.rlKonto?.anfang}-${verm.rlKonto?.ende}-${verm.rlKonto?.endeDatum}`} objekt={Number(objekt)} jahr={jahr} auszug={verm.rlKonto} gesperrt={!!zu}
+          onSaved={(t) => { setInfo(t); setStand(stand + 1); rechnen(); }} />}
         {(() => { const st = verm.rlStart ?? 0, en = verm.ruecklage ?? 0, d = r2(en - st); return (
-        <table className="list" style={{ marginBottom: 16 }}><thead><tr><th>Erhaltungsrücklage {jahr}</th><th className="num">Betrag</th></tr></thead><tbody>
+        <table className="list" style={{ marginBottom: 16 }}><thead><tr><th>Erhaltungsrücklage {jahr}: Kontrolle laut Buchungen</th><th className="num">Betrag</th></tr></thead><tbody>
           <tr><td>Anfangsbestand 01.01.{jahr}</td><td className="num"><b>{eur(st)}</b></td></tr>
           <tr><td className="einzug">+ Zuführung {jahr} laut Wirtschaftsplan</td><td className="num">{eur(verm.zufJahr ?? 0)}</td></tr>
           {verm.sonderJahr ? <tr><td className="einzug">+ Sonderzuführungen {jahr} (Konto 1260)</td><td className="num">{eur(verm.sonderJahr)}</td></tr> : null}
@@ -487,6 +616,44 @@ export function WegAbrechnungPage() {
         ergebnis={() => ({ ausgaben: r2(pos.reduce((a, p) => a + p.betrag, 0)), spitzen: r2(erg.reduce((a, r) => a + r.spitze, 0)), einheiten: erg.length })}
         onStatus={(a, t) => { setZu(a); if (t) setInfo(t); }} />}
     </>
+  );
+}
+
+/** Erhaltungsrücklage: Kontostand 01.01. und 31.12. laut Kontoauszug von Hand eingeben; die Differenz (Zunahme grün, Abnahme rot) rechnet NEOSS sofort.
+ *  Diese beiden Werte stehen so in der Gesamt- und in jeder Einzelabrechnung. */
+function RuecklageKontostand({ objekt, jahr, auszug, gesperrt, onSaved }: { objekt: number; jahr: number; auszug?: RuecklageAuszug; gesperrt: boolean; onSaved: (t: string) => void }) {
+  const feld = (n: number | null | undefined) => (n == null ? '' : n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const endeFremd = !!auszug && auszug.ende !== null && auszug.endeDatum !== `${jahr}-12-31`;   // unterjähriger Auszug bleibt erhalten, bis 31.12. eingetragen ist
+  const [anfang, setAnfang] = useState(feld(auszug?.anfang));
+  const [ende, setEnde] = useState(endeFremd ? '' : feld(auszug?.ende));
+  const [fehler, setFehler] = useState('');
+  const an = betragLesen(anfang), en = betragLesen(ende);
+  const diff = an !== null && en !== null && Number.isFinite(an) && Number.isFinite(en) ? r2(en - an) : null;
+  async function speichern() {
+    setFehler('');
+    if ((an !== null && !Number.isFinite(an)) || (en !== null && !Number.isFinite(en))) { setFehler('Bitte Beträge wie 34.380,00 eingeben.'); return; }
+    const altAn = auszug?.anfang ?? null, altEn = endeFremd ? null : auszug?.ende ?? null;
+    if (an === altAn && en === altEn) return;
+    try {
+      const behalteFremd = endeFremd && en === null;
+      await auszugSpeichern(objekt, jahr, { anfang: an, anfangAuszug: auszug?.anfangAuszug ?? '', ende: behalteFremd ? auszug!.ende : en,
+        endeDatum: behalteFremd ? auszug!.endeDatum : en === null ? '' : `${jahr}-12-31`, endeAuszug: auszug?.endeAuszug ?? '' });
+      onSaved('Kontostände der Rücklage gespeichert.');
+    } catch (e) { setFehler(String((e as Error)?.message ?? e)); }
+  }
+  return (
+    <div className="rl-kontostand" style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end', marginBottom: 16 }}>
+      <label style={{ display: 'grid', gap: 4 }}><span className="small muted">Rücklage: Kontostand 01.01.{jahr}</span>
+        <BetragFeld value={anfang} disabled={gesperrt} aria-label={`Rücklage Kontostand 01.01.${jahr}`} onChange={(e) => setAnfang(e.target.value)} onBlur={speichern} /></label>
+      <label style={{ display: 'grid', gap: 4 }}><span className="small muted">Rücklage: Kontostand 31.12.{jahr}</span>
+        <BetragFeld value={ende} disabled={gesperrt} aria-label={`Rücklage Kontostand 31.12.${jahr}`} onChange={(e) => setEnde(e.target.value)} onBlur={speichern} /></label>
+      <div style={{ display: 'grid', gap: 4 }}><span className="small muted">Differenz</span>
+        <b className={'rl-differenz ' + (diff === null ? 'muted' : diff >= 0 ? 'pos' : 'neg')} style={{ fontSize: 18 }}>
+          {diff === null ? 'beide Kontostände eingeben' : `${diff > 0 ? '+' : ''}${eur(diff)} ${diff >= 0 ? '(Zunahme)' : '(Abnahme)'}`}</b></div>
+      {endeFremd && <span className="small muted">Eingetragen ist ein Auszug vom {dDatum(auszug!.endeDatum)}. Für die Abrechnung bitte den Stand zum 31.12. eintragen.</span>}
+      {fehler && <p className="error">{fehler}</p>}
+      <p className="small muted" style={{ flexBasis: '100%', margin: 0 }}>Diese beiden Kontostände stehen so in der Gesamtabrechnung und in jeder Einzelabrechnung (mit dem Anteil nach MEA). Leer: NEOSS nimmt die Werte laut Buchungen.</p>
+    </div>
   );
 }
 
