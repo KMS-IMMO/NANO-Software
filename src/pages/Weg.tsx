@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { BarChart3, CalendarDays, ClipboardList, Gavel, Pencil, PiggyBank, Wrench } from 'lucide-react';
 import { EntityTable, datum, eur, num } from '../components/EntityTable';
 import { db, type Row } from '../db';
-import { kostenErmitteln, tageImJahr, verteilen, type Ergebnis, type Nutzer, type Position } from '../logic/verteilung';
+import { kostenErmitteln, tageImJahr, verteilen, zeileTeile, type Ergebnis, type Nutzer, type Position } from '../logic/verteilung';
 import { Brief, absender, geld } from '../lib/pdf';
 import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
 import { personLabel } from '../db/labels';
@@ -464,10 +464,10 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
         b.betreff(`Einzelwirtschaftsplan ${jahr}: ${o.name}, Einheit ${e.nummer}`);
         b.absatz(`Einheit ${e.nummer}${e.lage ? ` (${e.lage})` : ''} · Miteigentumsanteil ${num(e.mea, 0)} / ${num(einheiten.reduce((a, x) => a + (Number(x.mea) || 0), 0), 0)}${e.flaeche ? ` · ${num(e.flaeche)} m²` : ''}`);
         const zU = (kz?.zeilen ?? []).filter((z) => z.pos.umlagefaehig && Math.abs(z.betrag) > 0.004), zN = (kz?.zeilen ?? []).filter((z) => !z.pos.umlagefaehig && Math.abs(z.betrag) > 0.004);
-        const zz = (z: Ergebnis['zeilen'][number]) => [z.pos.name, geld(z.pos.betrag), z.pos.schluessel, geld(z.betrag)];
+        const zz = (t: ReturnType<typeof zeileTeile>['teile'][number]) => [t.name, geld(t.gesamt), t.direkt ? 'direkt' : t.zeile.pos.schluessel, geld(t.betrag)];
         const s2 = (l: Ergebnis['zeilen']) => l.reduce((a, z) => a + z.betrag, 0);
-        if (zU.length) b.tabelle(['Umlagefähige Kosten', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], zU.map(zz), [['Summe umlagefähig', '', '', geld(s2(zU))]]);
-        if (zN.length) b.tabelle(['Nicht umlagefähige Kosten', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], zN.map(zz), [['Summe nicht umlagefähig', '', '', geld(s2(zN))]]);
+        if (zU.length) b.tabelle(['Umlagefähige Kosten', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], zU.flatMap((z) => zeileTeile(z).teile).map(zz), [['Summe umlagefähig', '', '', geld(s2(zU))]]);
+        if (zN.length) b.tabelle(['Nicht umlagefähige Kosten', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], zN.flatMap((z) => zeileTeile(z).teile).map(zz), [['Summe nicht umlagefähig', '', '', geld(s2(zN))]]);
         b.tabelle(['', 'pro Jahr', 'pro Monat'], [
           ['Bewirtschaftungskosten', geld(v.kosten), geld(v.kosten / 12)],
           ['Zuführung Erhaltungsrücklage', geld(rz?.summe ?? v.ruecklage), geld(v.ruecklage / 12)],

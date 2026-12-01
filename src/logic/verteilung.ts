@@ -43,10 +43,37 @@ export interface Position {
   nurNk?: number;         // darin enthaltene Kosten nur für die Nebenkostenabrechnung (keine Buchung, z. B. Grundsteuer je Einheit)
 }
 
+export interface Zeile { pos: Position; gesamtBasis: number; nutzerBasis: number; betrag: number; direkt?: number; direktEinheit?: number; direktGesamt?: number }
+
+/** Eine Zeile der Abrechnung für den Ausdruck: Gesamt × Schlüssel ergibt den Anteil, deshalb werden direkt zugeordnete Kosten
+ *  in eine eigene Zeile genommen („gemeinschaftlich“ nach Schlüssel und „direkt Ihrer Einheit“).
+ *  anderen: Betrag, der direkt anderen Einheiten zugeordnet ist (für den Hinweis unter der Tabelle). */
+export interface Teil { name: string; gesamt: number; direkt: boolean; betrag: number; zeile: Zeile }
+const r2 = (x: number) => Math.round(x * 100) / 100;
+export function zeileTeile(z: Zeile): { teile: Teil[]; anderen: number } {
+  const dg = z.direktGesamt ?? 0;
+  if (Math.abs(dg) < 0.005) return { teile: [{ name: z.pos.name, gesamt: z.pos.betrag, direkt: false, betrag: z.betrag, zeile: z }], anderen: 0 };
+  const d = z.direkt ?? 0, de = z.direktEinheit ?? 0;
+  const teile: Teil[] = [];
+  const rest = r2(z.pos.betrag - dg), restAnteil = r2(z.betrag - d);
+  if (Math.abs(rest) >= 0.005 || Math.abs(restAnteil) >= 0.005) teile.push({ name: `${z.pos.name}, gemeinschaftlich`, gesamt: rest, direkt: false, betrag: restAnteil, zeile: z });
+  if (Math.abs(d) >= 0.005 || Math.abs(de) >= 0.005) teile.push({ name: `${z.pos.name}, direkt Ihrer Einheit`, gesamt: de, direkt: true, betrag: r2(d), zeile: z });
+  return { teile, anderen: r2(dg - de) };
+}
+
+/** Hinweis unter der Tabelle: direkt anderen Einheiten zugeordnete Beträge je Kostenart */
+export function direktHinweis(zeilen: Zeile[], geld: (x: number) => string): string {
+  const l = zeilen.map((z) => ({ n: z.pos.name, a: zeileTeile(z).anderen })).filter((x) => Math.abs(x.a) >= 0.005);
+  if (!l.length) return '';
+  return `Direkt anderen Einheiten zugeordnet und deshalb nicht in den gemeinschaftlichen Kosten: ${l.map((x) => `${x.n} ${geld(x.a)}`).join(', ')}.`;
+}
+
 export interface Ergebnis {
   nutzer: Nutzer;
   einheit: Row;
-  zeilen: { pos: Position; gesamtBasis: number; nutzerBasis: number; betrag: number; direkt?: number }[];  // direkt: darin enthaltener, der Einheit direkt zugeordneter Betrag
+  // direkt: darin enthaltener, der Einheit direkt zugeordneter Betrag (Anteil des Nutzers);
+  // direktEinheit: der Einheit direkt zugeordneter Betrag gesamt; direktGesamt: allen Einheiten direkt zugeordnet zusammen
+  zeilen: Zeile[];
   summe: number;
   hdl: number; hwl: number; hbg: number;
 }
@@ -101,7 +128,7 @@ export function verteilen(jahr: number, einheiten: Row[], nutzer: Nutzer[], posi
       // Personentage; bei mehreren Eigentümern einer Einheit zählen deren Personen nur einmal (Anteil am Eigentum)
       const gesamt = nutzer.reduce((a, n) => a + n.personen * n.tage * (n.anteil / 100), 0);
       centGenau(nutzer.map((n) => { const nb = n.personen * n.tage * (n.anteil / 100), d = direktVon(n); return { r: res.get(n.key)!, gb: gesamt, nb, d, betrag: (gesamt ? (rest * nb) / gesamt : 0) + d }; }))
-        .forEach((z) => add(z.r, p, z.gb, z.nb, z.betrag, z.d));
+        .forEach((z) => add(z.r, p, z.gb, z.nb, z.betrag, z.d, dt, dSumme));
       continue;
     }
     const gesamt = einheiten.reduce((a, e) => a + basisEinheit(e, p.schluessel, p), 0);
@@ -115,7 +142,7 @@ export function verteilen(jahr: number, einheiten: Row[], nutzer: Nutzer[], posi
       const d = direktVon(n);
       const betrag = (p.schluessel === 'Direkt' || p.schluessel === 'Summe') ? eb * faktor * (n.tage / T) * (n.anteil / 100) : (gesamt ? (rest * nb) / gesamt : 0) + d;
       return { r: res.get(n.key)!, gb: gesamt, nb, d, betrag };
-    })).forEach((z) => add(z.r, p, z.gb, z.nb, z.betrag, z.d));
+    })).forEach((z) => add(z.r, p, z.gb, z.nb, z.betrag, z.d, dt, dSumme));
   }
   return [...res.values()];
 
@@ -130,9 +157,11 @@ export function verteilen(jahr: number, einheiten: Row[], nutzer: Nutzer[], posi
     return out.map((z) => ({ ...z, betrag: z.betrag / 100 }));
   }
 
-  function add(r: Ergebnis, p: Position, gb: number, nb: number, betrag: number, d = 0) {
+  function add(r: Ergebnis, p: Position, gb: number, nb: number, betrag: number, d = 0, dt: Record<number, number> = {}, dSumme = 0) {
     const b = Math.round(betrag * 100) / 100;
-    r.zeilen.push({ pos: p, gesamtBasis: gb, nutzerBasis: nb, betrag: b, ...(Math.abs(d) >= 0.005 ? { direkt: Math.round(d * 100) / 100 } : {}) });
+    const de = dt[r.nutzer.einheit_id] ?? 0;
+    r.zeilen.push({ pos: p, gesamtBasis: gb, nutzerBasis: nb, betrag: b, ...(Math.abs(d) >= 0.005 ? { direkt: Math.round(d * 100) / 100 } : {}),
+      ...(Math.abs(dSumme) >= 0.005 ? { direktGesamt: Math.round(dSumme * 100) / 100, direktEinheit: Math.round(de * 100) / 100 } : {}) });
     r.summe = Math.round((r.summe + b) * 100) / 100;
     // § 35a: nur der begünstigte Teil (Arbeitskosten) der Position, anteilig wie die Kosten verteilt
     const f = p.betrag ? (p.betrag35a ?? p.betrag) / p.betrag : 0;
