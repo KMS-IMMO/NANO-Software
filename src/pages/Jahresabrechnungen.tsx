@@ -377,7 +377,7 @@ export function WegAbrechnungPage() {
         { text: nach ? '= Ihre Nachzahlung' : erst ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.spitze)),
           erklaerung: nach ? 'Die Vorschüsse haben nicht ganz gereicht.' : erst ? 'Sie haben mehr gezahlt, als an Kosten angefallen ist.' : 'Vorschüsse und Kosten sind gleich.' },
       ], farbe);
-      b.klein('Auf den nächsten Seiten: Ihre Kosten nach Gruppen mit Vorjahr, die Verteilungsschlüssel mit Ihren Zahlen erklärt und Ihre Rücklage.', 20, b.y, 170, [107, 111, 118], 8.8);
+      b.klein('Auf den nächsten Seiten: Ihre Kosten, getrennt nach umlagefähig und nicht umlagefähig, die Verteilungsschlüssel mit Ihren Zahlen erklärt und Ihre Rücklage.', 20, b.y, 170, [107, 111, 118], 8.8);
 
       // (3, 4, 6) Kosten nach Gruppen mit Vorjahr und Mieter-Spalte
       b.neueSeite();
@@ -416,7 +416,7 @@ export function WegAbrechnungPage() {
         if (r.mieter.ueberEigentuemer) b.absatz(`Die ${r.mieter.saldo > 0 ? 'Nachzahlung zahlt der Mieter an Sie' : 'Erstattung an den Mieter leisten Sie'}.`);
       }
       // Vorschüsse und Ergebnis
-      b.platz(60);
+      b.platz(45);
       b.tabelle(['Ihre Vorschüsse', 'Betrag'], [
         ['Hausgeld-Vorschüsse laut Wirtschaftsplan (Soll)', geld(r.soll)],
         ['abzüglich Zuführung Erhaltungsrücklage', geld(-r.ruecklageSoll)],
@@ -426,7 +426,7 @@ export function WegAbrechnungPage() {
       if (r.rueckstand > 0.005) b.absatz(`Hinweis: Aus dem Jahr ${jahr} sind noch Hausgeldzahlungen von ${geld(r.rueckstand)} offen. Diese sind unabhängig von der Abrechnungsspitze zu zahlen.`);
 
       // (5) Schlüssel erklärt, mit den Werten der Einheit und einem Rechenbeispiel, wenn es genau aufgeht
-      b.neueSeite();
+      b.y += 4; b.platz(70);   // Schlüssel direkt anschließend, neue Seite nur wenn der Platz nicht reicht
       b.abschnitt('So wurden die Kosten verteilt'); b.y += 3;
       const beispiel = (sl: string, rechne: (t: Teil) => number, text: (t: Teil) => string) => {
         const t = teile.find((x) => !x.direkt && x.zeile.pos.schluessel === sl && x.gesamt > 0.005 && Math.abs(r2(rechne(x)) - x.betrag) < 0.015);
