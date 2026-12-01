@@ -43,6 +43,10 @@ const { chromium } = require('playwright');
   const v = sec.locator('tr:has-text("Veränderung im Jahr") td.num');
   ok('App: Veränderung −2.961,80 rot (Abnahme)', (await v.innerText()).includes('-2.961,80') && (await v.getAttribute('class')).includes('neg') && t.includes('Abnahme'), await v.innerText());
   ok('App: Endbestand laut Kontoauszug stimmt überein', /Endbestand laut Kontoauszug vom 31\.12\.2025\s*42\.038,20 € ✓ stimmt überein/.test(t));
+  const dif = sec.locator('.rl-differenz');
+  ok('App: Kontostände 01.01./31.12. eingetragen, Differenz −2.961,80 rot', (await sec.locator('input[aria-label="Rücklage Kontostand 01.01.2025"]').inputValue()) === '45.000,00'
+    && (await sec.locator('input[aria-label="Rücklage Kontostand 31.12.2025"]').inputValue()) === '42.038,20'
+    && (await dif.innerText()).includes('-2.961,80') && (await dif.getAttribute('class')).includes('neg'), await dif.innerText());
   await sec.screenshot({ path: require('path').join(AUS, 'ruecklage-block.png') });
   // PDF: Gesamt- und Einzelabrechnungen
   for (let i = 0; i < 3; i++) {
@@ -64,6 +68,8 @@ const { chromium } = require('playwright');
       ok('PDF: Block in Gesamtabrechnung und allen 3 Einzelabrechnungen', n === 4, `${n}x`);
       ok('PDF: Einzelabrechnung W1 mit Anteil 400/1.000 MEA (Anfang 18.000,00, Entnahme −2.400,00)', /Ihr Anteil \(400 \/ 1\.000 MEA\)/.test(txt) && /18\.000,00 €/.test(txt) && /-2\.400,00 €/.test(txt));
       ok('PDF: Kontoauszug stimmt überein', /stimmt überein/.test(txt));
+      ok('PDF: Kontostand 01.01. und 31.12. laut Kontoauszug in jeder Abrechnung', (txt.match(/Kontostand 01\.01\.2025 laut Kontoauszug/g) ?? []).length === 4 && (txt.match(/Kontostand 31\.12\.2025 laut Kontoauszug/g) ?? []).length === 4);
+      ok('PDF: Einzelabrechnung mit Ergebnis vorne, Drei-Zeilen-Rechnung und Schlüssel erklärt', (txt.match(/IHR ERGEBNIS 2025/g) ?? []).length === 3 && /minus Ihre Vorschüsse/.test(txt) && /SO WURDEN DIE KOSTEN VERTEILT/.test(txt) && /Miteigentumsanteil/.test(txt));
     } else console.log('OK   PDF-Text nicht prüfbar (pdftotext fehlt)');
   }
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 3).join(' | '));
