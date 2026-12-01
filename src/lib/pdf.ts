@@ -339,6 +339,98 @@ export class Brief {
     this.y += 23;
   }
 
+  /** Kleiner grauer Text (Erklärungen), gibt die Höhe in mm zurück */
+  klein(text: string, x: number, y: number, breite: number, farbe: [number, number, number] = [107, 111, 118], groesse = 8.5) {
+    const d = this.doc;
+    d.setFont(SCHRIFT(), 'normal'); d.setFontSize(groesse); d.setTextColor(...farbe);
+    const l = d.splitTextToSize(text, breite) as string[]; d.text(l, x, y);
+    d.setTextColor(0); d.setFontSize(10.5);
+    return l.length * groesse * 0.42;
+  }
+
+  /** Neue Seite beginnen (Folgeseite des Briefpapiers) */
+  neueSeite() { this.doc.addPage(); this.y = this.obenFolge + 4; }
+
+  /** Großer Ergebnis-Kasten für das Deckblatt: links Ergebnis und Betrag, rechts was zu tun ist */
+  ergebnisKasten(o: { titel: string; art: string; betrag: string; farbe: [number, number, number]; tunTitel: string; tun: string; fett?: string; klein?: string }) {
+    this.platz(40);
+    const d = this.doc, y0 = this.y;
+    d.setDrawColor(...GOLD); d.setLineWidth(0.5); d.setFillColor(246, 239, 227);
+    d.roundedRect(20, y0, 170, 36, 2.5, 2.5, 'FD');
+    d.setFont(SCHRIFT(), 'bold'); d.setFontSize(8); d.setTextColor(...GOLD_DUNKEL);
+    d.text(o.titel.toUpperCase(), 26, y0 + 8, { charSpace: 0.35 });
+    d.setFontSize(12); d.setTextColor(31, 35, 40); d.text(o.art, 26, y0 + 16);
+    let gr = 26; d.setFontSize(gr); while (gr > 14 && d.getTextWidth(o.betrag) > 72) d.setFontSize(gr -= 1);
+    d.setTextColor(...o.farbe); d.text(o.betrag, 26, y0 + 28);
+    d.setDrawColor(...LINIE); d.setLineWidth(0.3); d.line(104, y0 + 6, 104, y0 + 30);
+    d.setFont(SCHRIFT(), 'bold'); d.setFontSize(8); d.setTextColor(...GOLD_DUNKEL);
+    d.text(o.tunTitel.toUpperCase(), 109, y0 + 8, { charSpace: 0.35 });
+    d.setFont(SCHRIFT(), 'normal'); d.setFontSize(8.8); d.setTextColor(31, 35, 40);
+    const l = (d.splitTextToSize(o.tun, 76) as string[]).slice(0, o.fett ? 3 : 5);
+    d.text(l, 109, y0 + 13.5);
+    if (o.fett) { d.setFont(SCHRIFT(), 'bold'); d.text(o.fett, 109, y0 + 27); d.setFont(SCHRIFT(), 'normal'); }
+    if (o.klein) { d.setTextColor(107, 111, 118); d.setFontSize(8); d.text(o.klein, 109, y0 + 31); }
+    d.setTextColor(0); d.setFontSize(10.5);
+    this.y = y0 + 45;
+  }
+
+  /** Rechnung in wenigen großen Zeilen (z. B. Kosten − Vorschüsse = Ergebnis); die letzte Zeile mit Linie, fett und farbig, rechts je eine Erklärung */
+  rechnung(zeilen: { text: string; betrag: string; erklaerung: string }[], farbe: [number, number, number]) {
+    const d = this.doc;
+    zeilen.forEach((z, i) => {
+      const letzte = i === zeilen.length - 1;
+      this.platz(10);
+      if (letzte) { d.setDrawColor(31, 35, 40); d.setLineWidth(0.45); d.line(20, this.y - 4.6, 100, this.y - 4.6); }
+      d.setFont(SCHRIFT(), letzte ? 'bold' : 'normal'); d.setFontSize(11.5); d.setTextColor(...(letzte ? farbe : [31, 35, 40] as [number, number, number]));
+      d.text(z.text, 20, this.y); d.text(z.betrag, 100, this.y, { align: 'right' });
+      const h = this.klein(z.erklaerung, 108, this.y - 0.6, 82);
+      this.y += Math.max(8.5, h + 4.5);
+    });
+    d.setFont(SCHRIFT(), 'normal'); d.setTextColor(0); d.setFontSize(10.5);
+    this.y += 4;
+  }
+
+  /** Hinweis-Kasten mit Goldkante: fette Titelzeile (rechts optional ein Betrag), darunter Text */
+  hinweisKasten(titel: string, text: string, betrag?: string) {
+    const d = this.doc;
+    const l = (() => { d.setFontSize(8.5); return d.splitTextToSize(text, 160) as string[]; })();
+    const h = 11 + l.length * 3.6;
+    this.platz(h + 6);
+    const y0 = this.y;
+    d.setDrawColor(...GOLD); d.setLineWidth(0.3); d.setFillColor(255, 255, 255); d.roundedRect(20, y0, 170, h, 2, 2, 'FD');
+    d.setFillColor(...GOLD); d.rect(20, y0, 1.6, h, 'F');
+    d.setFont(SCHRIFT(), 'bold'); d.setFontSize(9.5); d.setTextColor(31, 35, 40);
+    d.text(titel, 25, y0 + 6.5);
+    if (betrag) d.text(betrag, 186, y0 + 6.5, { align: 'right' });
+    this.klein(text, 25, y0 + 11.5, 160, [31, 35, 40], 8.5);
+    d.setFont(SCHRIFT(), 'normal');
+    this.y = y0 + h + 8;
+  }
+
+  /** Erklärkarten in zwei Spalten: Kürzel als Etikett, Titel, Text */
+  karten(liste: { kurz: string; titel: string; text: string }[]) {
+    const d = this.doc, kw = 83;
+    for (let i = 0; i < liste.length; i += 2) {
+      const paar = liste.slice(i, i + 2);
+      d.setFontSize(8.4);
+      const hoehe = Math.max(...paar.map((k) => (d.splitTextToSize(k.text, kw - 7) as string[]).length)) * 3.55 + 17;
+      this.platz(hoehe + 4);
+      paar.forEach((k, j) => {
+        const kx = 20 + j * (kw + 4), ky = this.y;
+        d.setDrawColor(...LINIE); d.setLineWidth(0.3); d.setFillColor(255, 255, 255); d.roundedRect(kx, ky, kw, hoehe, 2, 2, 'FD');
+        d.setFont(SCHRIFT(), 'bold'); d.setFontSize(8.5);
+        const ew = Math.max(22, d.getTextWidth(k.kurz) + 6);
+        d.setFillColor(246, 239, 227); d.roundedRect(kx + 3.5, ky + 3.5, ew, 6, 1.2, 1.2, 'F');
+        d.setTextColor(...GOLD_DUNKEL); d.text(k.kurz, kx + 3.5 + ew / 2, ky + 7.6, { align: 'center' });
+        d.setTextColor(31, 35, 40); d.setFontSize(9.5); d.text(k.titel, kx + ew + 6.5, ky + 7.8);
+        this.klein(k.text, kx + 3.5, ky + 14.5, kw - 7, [60, 64, 70], 8.4);
+      });
+      this.y += hoehe + 4;
+    }
+    d.setFont(SCHRIFT(), 'normal');
+    this.y += 4;
+  }
+
   /** Seitenzahlen „Seite x von n“ knapp über dem unteren Rand */
   seitenzahlen() {
     const d = this.doc, n = d.getNumberOfPages();
