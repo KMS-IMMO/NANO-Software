@@ -47,9 +47,12 @@ export function KontoRad({ konten, wert, onWahl }: { konten: Row[]; wert: number
 
   const laufen = () => {
     cancelAnimationFrame(raf.current);
-    const schritt = () => {
+    // zeitbasiert statt pro Bild: dreht gleich schnell, auch wenn der Rechner weniger Bilder pro Sekunde schafft
+    let vorher = performance.now();
+    const schritt = (jetzt: number) => {
+      const dt = Math.min(Math.max(jetzt - vorher, 0), 200); vorher = jetzt;
       const d = ziel.current - posRef.current;
-      posRef.current = Math.abs(d) < 0.002 ? ziel.current : posRef.current + d * 0.16;
+      posRef.current = Math.abs(d) < 0.002 ? ziel.current : posRef.current + d * (1 - Math.pow(0.84, dt / 16.67));
       setPos(posRef.current);
       if (posRef.current !== ziel.current) raf.current = requestAnimationFrame(schritt);
     };

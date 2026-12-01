@@ -12,7 +12,7 @@ html[data-theme="glas"] {
   --accent: #A9784A; --accent-dark: #7E5631; --accent-soft: #F3EADF;
   --bronze: #A9784A; --bronze-hell: #D8B48A; --bronze-dunkel: #7E5631; --graphit: #2E3135;
   --glas: rgba(255,255,255,.52); --glas-stark: rgba(255,255,255,.72); --glas-rand: rgba(255,255,255,.75);
-  --glas-blur: blur(26px) saturate(1.7);
+  --glas-blur: blur(12px);
   --glanz: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.25), inset 1px 0 0 rgba(255,255,255,.45);
   --schatten-glas: 0 1px 2px rgba(40,34,26,.05), 0 10px 32px rgba(40,34,26,.10);
   --shadow: var(--schatten-glas);
@@ -32,17 +32,13 @@ html[data-theme="glas"] body {
 }
 html[data-theme="glas"] .app { padding: 12px; gap: 12px; }
 
-/* Gemeinsame Glasfläche */
+/* Unschärfe (backdrop-filter) nur auf Seitenleiste und Kopfleiste, unter denen Inhalt durchläuft.
+   Karten liegen über dem ruhigen Verlauf und wirken durch Transparenz und Glanzrand gläsern. Ohne
+   backdrop-filter auf Karten bleiben Fenster und Aufklapp-Menüs darin frei, und es bleibt flüssig. */
 html[data-theme="glas"] .side,
-html[data-theme="glas"] .topbar,
-html[data-theme="glas"] .oside,
-html[data-theme="glas"] .card,
-html[data-theme="glas"] .leit-karte,
-html[data-theme="glas"] .kpi,
-html[data-theme="glas"] .tabs button,
-html[data-theme="glas"] .leit-suche {
-  -webkit-backdrop-filter: var(--glas-blur) !important; backdrop-filter: var(--glas-blur) !important;
-}
+html[data-theme="glas"] .topbar { -webkit-backdrop-filter: var(--glas-blur) !important; backdrop-filter: var(--glas-blur) !important; }
+html[data-theme="glas"] .oside { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-theme="glas"] :is(.card, .leit-karte, .kpi)::before { display: none !important; }
 
 /* Seitenleiste: helles Glas, schwebend */
 html[data-theme="glas"] .side {
@@ -108,9 +104,6 @@ html[data-theme="glas"] .leit-karte {
 }
 html[data-theme="glas"] .card:hover,
 html[data-theme="glas"] .leit-karte:hover { box-shadow: var(--glanz), var(--shadow-hoch) !important; }
-html[data-theme="glas"] .card::before,
-html[data-theme="glas"] .kpi::before,
-html[data-theme="glas"] .leit-karte::before,
 html[data-theme="glas"] h1::after { display: none !important; }
 
 /* Kennzahlen: Bronze, Graphit, Weißglas, Silber im Wechsel */
