@@ -729,12 +729,29 @@ export function EigentuemerAbrechnungPage() {
     const b = new Brief(await absender());
     b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
     b.betreff(`Eigentümerabrechnung ${jahr}: ${o.name}`);
-    b.absatz(`Abrechnungszeitraum 01.01.${jahr} bis 31.12.${jahr}. Nachfolgend erhalten Sie die Übersicht über Einnahmen und Ausgaben Ihres Objekts.`);
-    b.kennzahlen([['Einnahmen', geld(summeEin)], ['Ausgaben', geld(sU + sN)], [summeEin - sU - sN < 0 ? 'Fehlbetrag' : 'Überschuss', geld(summeEin - sU - sN)]], 2);
+    b.y -= 4;
+    b.y += b.klein(`${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')}${o.strasse || o.ort ? ' · ' : ''}Abrechnungszeitraum 01.01.${jahr} bis 31.12.${jahr}`, 20, b.y, 170, [107, 111, 118], 9) + 6;
+    b.absatz(p.anrede === 'Frau' && p.nachname ? `Sehr geehrte Frau ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : p.anrede === 'Herr' && p.nachname ? `Sehr geehrter Herr ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : 'Sehr geehrte Damen und Herren,', 2);
+    b.absatz(`hier ist Ihre Abrechnung für das Jahr ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, die Einzelheiten folgen auf den nächsten Seiten.`, 6);
+    const plus = ueberschuss > 0.005, minus = ueberschuss < -0.005, fb = plus ? GRUEN : minus ? ROT : [31, 35, 40] as [number, number, number];
+    b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: plus ? 'Ihr Überschuss' : minus ? 'Ihr Fehlbetrag' : 'Ausgeglichen', betrag: geld(Math.abs(ueberschuss)), farbe: fb,
+      tunTitel: 'Gut zu wissen',
+      tun: (minus ? 'Die Ausgaben waren höher als die Einnahmen. ' : plus ? 'Die Einnahmen waren höher als die Ausgaben. ' : 'Einnahmen und Ausgaben sind gleich hoch. ')
+        + (eig.length ? `An Sie ausgezahlt haben wir im Jahr ${geld(Math.max(0, -sEig))}, Einzelheiten unter „Kontoentwicklung“.` : 'Einzelheiten folgen auf den nächsten Seiten.') });
+    b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
+    b.rechnung([
+      { text: `Ihre Einnahmen ${jahr}`, betrag: geld(summeEin), erklaerung: 'Mieten und sonstige Einnahmen des Objekts, einzeln aufgeführt auf der nächsten Seite' },
+      { text: 'minus umlagefähige Kosten', betrag: '− ' + geld(sU), erklaerung: 'Betriebskosten, die über die Nebenkostenabrechnung an die Mieter gehen' },
+      { text: 'minus übrige Kosten', betrag: '− ' + geld(sN), erklaerung: 'Nicht umlagefähig: Kosten, die Sie als Eigentümer selbst tragen, z. B. Verwaltung und Instandhaltung' },
+      { text: plus ? '= Ihr Überschuss' : minus ? '= Ihr Fehlbetrag' : '= Ergebnis', betrag: geld(Math.abs(ueberschuss)),
+        erklaerung: plus ? 'Das ist Ihr Ergebnis aus dem Objekt vor Steuern.' : minus ? 'Die Kosten waren höher als die Einnahmen.' : 'Einnahmen und Kosten sind gleich.' },
+    ], fb);
+    b.klein('Auf den nächsten Seiten: Einnahmen und Kosten im Einzelnen, getrennt nach umlagefähig und nicht umlagefähig, und die Kontoentwicklung.', 20, b.y, 170, [107, 111, 118], 8.8);
+    b.neueSeite();
+    b.abschnitt('Einnahmen und Kosten im Einzelnen');
     b.tabelle(['Einnahmen', 'Betrag'], ein.map((x) => [`${x.nummer} ${x.name}`, geld(Number(x.betrag))]), [['Summe Einnahmen', geld(summeEin)]]);
     b.tabelle(['Umlagefähige Kosten', 'Betrag'], uml.map((x) => [`${x.nummer} ${x.name}`, geld(x.betrag)]), [['Summe umlagefähig', geld(sU)]]);
     b.tabelle(['Nicht umlagefähige Kosten', 'Betrag'], nicht.map((x) => [`${x.nummer} ${x.name}`, geld(x.betrag)]), [['Summe nicht umlagefähig', geld(sN)]]);
-    b.tabelle(['Ergebnis', 'Betrag'], [['Einnahmen', geld(summeEin)], ['Ausgaben gesamt', geld(-(sU + sN))]], [[summeEin - sU - sN < 0 ? 'Fehlbetrag' : 'Überschuss', geld(summeEin - sU - sN)]]);
     if (eig.length) {
       b.abschnitt('Auszahlungen an den Eigentümer');
       b.gruppenTabelle(['Monat', 'Überwiesen am', 'Buchungstext', 'Betrag'], eigentuemerGruppen(eigBuch), geld(-sEig), [34, 30, 80, 26], [91, 104, 140]);
