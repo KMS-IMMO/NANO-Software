@@ -67,13 +67,6 @@ function Kopf({ titel, text, objekte, objekt, setObjekt, jahr, setJahr, children
 
 /* =================== WEG-Jahresabrechnung =================== */
 
-/** Gruppen der Einzelabrechnung: umlagefähige Kosten zuerst, dann Instandhaltung, Verwaltung und der Rest */
-const KOSTEN_GRUPPEN: { titel: string; passt: (p: Position) => boolean }[] = [
-  { titel: 'Laufender Betrieb', passt: (p) => p.umlagefaehig },
-  { titel: 'Instandhaltung und Reparaturen', passt: (p) => /instandhalt|rücklage|schäden/i.test(p.gruppe) || /^1(3|5)\d\d$/.test(p.nummer) || p.nummer === '1261' },
-  { titel: 'Verwaltung und Bank', passt: (p) => /verwaltung/i.test(p.gruppe) || /^14\d\d$/.test(p.nummer) },
-  { titel: 'Sonstige Kosten und Erträge', passt: () => true },
-];
 const teilSchluessel = (t: Teil) => `${t.zeile.pos.konto_id}|${t.direkt ? 'd' : 'g'}`;
 
 /** Anteile des Vorjahres je Eigentümer und Einheit („einheit|person“) und Kostenzeile; nur wer das ganze Vorjahr Eigentümer war */
@@ -391,10 +384,8 @@ export function WegAbrechnungPage() {
       b.abschnitt('Ihre Kosten im Einzelnen'); b.y += 2;
       const vj = vorjahr[`${r.nutzer.einheit_id}|${r.nutzer.person_id}`];
       const mitVj = !!vj && Object.keys(vj).length > 0;
-      b.y += b.klein(`Nach Gruppen sortiert, mit Zwischensumme.${mitVj ? ` Die Spalte „Vorjahr“ zeigt Ihren Anteil ${jahr - 1}, Änderungen ab 10 % sind farbig markiert.` : ''} „ja“ in der Spalte Mieter heißt: umlagefähig.`, 20, b.y, 170, [107, 111, 118], 8.8) + 3;
+      if (mitVj) b.y += b.klein(`Die Spalte „Vorjahr“ zeigt Ihren Anteil ${jahr - 1}, Änderungen ab 10 % sind farbig markiert.`, 20, b.y, 170, [107, 111, 118], 8.8) + 3;
       const teile = r.zeilen.filter((x) => Math.abs(x.betrag) > 0.004).flatMap((x) => zeileTeile(x).teile).filter((t) => Math.abs(t.betrag) > 0.004 || Math.abs(t.gesamt) > 0.004);
-      const gruppen = KOSTEN_GRUPPEN.map((g) => ({ titel: g.titel, teile: [] as Teil[] }));
-      for (const t of teile) gruppen[KOSTEN_GRUPPEN.findIndex((g) => g.passt(t.zeile.pos))].teile.push(t);
       const vjWert = (t: Teil) => vj?.[teilSchluessel(t)] ?? 0;
       const aenderung = (jetzt: number, vor: number): any => {
         if (Math.abs(vor) < 0.005) return { content: Math.abs(jetzt) < 0.005 ? '' : 'neu', styles: { textColor: [107, 111, 118] } };
@@ -402,22 +393,20 @@ export function WegAbrechnungPage() {
         return { content: `${pz > 0.5 ? '+' : pz < -0.5 ? '−' : '±'}${Math.abs(Math.round(pz))} %`, styles: { textColor: auff ? (pz > 0 ? ROT : GRUEN) : [107, 111, 118], fontStyle: auff ? 'bold' : 'normal' } };
       };
       const summe = (l: Teil[], f: (t: Teil) => number = (t) => t.betrag) => r2(l.reduce((a, t) => a + f(t), 0));
-      const body: any[] = [];
-      for (const g of gruppen.filter((x) => x.teile.length)) {
-        const k = { fontStyle: 'bold', fillColor: [246, 239, 227], textColor: 30 };
-        body.push([{ content: g.titel, colSpan: 3, styles: k }, { content: geld(summe(g.teile)), styles: { ...k, halign: 'right' } },
-          ...(mitVj ? [{ content: summe(g.teile, vjWert) ? geld(summe(g.teile, vjWert)) : '–', styles: { ...k, halign: 'right', textColor: 90 } }, { content: '', styles: k }] : []), { content: '', styles: k }]);
-        for (const t of g.teile) body.push([t.name, geld(t.gesamt), t.direkt ? 'direkt' : anteilText(t.zeile.pos.schluessel, r.einheit), { content: geld(t.betrag), styles: { fontStyle: 'bold' } },
-          ...(mitVj ? [vjWert(t) ? geld(vjWert(t)) : '–', aenderung(t.betrag, vjWert(t))] : []),
-          { content: t.zeile.pos.umlagefaehig ? 'ja' : '', styles: { halign: 'center', textColor: [147, 115, 59], fontStyle: 'bold' } }]);
+      // Wie bisher getrennt nach umlagefähigen und nicht umlagefähigen Kosten, je mit Zwischensumme
+      for (const [titel, filter] of [['Umlagefähige Kosten (für Ihre Betriebskostenabrechnung an Mieter)', true], ['Nicht umlagefähige Kosten', false]] as const) {
+        const tl = teile.filter((t) => t.zeile.pos.umlagefaehig === filter);
+        if (!tl.length) continue;
+        b.platz(30);
+        b.absatz(titel, 1);
+        b.tabelle(['Kostenart', 'Gesamt', 'Schlüssel', 'Ihr Anteil', ...(mitVj ? ['Vorjahr', 'Änderung'] : [])],
+          tl.map((t) => [t.name, geld(t.gesamt), t.direkt ? 'direkt' : anteilText(t.zeile.pos.schluessel, r.einheit), geld(t.betrag), ...(mitVj ? [vjWert(t) ? geld(vjWert(t)) : '–', aenderung(t.betrag, vjWert(t))] : [])]),
+          [['Zwischensumme', '', '', geld(summe(tl)), ...(mitVj ? [summe(tl, vjWert) ? geld(summe(tl, vjWert)) : '–', aenderung(summe(tl), summe(tl, vjWert))] : [])]], 1);
       }
-      const vjSumme = mitVj ? summe(teile, vjWert) : 0;
-      b.tabelle(['Kostenart', 'Haus gesamt', 'Schlüssel', 'Ihr Anteil', ...(mitVj ? ['Vorjahr', 'Änderung'] : []), 'Mieter'], body,
-        [[{ content: `Ihre Kosten ${jahr}`, colSpan: 3 }, geld(r.summe), ...(mitVj ? [geld(vjSumme), aenderung(r.summe, vjSumme)] : []), '']], 1);
       const hw = direktHinweis(r.zeilen, geld); if (hw) { b.y -= 3; b.y += b.klein(hw, 20, b.y, 170, [107, 111, 118], 8.5) + 5; }
       // (6) Umlagefähig für den Mieter
       const uml = r2(r.zeilen.filter((z) => z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0));
-      b.hinweisKasten(r.mieter ? `Ihre Einheit ist vermietet (${r.mieter.name})` : 'Falls Sie Ihre Einheit vermieten', `Alle Kosten mit „ja“ in der Spalte Mieter dürfen Sie auf Ihren Mieter umlegen, zusammen ${geld(uml)}. `
+      b.hinweisKasten(r.mieter ? `Ihre Einheit ist vermietet (${r.mieter.name})` : 'Falls Sie Ihre Einheit vermieten', `Die umlagefähigen Kosten dürfen Sie auf Ihren Mieter umlegen, zusammen ${geld(uml)}. `
         + `Die übrigen Kosten (${geld(r2(r.summe - uml))}) tragen Sie als Eigentümer selbst.${r.mieter ? ' Die Nebenkostenabrechnung für Ihren Mieter erstellen wir gesondert.' : ''}`, geld(uml));
       if (r.mieter) {
         b.tabelle(['Verrechnung mit Ihrem Mieter (Nebenkostenabrechnung)', 'Betrag'], [
