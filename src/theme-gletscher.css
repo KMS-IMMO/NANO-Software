@@ -1,0 +1,111 @@
+/* =====================================================================
+   Darstellung „Gletscher“ (01.12.2026): Seitenleiste und Kopfleiste schweben in dunklem Eisblau,
+   helle, frostige Arbeitsfläche, Kennzahlen in eisblauen Kacheln. Die Leiterbahnen führen Strom
+   bis ins Logo, alle paar Sekunden zuckt ein Blitz durch Kopfleiste und Logo.
+   Aktiv mit <html data-theme="gletscher">. Nur Bildschirm: Druck und PDFs bleiben unverändert.
+   ===================================================================== */
+@media screen {
+html[data-theme="gletscher"] .kopf-netz .bahn,
+html[data-theme="gletscher"] .logo-netz .bahn { stroke: var(--netz-bahn) !important; stroke-width: 1.2; }
+html[data-theme="gletscher"] .kopf-netz .paket,
+html[data-theme="gletscher"] .logo-netz .paket { stroke: var(--blitz) !important; stroke-dasharray: 18 82; stroke-width: 2.6; opacity: 1; filter: drop-shadow(0 0 3px var(--blitz)) drop-shadow(0 0 9px var(--blitz-glow)); animation-duration: 1.6s !important; }
+html[data-theme="gletscher"] .kopf-netz .q1,
+html[data-theme="gletscher"] .kopf-netz .q3,
+html[data-theme="gletscher"] .logo-netz .p2,
+html[data-theme="gletscher"] .logo-netz .p5 { stroke: #FFFFFF !important; animation-duration: 1.1s !important; }
+html[data-theme="gletscher"] .kopf-netz .knoten,
+html[data-theme="gletscher"] .logo-netz .knoten { fill: var(--netz-knoten) !important; stroke: var(--blitz) !important; animation: eis-knoten 1.6s ease-in-out infinite !important; transform-box: fill-box; transform-origin: center; }
+html[data-theme="gletscher"] .kopf-netz,
+html[data-theme="gletscher"] .logo-netz { animation: eis-flackern 5s steps(1) infinite; }
+html[data-theme="gletscher"] .topbar { position: sticky; }
+html[data-theme="gletscher"] .topbar::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0; background: radial-gradient(500px 80px at 35% 50%, var(--blitz-glow), transparent 70%); opacity: 0; animation: eis-blitz 5s linear infinite; }
+html[data-theme="gletscher"] .side-logo { background: transparent !important; border: none !important; border-bottom: 1px solid var(--rand) !important; }
+html[data-theme="gletscher"] .side-logo { --logo-grau: var(--logo-text); --logo-bronze: var(--logo-akzent); --logo-glanz: #FFFFFF; }
+html[data-theme="gletscher"] .side-logo .logo-marke { filter: drop-shadow(0 0 10px var(--blitz-glow)) !important; }
+html[data-theme="gletscher"] .side-logo .logo-puls { fill: #E0F7FF !important; }
+html[data-theme="gletscher"] .app.kompakt .side-logo { padding: 16px 0 !important; }
+html[data-theme="gletscher"] .app.kompakt .side-logo > * { transform: none !important; margin: 0 !important; }
+html[data-theme="gletscher"] .app.kompakt .side-logo .logo-marke { width: 54px !important; }
+html[data-theme="gletscher"] .gsearch input,
+html[data-theme="gletscher"] .leit-suche input { background: transparent !important; border: none !important; box-shadow: none !important; }
+html[data-theme="gletscher"] .side button.nav-item:not(.active) { background: transparent !important; border: none !important; }
+html[data-theme="gletscher"] .card::before,
+html[data-theme="gletscher"] .kpi::before,
+html[data-theme="gletscher"] .leit-karte::before { display: none !important; }
+html[data-theme="gletscher"] h1::after { display: none !important; }
+html[data-theme="gletscher"] { --bg:#EAF3FA; --panel:#FFFFFF; --line:#D7E7F3; --head:#F1F7FC; --sum:#E0F2FE; --text:#0B1B2E; --muted:#5B7189; --accent:#0EA5E9; --accent-dark:#0369A1; --accent-soft:#E0F2FE; --rand:rgba(125,211,252,.16); --logo-text:#F2FAFF; --logo-akzent:#7DD3FC; --blitz:#A5E8FF; --blitz-glow:rgba(56,189,248,.85); --netz-bahn:rgba(125,211,252,.2); --netz-knoten:#0B1B30; }
+html[data-theme="gletscher"] body { background: radial-gradient(900px 500px at 90% -10%, #CDEBFF, transparent 60%), radial-gradient(800px 500px at 0% 110%, #DDF1FF, transparent 60%), #EEF6FC fixed !important; }
+html[data-theme="gletscher"] .app { padding: 12px; gap: 12px; }
+html[data-theme="gletscher"] .side { background: linear-gradient(175deg,#0A1A2F,#0C2846 60%,#0E3A5C) !important; border-radius: 24px !important; height: calc(100vh - 24px) !important; top: 12px !important; border: none !important; box-shadow: 0 18px 44px rgba(10,40,80,.3), 0 0 0 1px rgba(125,211,252,.25) !important; }
+html[data-theme="gletscher"] .topbar { background: linear-gradient(100deg,#0A1A2F,#0C2846 55%,#0E4A75) !important; border-radius: 20px !important; border: none !important; margin-bottom: 4px; box-shadow: 0 12px 30px rgba(10,40,80,.25), 0 0 0 1px rgba(125,211,252,.25) !important; }
+html[data-theme="gletscher"] .gsearch { background: rgba(255,255,255,.1) !important; border-color: rgba(165,232,255,.3) !important; color:#BFE3F7 !important; border-radius: 12px !important; }
+html[data-theme="gletscher"] .gsearch input { color:#fff !important; }
+html[data-theme="gletscher"] .bell { color:#E0F7FF !important; }
+html[data-theme="gletscher"] .avatar { background: linear-gradient(135deg,#E0F7FF,#38BDF8) !important; color:#0A1A2F !important; border:none !important; }
+html[data-theme="gletscher"] .nav-titel { color:#6B90B3 !important; opacity:1 !important; }
+html[data-theme="gletscher"] .nav-titel::after { display:none !important; }
+html[data-theme="gletscher"] .nav-item { color:#D4E9F8 !important; border-radius: 12px !important; }
+html[data-theme="gletscher"] .nav-item svg { color:#7FB3DA !important; }
+html[data-theme="gletscher"] .nav-item small { color:#6B90B3 !important; }
+html[data-theme="gletscher"] .nav-item:hover:not(.active) { background: rgba(165,232,255,.08) !important; }
+html[data-theme="gletscher"] .nav-item.active,
+html[data-theme="gletscher"] .nav-item.sub.active { background: linear-gradient(90deg,#E0F7FF,#BAE6FD) !important; color:#0A1A2F !important; font-weight:700 !important; box-shadow: 0 0 20px rgba(125,211,252,.55) !important; }
+html[data-theme="gletscher"] .nav-item.active svg { color:#0369A1 !important; }
+html[data-theme="gletscher"] .nav-item.active::before { display:none !important; }
+html[data-theme="gletscher"] .main { padding: 22px 20px 40px !important; }
+html[data-theme="gletscher"] .card,
+html[data-theme="gletscher"] .leit-karte { background: rgba(255,255,255,.9) !important; border: 1px solid #D7E7F3 !important; border-radius: 22px !important; box-shadow: 0 1px 2px rgba(10,40,80,.04), 0 12px 30px rgba(14,90,150,.08) !important; }
+html[data-theme="gletscher"] .kpi { border: none !important; border-radius: 22px !important; color:#fff !important; padding: 20px 22px !important; box-shadow: 0 12px 28px rgba(14,90,150,.18) !important; position: relative; overflow: hidden; }
+html[data-theme="gletscher"] .kpi:nth-child(4n+1) { background: linear-gradient(135deg,#38BDF8,#0284C7) !important; }
+html[data-theme="gletscher"] .kpi:nth-child(4n+2) { background: linear-gradient(135deg,#0C2846,#1E4E7A) !important; }
+html[data-theme="gletscher"] .kpi:nth-child(4n+3) { background: linear-gradient(135deg,#67E8F9,#0891B2) !important; }
+html[data-theme="gletscher"] .kpi:nth-child(4n+4) { background: linear-gradient(135deg,#A5B4FC,#4F46E5) !important; }
+html[data-theme="gletscher"] .kpi::after { content:''; position:absolute; right:-20px; top:-20px; width:120px; height:120px; background: radial-gradient(circle, rgba(255,255,255,.35), transparent 65%); }
+html[data-theme="gletscher"] .kpi span,
+html[data-theme="gletscher"] .kpi small,
+html[data-theme="gletscher"] .kpi b,
+html[data-theme="gletscher"] .kpi .neg { color:#fff !important; }
+html[data-theme="gletscher"] .kpi b { font-size: 30px !important; font-weight: 800 !important; }
+html[data-theme="gletscher"] h1 { font-size: 36px !important; font-weight: 800 !important; letter-spacing: -1px !important; background: linear-gradient(90deg,#0A1A2F,#0369A1 70%,#0EA5E9); -webkit-background-clip:text; background-clip:text; color: transparent !important; }
+html[data-theme="gletscher"] .title-ico svg { border-radius: 14px !important; color:#fff !important; background: linear-gradient(135deg,#38BDF8,#0369A1) !important; box-shadow: 0 6px 16px rgba(14,165,233,.35); }
+html[data-theme="gletscher"] .leit-suche,
+html[data-theme="gletscher"] input,
+html[data-theme="gletscher"] select,
+html[data-theme="gletscher"] textarea,
+html[data-theme="gletscher"] button { border-radius: 12px !important; }
+html[data-theme="gletscher"] .leit-suche { background:#fff !important; border: 1px solid #D7E7F3 !important; }
+html[data-theme="gletscher"] button.primary,
+html[data-theme="gletscher"] .tabs button.on { background: linear-gradient(135deg,#0EA5E9,#0369A1) !important; border:none !important; color:#fff !important; box-shadow: 0 8px 20px rgba(14,165,233,.4) !important; }
+html[data-theme="gletscher"] .zutun-knopf { background: #E0F2FE !important; color:#0369A1 !important; border:none !important; }
+html[data-theme="gletscher"] .leit-datum { background: linear-gradient(135deg,#E0F2FE,#BAE6FD) !important; border:none !important; color:#0369A1 !important; border-radius: 12px !important; }
+html[data-theme="gletscher"] .oside { background: rgba(255,255,255,.85) !important; border-radius: 22px; border: 1px solid #D7E7F3 !important; margin: 0 12px 0 0; backdrop-filter: blur(10px) !important; }
+html[data-theme="gletscher"] .oside-punkt { border-radius: 10px !important; }
+html[data-theme="gletscher"] .oside-punkt svg { color:#5B7189 !important; }
+html[data-theme="gletscher"] .oside-punkt.on { background: linear-gradient(135deg,#0EA5E9,#0369A1) !important; color:#fff !important; box-shadow: 0 6px 14px rgba(14,165,233,.35) !important; }
+html[data-theme="gletscher"] .oside-punkt.on svg { color:#fff !important; }
+html[data-theme="gletscher"] .oside-thumb,
+html[data-theme="gletscher"] .objhead .thumb { background: linear-gradient(135deg,#0C2846,#38BDF8) !important; border-radius: 18px !important; }
+html[data-theme="gletscher"] table.list th { background:#F1F7FC !important; color:#0C2846 !important; }
+html[data-theme="gletscher"] table.list tfoot td,
+html[data-theme="gletscher"] table.list tr.sum td { background:#E0F2FE !important; }
+html[data-theme="gletscher"] a { color:#0369A1; }
+html[data-theme="gletscher"] .ki-fab { background: linear-gradient(135deg,#38BDF8,#0369A1) !important; border:none !important; box-shadow: 0 0 24px rgba(56,189,248,.6) !important; }
+html[data-theme="gletscher"] .leit-stadt { border-radius: 22px !important; box-shadow: 0 12px 30px rgba(14,90,150,.15), 0 0 0 1px #D7E7F3 !important; }
+html[data-theme="gletscher"] .topbar { top: 12px; overflow: visible; }
+html[data-theme="gletscher"] .topbar::after { border-radius: inherit; }
+html[data-theme="gletscher"] .sperre { background: radial-gradient(900px 500px at 80% 0%, #0E4A75, transparent 60%), linear-gradient(160deg, #0A1A2F, #0C2846); }
+html[data-theme="gletscher"] .sperre-karte { border-top: 3px solid #38BDF8; }
+}
+@keyframes eis-knoten { 0%,100% { fill: var(--netz-knoten); transform: scale(1); } 50% { fill: #FFFFFF; transform: scale(1.6); filter: drop-shadow(0 0 6px var(--blitz)); } }
+@keyframes eis-flackern { 0%,88%,100% { filter: none; } 89% { filter: brightness(2.2) drop-shadow(0 0 8px var(--blitz)); } 90% { filter: none; } 91% { filter: brightness(2.8) drop-shadow(0 0 12px var(--blitz)); } 93% { filter: none; } }
+@keyframes eis-blitz { 0%,88%,100% { opacity: 0; } 89% { opacity: .55; } 90% { opacity: .1; } 91% { opacity: .8; } 94% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="gletscher"] .kopf-netz, html[data-theme="gletscher"] .logo-netz, html[data-theme="gletscher"] .topbar::after,
+  html[data-theme="gletscher"] .kopf-netz .knoten, html[data-theme="gletscher"] .logo-netz .knoten { animation: none !important; }
+}
+
+/* Vorschau-Kachel in den Einstellungen */
+.darstellung-option.gletscher .darstellung-muster {
+  background: linear-gradient(90deg, #0C2846 0 28%, #EEF6FC 28%), #EEF6FC;
+  box-shadow: inset 0 3px 0 #38BDF8;
+}
