@@ -19,7 +19,7 @@ import { bankStart } from '../logic/kontostart';
 import { gruendeText, kontoentwicklung, type Kontoentwicklung } from '../logic/kontoentwicklung';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
-import { eigeneSchluessel, kostenErmitteln, nichtVerteilteKosten, nutzerErmitteln, verteilen, type Ergebnis, type Position } from '../logic/verteilung';
+import { direktHinweis, eigeneSchluessel, kostenErmitteln, nichtVerteilteKosten, nutzerErmitteln, verteilen, zeileTeile, type Ergebnis, type Position } from '../logic/verteilung';
 import { Brief, EIGENTUEMER_HINWEIS, HINWEIS_35A_VERMIETER, absender, dDatum, eigentuemerGruppen, geld, saldoZelle } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { WerteJeEinheit } from '../components/WerteJeEinheit';
@@ -321,8 +321,10 @@ export function WegAbrechnungPage() {
         const z = r.zeilen.filter((x) => x.pos.umlagefaehig === filter && Math.abs(x.betrag) > 0.004);
         if (!z.length) continue;
         b.absatz(titel, 1);
-        b.tabelle(['Kostenart', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], z.map((x) => [x.pos.name, geld(x.pos.betrag), anteilText(x.pos.schluessel, r.einheit) + (x.direkt ? ` + direkt ${geld(x.direkt)}` : ''), geld(x.betrag)]),
+        // Direkt zugeordnete Kosten als eigene Zeile, damit „Gesamt × Schlüssel = Ihr Anteil“ in jeder Zeile aufgeht
+        b.tabelle(['Kostenart', 'Gesamt', 'Schlüssel', 'Ihr Anteil'], z.flatMap((x) => zeileTeile(x).teile).map((t) => [t.name, geld(t.gesamt), t.direkt ? 'direkt' : anteilText(t.zeile.pos.schluessel, r.einheit), geld(t.betrag)]),
           [['Zwischensumme', '', '', geld(z.reduce((a, x) => a + x.betrag, 0))]], 1);
+        const hw = direktHinweis(z, geld); if (hw) b.absatz(hw);
       }
       b.tabelle(['Ergebnis', 'Betrag'], [
         ['Ihr Kostenanteil gesamt', geld(r.summe)],

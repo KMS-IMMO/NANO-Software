@@ -83,6 +83,12 @@ try {
     const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
     melde('Zahlungsliste je Einheit als PDF (eine Einheit, alle Einheiten)', r.code === 0 && okN > 0 && !fail.length, `${okN} Prüfungen grün${fail.length ? `, ${fail.length} rot: ${fail.join(' | ').slice(0, 300)}` : ''}${r.code ? `, Abbruch (Code ${r.code})` : ''}`);
   }
+  // 8) Direkt einer Einheit zugeordnete Kosten als eigene Zeile in der Einzelabrechnung
+  {
+    const r = await lauf('direkt-zeilen.cjs'); writeFileSync(join(AUS, 'direkt-zeilen.txt'), r.aus);
+    const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
+    melde('Einzelabrechnung: Direktkosten als eigene Zeile, Gesamt × Schlüssel = Anteil, Hinweis auf andere Einheiten', r.code === 0 && okN > 0 && !fail.length, `${okN} Prüfungen grün${fail.length ? `, ${fail.length} rot: ${fail.join(' | ').slice(0, 300)}` : ''}${r.code ? `, Abbruch (Code ${r.code})` : ''}`);
+  }
 } catch { /* Ergebnis steht unten */ }
 const rot = ergebnis.filter((e) => !e.gut);
 const text = `Komplettest ${new Date().toLocaleString('de-DE')}: ${rot.length ? `${rot.length} von ${ergebnis.length} ROT` : `alle ${ergebnis.length} Teile grün`}\n` + ergebnis.map((e) => `${e.gut ? 'OK  ' : 'FAIL'} ${e.name}${e.info ? ' – ' + e.info : ''}`).join('\n') + '\n';

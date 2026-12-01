@@ -12,7 +12,7 @@ import { AbschlussKarte } from '../components/AbschlussKarte';
 import { AbschlussListe } from '../components/AbschlussListe';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
-import { eigeneSchluessel, nichtVerteilteKosten, tageImJahr, type Position, type Schluessel } from '../logic/verteilung';
+import { direktHinweis, eigeneSchluessel, nichtVerteilteKosten, tageImJahr, zeileTeile, type Position, type Schluessel } from '../logic/verteilung';
 import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
 import { Brief, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
@@ -273,11 +273,15 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
   b.absatz(`Objekt: ${o.name}, ${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')} · Einheit ${r.einheit.nummer}${wid(o.objekt_nr, r.einheit.lfd_nr) ? ` (W-ID ${wid(o.objekt_nr, r.einheit.lfd_nr)})` : ''}` +
     `${r.einheit.flaeche ? `, ${num(r.einheit.flaeche)} m²` : ''}\nAbrechnungszeitraum: 01.01.${jahr} bis 31.12.${jahr} · Ihr Nutzungszeitraum: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)} (${r.nutzer.tage} Tage)`);
   b.kennzahlen([['Ihre Kosten', geld(r.summe)], ['Ihre Vorauszahlungen', geld(r.vz)], [r.saldo > 0 ? 'Nachzahlung' : 'Guthaben', geld(Math.abs(r.saldo))]], 2);
-  const body = r.zeilen.map((z) => [z.pos.name, geld(z.pos.betrag), (z.pos.schluessel === 'Messdienst' ? 'lt. Messdienst' : z.pos.schluessel) + (z.direkt ? ` + direkt ${geld(z.direkt)}` : ''),
-    `${basisFmt(z.pos.schluessel, z.gesamtBasis)} ${einheitText[z.pos.schluessel] ?? ''}`, basisFmt(z.pos.schluessel, z.nutzerBasis), geld(z.betrag)]);
+  // Direkt zugeordnete Kosten als eigene Zeile, nur der gemeinschaftliche Rest wird nach dem Schlüssel verteilt
+  const body = r.zeilen.flatMap((z) => zeileTeile(z).teile).map((t) => { const z = t.zeile; return t.direkt
+    ? [t.name, geld(t.gesamt), 'direkt', '', '', geld(t.betrag)]
+    : [t.name, geld(t.gesamt), z.pos.schluessel === 'Messdienst' ? 'lt. Messdienst' : z.pos.schluessel,
+      `${basisFmt(z.pos.schluessel, z.gesamtBasis)} ${einheitText[z.pos.schluessel] ?? ''}`, basisFmt(z.pos.schluessel, z.nutzerBasis), geld(t.betrag)]; });
   b.tabelle(['Kostenart', 'Gesamtkosten', 'Schlüssel', 'Gesamt', 'Ihr Anteil', 'Ihre Kosten'], body,
     [[{ content: 'Summe Ihrer Kosten', colSpan: 5 }, geld(r.summe)], [{ content: r.ueberEigentuemer ? 'abzüglich Ihrer Vorauszahlungen laut Mietvertrag' : 'abzüglich Ihrer Vorauszahlungen', colSpan: 5 }, geld(-r.vz)],
       [{ content: r.saldo > 0 ? 'Nachzahlung' : 'Guthaben', colSpan: 5 }, geld(Math.abs(r.saldo))]], 1);
+  const hw = direktHinweis(r.zeilen, geld); if (hw) b.absatz(hw);
   const an = eigentuemer ? `Ihren Vermieter (${eigentuemer})` : 'Ihren Vermieter';
   const er = eigentuemer ? `Ihr Vermieter (${eigentuemer})` : 'Ihr Vermieter';
   b.absatz(r.ueberEigentuemer

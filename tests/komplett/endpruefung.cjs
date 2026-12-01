@@ -109,7 +109,7 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
       ok('PDF: Rücklage-Anteil W1: Anfang 3.000,00, Ende 3.126,00 (30 % von 10.000 / Entnahme −600, Zinsen 6, Zuführung 720)', /3\.000,00 €/.test(txt) && /3\.126,00 €/.test(txt));
       ok('PDF: Gesamtabrechnung mit Summenzeile der Einheiten (Kostenanteile 7.100,00)', /Summe\s+3\.600,00 €\s+3\.500,00 €\s+7\.100,00 €/.test(txt));
       ok('PDF: Erstattung W1 50,00 und W3 875,00', /Erstattung \(Abrechnungsspitze\)\s+50,00 €/.test(txt) && /Erstattung \(Abrechnungsspitze\)\s+875,00 €/.test(txt));
-      ok('PDF: Reparatur W1 mit direktem Anteil 1.000,00', /direkt 1\.000,00 €/.test(txt));
+      ok('PDF: Reparatur W1 mit direktem Anteil 1.000,00 in eigener Zeile', /direkt Ihrer Einheit\s+1\.000,00 €\s+direkt\s+1\.000,00 €/.test(txt));
       ok('PDF: Schlüssel mit Anteil der Einheit („300 / 1.000 MEA“ statt nur „MEA“)', /300 \/ 1\.000 MEA\s+[\d.,]+ €/.test(txt) && /250 \/ 1\.000 MEA/.test(txt), (txt.match(/\d+ \/ 1\.000 MEA[^\n]*/) ?? [])[0]);
       ok('PDF: kein „NaN“, „undefined“ oder „Infinity“', !/NaN|undefined|Infinity/.test(txt));
     } else console.log('OK   PDF-Text nicht prüfbar (pdftotext fehlt)');
