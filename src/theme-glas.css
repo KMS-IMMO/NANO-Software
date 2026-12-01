@@ -1,0 +1,205 @@
+/* =====================================================================
+   Darstellung „Liquid Glas“ (01.12.2026): Grau, Bronze und Weiß.
+   Seitenleiste, Kopfleiste und Karten sind mattiertes Glas, das über einem hellen, perlgrauen
+   Grund mit warmen Bronze-Lichtern schwebt. Kanten mit weißem Glanzlicht, Bronze als Akzent
+   (aktive Navigation, Hauptknöpfe, Summen). Leiterbahnen in Graphit mit Bronze-Paketen.
+   Aktiv mit <html data-theme="glas">. Nur Bildschirm: Druck und PDFs bleiben unverändert.
+   ===================================================================== */
+@media screen {
+html[data-theme="glas"] {
+  --bg: #ECEBE8; --panel: #FFFFFF; --line: rgba(120,112,100,.18); --head: rgba(255,255,255,.55); --sum: #F2E7DA;
+  --text: #24272B; --muted: #6A6D73; --gray: #4A4E55;
+  --accent: #A9784A; --accent-dark: #7E5631; --accent-soft: #F3EADF;
+  --bronze: #A9784A; --bronze-hell: #D8B48A; --bronze-dunkel: #7E5631; --graphit: #2E3135;
+  --glas: rgba(255,255,255,.52); --glas-stark: rgba(255,255,255,.72); --glas-rand: rgba(255,255,255,.75);
+  --glas-blur: blur(26px) saturate(1.7);
+  --glanz: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.25), inset 1px 0 0 rgba(255,255,255,.45);
+  --schatten-glas: 0 1px 2px rgba(40,34,26,.05), 0 10px 32px rgba(40,34,26,.10);
+  --shadow: var(--schatten-glas);
+  --shadow-hoch: 0 2px 6px rgba(40,34,26,.06), 0 18px 44px rgba(40,34,26,.16);
+  --ring: 0 0 0 4px rgba(169,120,74,.18);
+  --logo-grau: #4A4E55; --logo-bronze: #A9784A; --logo-glanz: #FFFFFF;
+}
+/* Grund: Perlgrau mit weichen Lichtern in Weiß, Bronze und Grau, damit das Glas „lebt“ */
+html[data-theme="glas"] body {
+  background:
+    radial-gradient(700px 520px at 88% -6%, rgba(216,180,138,.55), transparent 62%),
+    radial-gradient(620px 480px at 6% 18%, rgba(255,255,255,.95), transparent 64%),
+    radial-gradient(760px 560px at 30% 108%, rgba(169,120,74,.30), transparent 62%),
+    radial-gradient(640px 520px at 100% 85%, rgba(140,146,156,.38), transparent 62%),
+    linear-gradient(160deg, #F4F3F1 0%, #E6E4E0 55%, #DEDBD6 100%) fixed !important;
+  background-attachment: fixed !important;
+}
+html[data-theme="glas"] .app { padding: 12px; gap: 12px; }
+
+/* Gemeinsame Glasfläche */
+html[data-theme="glas"] .side,
+html[data-theme="glas"] .topbar,
+html[data-theme="glas"] .oside,
+html[data-theme="glas"] .card,
+html[data-theme="glas"] .leit-karte,
+html[data-theme="glas"] .kpi,
+html[data-theme="glas"] .tabs button,
+html[data-theme="glas"] .leit-suche {
+  -webkit-backdrop-filter: var(--glas-blur) !important; backdrop-filter: var(--glas-blur) !important;
+}
+
+/* Seitenleiste: helles Glas, schwebend */
+html[data-theme="glas"] .side {
+  background: linear-gradient(170deg, rgba(255,255,255,.70), rgba(255,255,255,.42) 55%, rgba(236,230,222,.50)) !important;
+  color: var(--text) !important; border-radius: 26px !important; height: calc(100vh - 24px) !important; top: 12px !important;
+  border: 1px solid var(--glas-rand) !important; box-shadow: var(--glanz), 0 20px 50px rgba(40,34,26,.14) !important;
+}
+html[data-theme="glas"] .side-logo { background: transparent !important; border: none !important; border-bottom: 1px solid rgba(120,112,100,.14) !important; }
+html[data-theme="glas"] .side-logo .logo-marke { filter: drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 4px 10px rgba(126,86,49,.18)) !important; }
+html[data-theme="glas"] .app.kompakt .side-logo { padding: 16px 0 !important; }
+html[data-theme="glas"] .app.kompakt .side-logo > * { transform: none !important; margin: 0 !important; }
+html[data-theme="glas"] .app.kompakt .side-logo .logo-marke { width: 54px !important; }
+html[data-theme="glas"] .nav-titel { color: var(--bronze-dunkel) !important; opacity: .8 !important; }
+html[data-theme="glas"] .nav-titel::after { display: none !important; }
+html[data-theme="glas"] .nav-item { color: #33363B !important; border-radius: 14px !important; }
+html[data-theme="glas"] .nav-item svg { color: #6E727A !important; }
+html[data-theme="glas"] .nav-item small { color: #8A8D93 !important; }
+html[data-theme="glas"] .side button.nav-item:not(.active) { background: transparent !important; border: none !important; box-shadow: none !important; }
+html[data-theme="glas"] .side button.nav-item:hover:not(.active),
+html[data-theme="glas"] .nav-item:hover:not(.active) { background: rgba(255,255,255,.65) !important; box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(40,34,26,.06) !important; }
+html[data-theme="glas"] .nav-item.active,
+html[data-theme="glas"] .nav-item.sub.active {
+  background: linear-gradient(180deg, #CFA77B 0%, #A9784A 52%, #8E6239 100%) !important; color: #fff !important; font-weight: 600 !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(0,0,0,.12), 0 6px 18px rgba(126,86,49,.32) !important;
+  text-shadow: 0 1px 1px rgba(60,36,14,.25);
+}
+html[data-theme="glas"] .nav-item.active svg,
+html[data-theme="glas"] .nav-item.active small { color: #fff !important; }
+html[data-theme="glas"] .nav-item.active::before { display: none !important; }
+html[data-theme="glas"] .nav-unten { border-top-color: rgba(120,112,100,.14) !important; }
+html[data-theme="glas"] .side-foot { color: var(--muted) !important; }
+
+/* Kopfleiste: weißes Glas, schwebend */
+html[data-theme="glas"] .topbar {
+  position: sticky; top: 12px; overflow: visible;
+  background: linear-gradient(100deg, rgba(255,255,255,.72), rgba(255,255,255,.45) 60%, rgba(240,230,218,.55)) !important;
+  border-radius: 22px !important; border: 1px solid var(--glas-rand) !important; margin-bottom: 4px;
+  box-shadow: var(--glanz), 0 14px 36px rgba(40,34,26,.12) !important;
+}
+html[data-theme="glas"] .gsearch { background: rgba(255,255,255,.7) !important; border: 1px solid rgba(255,255,255,.9) !important; color: var(--muted) !important; border-radius: 14px !important; box-shadow: inset 0 1px 2px rgba(40,34,26,.08) !important; }
+html[data-theme="glas"] .gsearch input,
+html[data-theme="glas"] .leit-suche input { background: transparent !important; border: none !important; box-shadow: none !important; color: var(--text) !important; }
+html[data-theme="glas"] .bell { color: #4A4E55 !important; }
+html[data-theme="glas"] .avatar { background: linear-gradient(145deg, #E2C29C, #A9784A 60%, #7E5631) !important; color: #fff !important; border: 2px solid rgba(255,255,255,.9) !important; box-shadow: 0 4px 12px rgba(126,86,49,.3) !important; }
+
+/* Leiterbahnen (Kopfleiste, Logo): Graphit mit Bronze-Paketen */
+html[data-theme="glas"] .kopf-netz .bahn,
+html[data-theme="glas"] .logo-netz .bahn { stroke: rgba(74,78,85,.22) !important; stroke-width: 1.1; }
+html[data-theme="glas"] .kopf-netz .paket,
+html[data-theme="glas"] .logo-netz .paket { stroke: var(--bronze) !important; stroke-width: 2.4; opacity: .95; filter: drop-shadow(0 0 3px rgba(216,180,138,.9)); }
+html[data-theme="glas"] .kopf-netz .q1,
+html[data-theme="glas"] .kopf-netz .q3 { stroke: #8A8F96 !important; filter: none; }
+html[data-theme="glas"] .kopf-netz .knoten,
+html[data-theme="glas"] .logo-netz .knoten { fill: #fff !important; stroke: rgba(169,120,74,.55) !important; }
+
+/* Arbeitsfläche */
+html[data-theme="glas"] .main { padding: 22px 20px 40px !important; }
+html[data-theme="glas"] .card,
+html[data-theme="glas"] .leit-karte {
+  background: linear-gradient(150deg, rgba(255,255,255,.80), rgba(255,255,255,.52)) !important;
+  border: 1px solid var(--glas-rand) !important; border-radius: 24px !important;
+  box-shadow: var(--glanz), var(--schatten-glas) !important;
+}
+html[data-theme="glas"] .card:hover,
+html[data-theme="glas"] .leit-karte:hover { box-shadow: var(--glanz), var(--shadow-hoch) !important; }
+html[data-theme="glas"] .card::before,
+html[data-theme="glas"] .kpi::before,
+html[data-theme="glas"] .leit-karte::before,
+html[data-theme="glas"] h1::after { display: none !important; }
+
+/* Kennzahlen: Bronze, Graphit, Weißglas, Silber im Wechsel */
+html[data-theme="glas"] .kpi {
+  border: 1px solid var(--glas-rand) !important; border-radius: 24px !important; padding: 20px 22px !important;
+  position: relative; overflow: hidden; box-shadow: var(--glanz), 0 12px 30px rgba(40,34,26,.14) !important;
+}
+html[data-theme="glas"] .kpi:nth-child(4n+1) { background: linear-gradient(150deg, rgba(214,178,136,.92), rgba(169,120,74,.90) 55%, rgba(126,86,49,.92)) !important; }
+html[data-theme="glas"] .kpi:nth-child(4n+2) { background: linear-gradient(150deg, rgba(92,97,105,.90), rgba(46,49,53,.92)) !important; border-color: rgba(255,255,255,.35) !important; }
+html[data-theme="glas"] .kpi:nth-child(4n+3) { background: linear-gradient(150deg, rgba(255,255,255,.88), rgba(255,255,255,.58)) !important; }
+html[data-theme="glas"] .kpi:nth-child(4n+4) { background: linear-gradient(150deg, rgba(226,228,232,.88), rgba(186,190,197,.70)) !important; }
+html[data-theme="glas"] .kpi:nth-child(4n+1) :is(span, small, b, .neg, .pos),
+html[data-theme="glas"] .kpi:nth-child(4n+2) :is(span, small, b, .neg, .pos) { color: #fff !important; }
+html[data-theme="glas"] .kpi:nth-child(4n+1) svg,
+html[data-theme="glas"] .kpi:nth-child(4n+2) svg { color: rgba(255,255,255,.9) !important; }
+html[data-theme="glas"] .kpi:nth-child(4n+3) svg,
+html[data-theme="glas"] .kpi:nth-child(4n+4) svg { color: var(--bronze) !important; }
+html[data-theme="glas"] .kpi b { font-size: 28px !important; font-weight: 700 !important; letter-spacing: -.5px; }
+/* Glanzlicht oben links wie bei gewölbtem Glas */
+html[data-theme="glas"] .kpi::after { content: ''; position: absolute; left: -30%; top: -60%; width: 120%; height: 110%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255,255,255,.45), transparent 70%); }
+
+/* Überschriften und Symbole */
+html[data-theme="glas"] h1 { font-weight: 800 !important; letter-spacing: -.8px !important;
+  background: linear-gradient(90deg, #2E3135, #4A4E55 55%, #A9784A); -webkit-background-clip: text; background-clip: text; color: transparent !important; }
+html[data-theme="glas"] .title-ico svg { border-radius: 14px !important; color: #fff !important;
+  background: linear-gradient(160deg, #D8B48A, #A9784A 55%, #7E5631) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 6px 16px rgba(126,86,49,.3); }
+
+/* Knöpfe und Felder: Glas mit weißem Rand */
+html[data-theme="glas"] button,
+html[data-theme="glas"] input,
+html[data-theme="glas"] select,
+html[data-theme="glas"] textarea,
+html[data-theme="glas"] .leit-suche { border-radius: 12px !important; }
+/* niedrige Spezifität (:where), damit besondere Knöpfe (Symbole, Navigation) ihr eigenes Aussehen behalten */
+:where(html[data-theme="glas"]) button { background: rgba(255,255,255,.62); border-color: rgba(255,255,255,.95); box-shadow: inset 0 1px 0 #fff, 0 1px 3px rgba(40,34,26,.08); }
+:where(html[data-theme="glas"]) input:not([type=checkbox]):not([type=radio]),
+:where(html[data-theme="glas"]) select,
+:where(html[data-theme="glas"]) textarea { background-color: rgba(255,255,255,.72); border-color: rgba(120,112,100,.22); }
+html[data-theme="glas"] input:focus,
+html[data-theme="glas"] select:focus,
+html[data-theme="glas"] textarea:focus { border-color: var(--bronze) !important; box-shadow: var(--ring) !important; outline: none !important; }
+html[data-theme="glas"] .leit-suche { background: rgba(255,255,255,.62) !important; border: 1px solid var(--glas-rand) !important; box-shadow: var(--glanz), 0 6px 20px rgba(40,34,26,.07) !important; }
+html[data-theme="glas"] button.primary,
+html[data-theme="glas"] .tabs button.on {
+  background: linear-gradient(180deg, #D3AD82 0%, #A9784A 52%, #8A5F37 100%) !important; border: 1px solid rgba(255,255,255,.35) !important; color: #fff !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(0,0,0,.12), 0 8px 20px rgba(126,86,49,.32) !important;
+  text-shadow: 0 1px 1px rgba(60,36,14,.25);
+}
+html[data-theme="glas"] .tabs button:not(.on) { background: rgba(255,255,255,.6) !important; border: 1px solid var(--glas-rand) !important; }
+html[data-theme="glas"] .seg { background: rgba(255,255,255,.45); border-color: var(--glas-rand) !important; border-radius: 12px !important; }
+html[data-theme="glas"] .seg button.on { background: #fff !important; color: var(--bronze-dunkel) !important; box-shadow: 0 1px 4px rgba(40,34,26,.12) !important; }
+html[data-theme="glas"] .zutun-knopf { background: rgba(169,120,74,.12) !important; color: var(--bronze-dunkel) !important; border: 1px solid rgba(169,120,74,.18) !important; box-shadow: none !important; }
+html[data-theme="glas"] .leit-datum { background: linear-gradient(160deg, rgba(255,255,255,.9), rgba(243,234,223,.8)) !important; border: 1px solid #fff !important; color: var(--bronze-dunkel) !important; border-radius: 14px !important; box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(40,34,26,.08) !important; }
+html[data-theme="glas"] .badge { background: rgba(169,120,74,.12); color: var(--bronze-dunkel); }
+html[data-theme="glas"] a { color: var(--bronze-dunkel); }
+
+/* Menü einer Liegenschaft */
+html[data-theme="glas"] .oside { background: linear-gradient(170deg, rgba(255,255,255,.72), rgba(255,255,255,.45)) !important; border-radius: 24px; border: 1px solid var(--glas-rand) !important; margin: 0 12px 0 0; box-shadow: var(--glanz), var(--schatten-glas); }
+html[data-theme="glas"] .oside-punkt { border-radius: 12px !important; }
+html[data-theme="glas"] .oside-punkt svg { color: #6E727A !important; }
+html[data-theme="glas"] .oside-punkt.on { background: linear-gradient(180deg, #CFA77B, #A9784A 52%, #8E6239) !important; color: #fff !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 6px 14px rgba(126,86,49,.3) !important; }
+html[data-theme="glas"] .oside-punkt.on svg { color: #fff !important; }
+html[data-theme="glas"] .oside-thumb,
+html[data-theme="glas"] .objhead .thumb { background: linear-gradient(150deg, #8A8F96, #4A4E55 55%, #A9784A) !important; border-radius: 18px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
+
+/* Tabellen */
+html[data-theme="glas"] table.list th { background: rgba(255,255,255,.6) !important; color: #3A3D42 !important; }
+html[data-theme="glas"] table.list td { border-color: rgba(120,112,100,.14); }
+html[data-theme="glas"] table.list tbody tr:hover td { background: rgba(255,255,255,.55); }
+html[data-theme="glas"] table.list tfoot td,
+html[data-theme="glas"] table.list tr.sum td { background: rgba(216,180,138,.22) !important; }
+
+/* Fenster */
+html[data-theme="glas"] .modal-bg { background: rgba(46,49,53,.28) !important; -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
+html[data-theme="glas"] .modal { background: linear-gradient(150deg, rgba(255,255,255,.94), rgba(250,248,245,.88)) !important; border: 1px solid #fff; border-radius: 26px !important; box-shadow: var(--glanz), 0 30px 80px rgba(30,26,20,.28) !important; }
+
+/* KI-Knopf, Stadtkarte, Sperrbildschirm */
+html[data-theme="glas"] .ki-fab { background: linear-gradient(180deg, #D3AD82, #A9784A 52%, #7E5631) !important; border: 1px solid rgba(255,255,255,.5) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 10px 26px rgba(126,86,49,.4) !important; }
+html[data-theme="glas"] .leit-stadt { border-radius: 24px !important; box-shadow: 0 12px 30px rgba(40,34,26,.14), 0 0 0 1px var(--glas-rand) !important; }
+html[data-theme="glas"] .sperre { background: radial-gradient(700px 500px at 85% 0%, rgba(216,180,138,.55), transparent 60%), radial-gradient(600px 500px at 0% 100%, rgba(140,146,156,.5), transparent 60%), linear-gradient(160deg, #F1EFEC, #D9D6D1); }
+html[data-theme="glas"] .sperre-karte { background: rgba(255,255,255,.7); border: 1px solid #fff; border-top: 3px solid var(--bronze); -webkit-backdrop-filter: var(--glas-blur); backdrop-filter: var(--glas-blur); box-shadow: var(--glanz), 0 24px 60px rgba(40,34,26,.2); }
+}
+@media screen and (prefers-reduced-transparency: reduce) {
+  html[data-theme="glas"] .side, html[data-theme="glas"] .topbar, html[data-theme="glas"] .card, html[data-theme="glas"] .oside { background: #FBFAF8 !important; }
+}
+
+/* Vorschau-Kachel in den Einstellungen */
+.darstellung-option.glas .darstellung-muster {
+  background: linear-gradient(90deg, rgba(255,255,255,.85) 0 28%, transparent 28%), linear-gradient(150deg, #F4F3F1, #DDD9D3 60%, #CDB295);
+  box-shadow: inset 0 3px 0 #A9784A, inset 0 0 0 1px rgba(255,255,255,.8);
+}

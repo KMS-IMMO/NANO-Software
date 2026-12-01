@@ -1,24 +1,24 @@
-// Darstellung: Gletscher (Standard), Marmor Schiefer, Hell, Dunkel (Forged Carbon) oder wie macOS.
+// Darstellung: Liquid Glas (Standard), Gletscher, Marmor Schiefer, Hell, Dunkel (Forged Carbon) oder wie macOS.
 // Gespeichert pro Gerät, damit schon der Sperrbildschirm passt.
-export type Darstellung = 'gletscher' | 'marmor' | 'hell' | 'dunkel' | 'system';
+export type Darstellung = 'glas' | 'gletscher' | 'marmor' | 'hell' | 'dunkel' | 'system';
 const SCHLUESSEL = 'nano-darstellung';
-// Einmalige Umstellung auf das Gletscher-Design (01.12.2026); danach gilt wieder die eigene Wahl.
-const GLETSCHER_EINGEFUEHRT = 'nano-darstellung-gletscher-eingefuehrt';
+// Einmalige Umstellung auf das Liquid-Glas-Design (01.12.2026); danach gilt wieder die eigene Wahl.
+const GLAS_EINGEFUEHRT = 'nano-darstellung-glas-eingefuehrt';
 const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 export function darstellungLesen(): Darstellung {
   try {
-    if (!localStorage.getItem(GLETSCHER_EINGEFUEHRT)) { localStorage.setItem(GLETSCHER_EINGEFUEHRT, '1'); localStorage.setItem(SCHLUESSEL, 'gletscher'); }
+    if (!localStorage.getItem(GLAS_EINGEFUEHRT)) { localStorage.setItem(GLAS_EINGEFUEHRT, '1'); localStorage.setItem(SCHLUESSEL, 'glas'); }
     const v = localStorage.getItem(SCHLUESSEL);
-    if (v === 'hell' || v === 'dunkel' || v === 'system' || v === 'marmor' || v === 'gletscher') return v;
-  } catch { /* ohne Speicher: Gletscher */ }
-  return 'gletscher';
+    if (v === 'hell' || v === 'dunkel' || v === 'system' || v === 'marmor' || v === 'gletscher' || v === 'glas') return v;
+  } catch { /* ohne Speicher: Liquid Glas */ }
+  return 'glas';
 }
 
 export function darstellungAnwenden(d: Darstellung = darstellungLesen()) {
   const dunkel = d === 'dunkel' || (d === 'system' && !!mq?.matches);
   if (dunkel) document.documentElement.dataset.theme = 'dunkel';
-  else if (d === 'marmor' || d === 'gletscher') document.documentElement.dataset.theme = d;
+  else if (d === 'marmor' || d === 'gletscher' || d === 'glas') document.documentElement.dataset.theme = d;
   else delete document.documentElement.dataset.theme;
   document.documentElement.style.colorScheme = dunkel ? 'dark' : 'light';
 }
