@@ -1702,3 +1702,6 @@ table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: mi
 .lrad-pop .krad-eintrag b { min-width: 38px; font-size: 12px; color: var(--muted); }
 .lrad-fuss { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 6px 0; }
 @media (prefers-reduced-motion: reduce) { .lrad-pop { animation: none; } }
+.pill.st-bearbeitung { background: #fbf0dc; color: #8a5a12; display: inline-flex; align-items: center; gap: 4px; }
+html[data-theme="dunkel"] .pill.st-bearbeitung { background: rgba(214,164,104,.18); color: #e8c48f; }
+tr.abr-bearbeitung:hover > td { background: var(--accent-soft); }
