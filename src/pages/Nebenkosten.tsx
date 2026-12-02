@@ -310,6 +310,7 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
   const hw = direktHinweis(r.zeilen, geld); if (hw) b.absatz(hw);
   if (r.ueberEigentuemer) b.absatz('Diese Abrechnung erstellen wir im Auftrag Ihres Vermieters.');
   if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'mieter');
+  b.platz(56);   // Schlusssatz und Gruß zusammen
   b.absatz('Belege können nach Terminvereinbarung bei uns eingesehen werden. Einwendungen gegen diese Abrechnung sind innerhalb von zwölf Monaten nach Zugang mitzuteilen.');
   b.gruss();
   return b;
