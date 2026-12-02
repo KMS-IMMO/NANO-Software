@@ -3,6 +3,7 @@ import { BetragFeld, MengeFeld } from './BetragFeld';
 import { betragZahl } from '../lib/betrag';
 import { useEffect, useState } from 'react';
 import { db, type Row } from '../db';
+import { personLabel } from '../db/labels';
 import { eur, num } from './EntityTable';
 import { ZaehlerstaendeKnopf } from './Zaehlerstaende';
 import type { Position } from '../logic/verteilung';
@@ -12,7 +13,21 @@ const zahl = (s: string) => betragZahl(s) ?? 0;
 export function WerteJeEinheit({ objekt, jahr, einheiten, konten, onSaved }: { objekt: number; jahr: number; einheiten: Row[]; konten: Position[]; onSaved: () => void }) {
   const [werte, setWerte] = useState<Record<string, string>>({});
   const [masse, setMasse] = useState<Record<number, string>>({});
+  const [personen, setPersonen] = useState<Record<number, { eig: string[]; mie: string[] }>>({});
   useEffect(() => {
+    // Eigentümer und Mieter, die im Abrechnungsjahr zur Einheit gehörten (Wechsel im Jahr: beide)
+    const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
+    Promise.all([
+      db.select(`SELECT ei.einheit_id AS e, ${personLabel('p')} AS n FROM eigentum ei JOIN personen p ON p.id = ei.person_id JOIN einheiten x ON x.id = ei.einheit_id
+        WHERE x.objekt_id = $1 AND (ei.von IS NULL OR ei.von <= $3) AND (ei.bis IS NULL OR ei.bis >= $2) ORDER BY ei.von, ei.id`, [objekt, von, bis]),
+      db.select(`SELECT v.einheit_id AS e, ${personLabel('p')} AS n FROM mietvertraege v JOIN personen p ON p.id = v.mieter_id JOIN einheiten x ON x.id = v.einheit_id
+        WHERE x.objekt_id = $1 AND v.beginn <= $3 AND (v.ende IS NULL OR v.ende >= $2) ORDER BY v.beginn, v.id`, [objekt, von, bis]),
+    ]).then(([eig, mie]) => {
+      const m: Record<number, { eig: string[]; mie: string[] }> = {};
+      const dazu = (e: number, art: 'eig' | 'mie', n: string) => { const x = (m[e] ??= { eig: [], mie: [] }); if (n && !x[art].includes(n)) x[art].push(n); };
+      eig.forEach((r) => dazu(Number(r.e), 'eig', r.n)); mie.forEach((r) => dazu(Number(r.e), 'mie', r.n));
+      setPersonen(m);
+    });
     db.select('SELECT buchungskonto_id, masseinheit FROM objekt_schluessel_jahr WHERE objekt_id = $1 AND jahr = $2 AND masseinheit IS NOT NULL', [objekt, jahr])
       .then((m) => setMasse(Object.fromEntries(m.map((x) => [Number(x.buchungskonto_id), String(x.masseinheit)]))));
     db.select(`SELECT v.* FROM verbrauch v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1 AND v.jahr = $2`, [objekt, jahr])
@@ -41,7 +56,10 @@ export function WerteJeEinheit({ objekt, jahr, einheiten, konten, onSaved }: { o
       <table className="list">
         <thead><tr><th>Einheit</th>{konten.map((k) => <th key={k.konto_id} className="num">{k.schluessel === 'Summe' ? `${k.name} (€, manuell)` : `Verbrauch ${k.name}${masse[k.konto_id] ? ` (${masse[k.konto_id]})` : ''}`}</th>)}</tr></thead>
         <tbody>{einheiten.map((e) => (
-          <tr key={e.id}><td>{e.nummer}</td>
+          <tr key={e.id}><td><b className="wje-einheit">{e.nummer}</b>
+            {personen[e.id]?.eig.length ? <div className="small wje-person"><span className="muted">Eigentümer:</span> {personen[e.id].eig.join(', ')}</div> : null}
+            {personen[e.id]?.mie.length ? <div className="small wje-person"><span className="muted">Mieter:</span> {personen[e.id].mie.join(', ')}</div> : null}
+            {!personen[e.id] && <div className="small muted">niemand hinterlegt</div>}</td>
             {konten.map((k) => (
               <td key={k.konto_id} className="num">{k.schluessel === 'Summe'
                 ? <BetragFeld zelle className="cell" placeholder="" value={werte[`${e.id}-${k.konto_id}`] ?? ''} onChange={(ev) => setWerte({ ...werte, [`${e.id}-${k.konto_id}`]: ev.target.value })} />
