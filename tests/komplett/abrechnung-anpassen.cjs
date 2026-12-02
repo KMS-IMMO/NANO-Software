@@ -76,6 +76,10 @@ const { chromium } = require('playwright');
     return r.map((x) => Math.round(x.zeilen.filter((z) => z.pos.nummer === '1215').reduce((a, z) => a + z.betrag, 0) * 100) / 100);
   }, [d.o]);
   ok('Wasser 400,00 verteilt 300,00 / 100,00', verteilt.join('/') === '300/100', verteilt.join('/'));
+  const wje = p.locator('section.card:has(h2:has-text("Beträge und Verbrauch je Einheit"))');
+  const wt = (await wje.count()) ? await wje.innerText() : '';
+  ok('Beträge je Einheit zeigen die Eigentümer (Eins, Eigner / Zwei, Eigner)', wt.includes('Eigentümer:') && wt.includes('Eins, Eigner') && wt.includes('Zwei, Eigner'), wt.replace(/\s+/g, ' ').slice(0, 200));
+  if (await wje.count()) { await wje.scrollIntoViewIfNeeded(); await bild('werte-je-einheit-personen.png'); }
   // Auch in Nebenkosten- und Eigentümerabrechnung (Mietverwaltung): Stift und Papierkorb an den Kosten
   const mv = await p.evaluate(async () => {
     const { db, insert } = await import('/src/db/index.ts');

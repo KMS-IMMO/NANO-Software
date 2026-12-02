@@ -1657,3 +1657,31 @@ tr.zahlung-teil td.ea-konto { padding-left: 18px; }
 
 /* Einnahmen & Ausgaben: Klick auf die Zeile öffnet die Bearbeitung */
 table.list.ea-tabelle tbody tr[title*="Klicken"] { cursor: pointer; }
+
+/* Transaktionsliste unter „Einnahmen & Ausgaben“ */
+.oside-punkt.unter { margin-left: 18px; font-size: 12.5px; padding-top: 5px; padding-bottom: 5px; }
+.tl-filter { flex-wrap: wrap; gap: 10px; }
+.tl-filter > select { width: auto; min-width: 170px; }
+.tl-suche { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; max-width: 380px; }
+.tl-suche input { width: 100%; }
+.tl-info { display: flex; align-items: center; gap: 6px; }
+table.list.tl-tabelle th { font-size: 12px; white-space: nowrap; padding: 10px 6px; position: sticky; top: 0; z-index: 1; }
+table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: middle; white-space: nowrap; }
+.tl-tabelle select, .tl-tabelle input { font-size: 12.5px; padding: 5px 7px; min-height: 0; }
+.tl-tabelle .datum-feld, .tl-tabelle td:nth-child(2) input { width: 118px; }
+.tl-tabelle .betrag-feld { width: 112px; }
+.tl-tabelle select.tl-konto { width: 210px; }
+.tl-tabelle select.tl-einheit { width: 170px; }
+.tl-tabelle select.tl-art { width: 98px; font-weight: 600; }
+.tl-tabelle select.tl-jahr { width: 78px; }
+.tl-tabelle .tl-text { width: 150px; }
+.tl-tabelle .tl-text.breit { width: 220px; }
+.tl-tabelle .tl-text.schmal { width: 110px; }
+.tl-tabelle .tl-notiz { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+.tl-tabelle .tl-notiz input { width: 190px; color: var(--text); }
+.tl-tabelle select.tl-zahlweg { width: 130px; }
+.tl-tabelle tr.tl-zeile:hover > td { background: var(--accent-soft); }
+.tl-herkunft.bank { background: #e7f3ea; color: #2f6b3d; }
+.tl-herkunft.soll { background: #eaf0f8; color: #35537a; }
+.tl-herkunft.rechnung { background: #f6efe3; color: #8a6a32; }
+.wje-person { line-height: 1.35; margin-top: 2px; }
