@@ -83,6 +83,54 @@ export async function abschlussLoeschen(objekt: number, jahr: number, art: Absch
   return { sicherung, posten: Number(n.n ?? 0) - Number(n.bez ?? 0), bezahlt: Number(n.bez ?? 0) };
 }
 
+/** Jahre mit einer Abrechnung in Bearbeitung: es gibt Buchungen oder Eingaben zur Abrechnung, aber keinen Abschluss.
+ *  Laufende und künftige Jahre zählen nur, wenn es schon Eingaben zur Abrechnung gibt. */
+export async function jahreInBearbeitung(objekt: number, art: AbschlussArt): Promise<{ jahr: number; buchungen: number; eingaben: number }[]> {
+  const o = Math.trunc(Number(objekt));
+  const ein = `(SELECT id FROM einheiten WHERE objekt_id = ${o})`;
+  const r = await db.select(`SELECT jahr, SUM(b) AS buchungen, SUM(e) AS eingaben FROM (
+      SELECT ${BJ('b')} AS jahr, 1 AS b, 0 AS e FROM buchungen b WHERE b.objekt_id = ${o}
+      UNION ALL SELECT jahr, 0, 1 FROM verbrauch WHERE einheit_id IN ${ein}
+      UNION ALL SELECT jahr, 0, 1 FROM heizkosten_ergebnisse WHERE einheit_id IN ${ein}
+      UNION ALL SELECT jahr, 0, 1 FROM zaehlerstaende WHERE einheit_id IN ${ein}
+      UNION ALL SELECT jahr, 0, 1 FROM objekt_schluessel_jahr WHERE objekt_id = ${o}
+      UNION ALL SELECT jahr, 0, 1 FROM abrechnung_betraege WHERE objekt_id = ${o}
+      ${art === 'WEG' ? `UNION ALL SELECT jahr, 0, 1 FROM abrechnung_ruecklage WHERE objekt_id = ${o}` : `UNION ALL SELECT jahr, 0, 1 FROM nk_kosten WHERE objekt_id = ${o}`}
+      UNION ALL SELECT jahr, 0, 1 FROM abrechnungen WHERE objekt_id = ${o} AND art = '${art}' AND status NOT IN ('Abgeschlossen', 'Gelöscht', 'Aufgehoben')
+    ) WHERE jahr IS NOT NULL AND jahr NOT IN (SELECT jahr FROM abrechnungen WHERE objekt_id = ${o} AND art = '${art}' AND status = 'Abgeschlossen')
+    GROUP BY jahr ORDER BY jahr DESC`);
+  const jetzt = new Date().getFullYear();
+  return r.map((x) => ({ jahr: Number(x.jahr), buchungen: Number(x.buchungen ?? 0), eingaben: Number(x.eingaben ?? 0) }))
+    .filter((x) => x.jahr < jetzt || x.eingaben > 0);
+}
+
+/** Abrechnung eines Jahres in Bearbeitung löschen: alle Eingaben zur Abrechnung dieses Jahres und unbezahlte Posten aus „Ergebnis buchen“.
+ *  Buchungen, Rechnungen und Bankumsätze bleiben. Eingaben, die Hausgeld- und Nebenkostenabrechnung gemeinsam nutzen (Verbrauch, Zählerstände,
+ *  Heizkosten, Schlüssel, angepasste Beträge), bleiben stehen, wenn die andere Abrechnung des Jahres abgeschlossen ist. Vorher wird gesichert. */
+export async function abrechnungsjahrLoeschen(objekt: number, jahr: number, art: AbschlussArt): Promise<{ sicherung: string | null; gemeinsam: boolean; posten: number }> {
+  const o = Math.trunc(Number(objekt)), j = Math.trunc(Number(jahr));
+  if (await abschlussLaden(o, j, art)) throw new Error(`Die ${ABSCHLUSS_TEXT[art]} ${j} ist abgeschlossen. Erst den Abschluss löschen.`);
+  const andere: AbschlussArt = art === 'WEG' ? 'Nebenkosten' : 'WEG';
+  const gemeinsam = !(await abschlussLaden(o, j, andere));
+  const sicherung = sicherheit.aktiv ? await sicherheit.sicherungErstellen() : null;
+  const ein = `(SELECT id FROM einheiten WHERE objekt_id = ${o})`;
+  const w = opWhere(o, j, art);
+  const n = (await db.select(`SELECT COUNT(*) AS n FROM sollstellungen s WHERE ${w} AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = s.id)`))[0]?.n ?? 0;
+  const sql = `BEGIN;
+    DELETE FROM sollstellungen WHERE id IN (SELECT s.id FROM sollstellungen s WHERE ${w} AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = s.id));
+    DELETE FROM abrechnungen WHERE objekt_id = ${o} AND jahr = ${j} AND art = '${art}' AND status <> 'Abgeschlossen';
+    ${art === 'WEG' ? `DELETE FROM abrechnung_ruecklage WHERE objekt_id = ${o} AND jahr = ${j};` : `DELETE FROM nk_kosten WHERE objekt_id = ${o} AND jahr = ${j};`}
+    ${gemeinsam ? `DELETE FROM verbrauch WHERE jahr = ${j} AND einheit_id IN ${ein};
+    DELETE FROM heizkosten_ergebnisse WHERE jahr = ${j} AND einheit_id IN ${ein};
+    DELETE FROM zaehlerstaende WHERE jahr = ${j} AND einheit_id IN ${ein};
+    DELETE FROM objekt_schluessel_jahr WHERE objekt_id = ${o} AND jahr = ${j};
+    DELETE FROM abrechnung_betraege WHERE objekt_id = ${o} AND jahr = ${j};` : ''}
+    COMMIT;`;
+  try { await db.execute(sql); }
+  catch (e) { await db.execute('ROLLBACK').catch(() => {}); throw e; }
+  return { sicherung, gemeinsam, posten: Number(n) };
+}
+
 /** Ist das Jahr dieses Datums für die Liegenschaft abgeschlossen? Gibt den Namen der Abrechnung zurück, sonst null. */
 export async function gesperrt(objekt: number | null | undefined, datum: string | null | undefined): Promise<string | null> {
   if (!objekt || !datum) return null;
