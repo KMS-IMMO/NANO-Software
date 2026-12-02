@@ -31,6 +31,12 @@ const { chromium } = require('playwright');
   await p.locator('button:has-text("Älteste zuerst")').click(); await p.waitForTimeout(300);
   ok('Umkehren: neueste zuerst', JSON.stringify(await ids()) === JSON.stringify([d.b3, d.b2, d.b1]));
   await p.locator('button:has-text("Neueste zuerst")').click(); await p.waitForTimeout(300);
+  // Keine Überlappung: Betragsfeld endet vor dem Kontofeld (auch mit großem Betrag)
+  const ueber = await p.evaluate(() => [...document.querySelectorAll('tr.tl-zeile')].map((tr) => {
+    const b = tr.querySelector('.tl-betrag-zelle .betrag-feld input').getBoundingClientRect(), k = tr.querySelector('select.tl-konto').getBoundingClientRect();
+    const td = tr.querySelector('.tl-betrag-zelle').getBoundingClientRect();
+    return b.right <= k.left && b.right <= td.right; }));
+  ok('Betrag und Konto überlappen nicht', ueber.length > 0 && ueber.every(Boolean), JSON.stringify(ueber));
   await bild('transaktionsliste-1.png');
   const zeile = (id) => p.locator('tr.tl-zeile', { has: p.locator(`td:first-child:text-is("${id}")`) });
   // Betrag ändern

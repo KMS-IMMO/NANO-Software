@@ -191,7 +191,7 @@ function Zeile({ r, konten, einheiten, aendern, loeschen }: { r: Row; konten: Ro
       <td><DatumFeld value={r.datum} onChange={(e) => { if (e.target.value && e.target.value !== r.datum) aendern(r, { datum: e.target.value }); }} /></td>
       <td><select className={'tl-art ' + (vz < 0 ? 'neg' : 'pos')} value={vz < 0 ? 'Ausgabe' : 'Einnahme'} onChange={(e) => aendern(r, { betrag: (e.target.value === 'Ausgabe' ? -1 : 1) * Math.abs(Number(r.betrag)) })}>
         <option>Ausgabe</option><option>Einnahme</option></select></td>
-      <td className="num"><BetragFeld zelle value={betrag} onChange={(e) => setBetrag(e.target.value)} onBlur={betragSpeichern} /></td>
+      <td className="num tl-betrag-zelle"><BetragFeld zelle value={betrag} onChange={(e) => setBetrag(e.target.value)} onBlur={betragSpeichern} /></td>
       <td><select className="tl-konto" value={r.buchungskonto_id ?? ''} title={k ? `${k.nummer} ${k.name}` : ''} onChange={(e) => aendern(r, { buchungskonto_id: e.target.value ? Number(e.target.value) : null })}>
         <option value="">– ohne Konto –</option>{konten.map((x) => <option key={x.id} value={x.id}>{x.nummer} {x.name}</option>)}</select></td>
       <td><select className="tl-einheit" value={r.einheit_id ?? ''} disabled={!!r.sollstellung_id} title={r.sollstellung_id ? 'Zahlung zu einem offenen Posten: bleibt bei dieser Einheit' : ''}
@@ -202,7 +202,7 @@ function Zeile({ r, konten, einheiten, aendern, loeschen }: { r: Row; konten: Ro
       <td><input className="tl-text" list="tl-firmen" value={firma} placeholder={r.gegenpartei ?? ''} onChange={(e) => setFirma(e.target.value)} onBlur={textFeld(firma, r.firma, 'firma', setFirma)} /></td>
       <td><input className="tl-text breit" value={text} title={text} onChange={(e) => setText(e.target.value)} onBlur={textFeld(text, r.text, 'text', setText)} /></td>
       <td><input className="tl-text schmal" value={rg} onChange={(e) => setRg(e.target.value)} onBlur={textFeld(rg, r.rg_nr, 'rechnungsnr', setRg)} /></td>
-      <td className="num">{mit35 ? <BetragFeld zelle value={a35} placeholder="ganz" onChange={(e) => setA35(e.target.value)} onBlur={async () => {
+      <td className="num tl-a35-zelle">{mit35 ? <BetragFeld zelle value={a35} placeholder="ganzer Betrag" title="davon Arbeitskosten nach § 35a, leer = ganzer Betrag" onChange={(e) => setA35(e.target.value)} onBlur={async () => {
         const n = a35.trim() === '' ? null : Math.abs(betragZahl(a35) ?? 0);
         if ((n ?? null) === (r.anteil_35a == null ? null : Number(r.anteil_35a))) return;
         if (!(await aendern(r, { anteil_35a: n }))) setA35(r.anteil_35a == null ? '' : betragText(Number(r.anteil_35a)));
