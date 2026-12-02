@@ -5,7 +5,7 @@ import { EigentuemerAnschrift } from '../components/EigentuemerAnschrift';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BJ } from '../logic/buchung';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Pencil, BarChart3, CalendarDays, CircleCheck, FileDown, CalendarClock, CalendarRange, BookOpen, Building2, ClipboardList, Coins, DoorOpen, FileSignature, FileText, FolderOpen, Gavel, Home, Landmark, Layers, ListChecks, Mail,
+import { ArrowLeft, Pencil, BarChart3, CalendarDays, CircleCheck, FileDown, CalendarClock, CalendarRange, BookOpen, Building2, ClipboardList, Coins, DoorOpen, FileSignature, FileText, FolderOpen, Gavel, Home, Landmark, Layers, List, ListChecks, Mail,
   KeyRound, Maximize2, PiggyBank, Plus, Scale, Trash2, User, Users, Wallet, Wrench } from 'lucide-react';
 import { BeschluesseTab, RuecklagenTab, VorgaengeTab, WirtschaftsplanTab } from './Weg';
 import { VersammlungenBereich, VersammlungListe, VollmachtenListe } from './Versammlungen';
@@ -17,6 +17,7 @@ import { VertragDetailPage, VertraegePage } from './Vertraege';
 import { EigentumDetailPage } from './EigentumDetail';
 import { JournalPage, AuswertungPage } from './Buchhaltung';
 import { BankPage } from './Bank';
+import { TransaktionslistePage } from './Transaktionsliste';
 import { OffenePostenPage } from './OffenePosten';
 import { SollstellungenPage } from './Sollstellungen';
 import { MahnungenPage } from './Mahnungen';
@@ -83,7 +84,7 @@ export function ObjektePage() {
   );
 }
 
-type Punkt = { slug: string; label: string; icon: any };
+type Punkt = { slug: string; label: string; icon: any; unter?: boolean };
 type Ebene = { titel: string; punkte: (Punkt | false)[] };
 /** Alle Ebenen der Liegenschaft für die eigene linke Spalte */
 const ebenen = (weg: boolean): Ebene[] => [
@@ -94,6 +95,7 @@ const ebenen = (weg: boolean): Ebene[] => [
   { titel: 'Finanzen', punkte: [
     { slug: 'sollstellungen', label: 'Sollstellungen', icon: CalendarRange },
     { slug: 'buchungen', label: 'Einnahmen & Ausgaben', icon: BookOpen },
+    { slug: 'transaktionen', label: 'Transaktionsliste', icon: List, unter: true },
     { slug: 'offene-posten', label: 'Offene Posten', icon: ListChecks },
     { slug: 'mahnungen', label: 'Mahnungen', icon: Mail },
     { slug: 'auswertung', label: 'Auswertung (GuV)', icon: BarChart3 },
@@ -165,7 +167,7 @@ export function ObjektDetailPage() {
               <div key={e.titel} className="oside-ebene">
                 <div className="oside-titel">{e.titel}</div>
                 {(e.punkte.filter(Boolean) as Punkt[]).map((p) => (
-                  <Link key={p.slug} to={`/objekte/${id}${p.slug ? '/' + p.slug : ''}`} className={'oside-punkt' + (aktuell?.slug === p.slug ? ' on' : '')}>
+                  <Link key={p.slug} to={`/objekte/${id}${p.slug ? '/' + p.slug : ''}`} className={'oside-punkt' + (p.unter ? ' unter' : '') + (aktuell?.slug === p.slug ? ' on' : '')}>
                     <p.icon size={16} />{p.label}</Link>))}
               </div>))}
           </nav>
@@ -190,6 +192,7 @@ function Bereich({ slug, rest, o, sum, weg, reload }: { slug: string; rest: stri
     case 'vertrag': return <VertragDetailPage vertragId={Number(rest[1])} />;
     case 'eigentum': return <EigentumDetailPage objektId={id} eigentumId={Number(rest[1])} />;
     case 'buchungen': return <JournalPage />;
+    case 'transaktionen': return <TransaktionslistePage />;
     case 'bank': return <BankPage />;
     case 'offene-posten': return <OffenePostenPage />;
     case 'sollstellungen': return <SollstellungenPage />;
