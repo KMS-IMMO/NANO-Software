@@ -430,9 +430,10 @@ export function WegAbrechnungPage() {
       b.abschnitt('Ihre Erhaltungsrücklage'); b.y += 2;
       rlTabelle(b, r);
       if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
-      b.platz(58);   // Schlusssatz und Gruß zusammen, der Gruß steht nie allein auf einer Seite
-      b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.');
-      b.gruss();
+      // Schlusssatz und Gruß nach der Rücklage, wenn sie dort noch Platz haben; sonst am Ende des Sonderblatts (keine Seite nur mit dem Gruß)
+      const schluss = () => { b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.'); b.gruss(); };
+      const schlussHier = b.y + 58 <= b.grenzeUnten;
+      if (schlussHier) schluss();
       // Sonderblatt am Ende: Verteilungsschlüssel mit den Werten der Einheit erklärt (Rechenbeispiel nur, wenn es genau aufgeht), dazu die Begriffe
       b.neueSeite();
       b.abschnitt('Sonderblatt: So wurden Ihre Kosten verteilt'); b.y += 3;
@@ -465,6 +466,7 @@ export function WegAbrechnungPage() {
         ['Nachschuss / Erstattung', 'Der Unterschied zwischen Ihren Kosten und Ihren Vorschüssen (Abrechnungsspitze).'],
         ['Erhaltungsrücklage', 'Das Sparkonto der Gemeinschaft für größere Reparaturen. Ihr Anteil gehört weiter zu Ihrer Einheit.'],
       ], undefined, 9);
+      if (!schlussHier) { b.y += 4; b.platz(58); schluss(); }
       if (!gesamt) await speichern(b.seitenzahlen().bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     }
     if (gesamt) return (vorschau?.entwurf ? gesamt.entwurf() : gesamt).bytes();
