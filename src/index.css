@@ -1688,3 +1688,17 @@ table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: mi
 .tl-herkunft.soll { background: #eaf0f8; color: #35537a; }
 .tl-herkunft.rechnung { background: #f6efe3; color: #8a6a32; }
 .wje-person { line-height: 1.35; margin-top: 2px; }
+/* Liegenschaft wechseln als drehendes Rad */
+.lrad { position: relative; margin: 0 6px; }
+.lrad-knopf { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; text-align: left; margin: 0; }
+.lrad-knopf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrad-knopf svg { flex: none; transition: transform .3s var(--weich); }
+.lrad-knopf.offen svg { transform: rotate(180deg); }
+.lrad-pop { position: fixed; width: 320px; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(40,30,15,.22); padding: 8px 8px 10px; animation: lrad-auf .35s var(--weich); transform-origin: top left; }
+@keyframes lrad-auf { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
+.lrad-pop .krad { height: 250px; }
+.lrad-pop .krad-eintrag b:empty { display: none; }
+.lrad-pop .krad-eintrag b { min-width: 38px; font-size: 12px; color: var(--muted); }
+.lrad-fuss { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 6px 0; }
+@media (prefers-reduced-motion: reduce) { .lrad-pop { animation: none; } }

@@ -2,10 +2,10 @@ import { BetragFeld } from '../components/BetragFeld';
 import { betragZahl, betragText } from '../lib/betrag';
 import { MieterAnlegen } from '../components/MieterAnlegen';
 import { EigentuemerAnschrift } from '../components/EigentuemerAnschrift';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BJ } from '../logic/buchung';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Pencil, BarChart3, CalendarDays, CircleCheck, FileDown, CalendarClock, CalendarRange, BookOpen, Building2, ClipboardList, Coins, DoorOpen, FileSignature, FileText, FolderOpen, Gavel, Home, Landmark, Layers, List, ListChecks, Mail,
+import { ArrowLeft, Pencil, BarChart3, CalendarDays, CircleCheck, FileDown, CalendarClock, CalendarRange, BookOpen, Building2, ClipboardList, Coins, DoorOpen, FileSignature, FileText, FolderOpen, Gavel, Home, Landmark, Layers, List, ListChecks, Mail, ChevronDown, Check,
   KeyRound, Maximize2, PiggyBank, Plus, Scale, Trash2, User, Users, Wallet, Wrench } from 'lucide-react';
 import { BeschluesseTab, RuecklagenTab, VorgaengeTab, WirtschaftsplanTab } from './Weg';
 import { VersammlungenBereich, VersammlungListe, VollmachtenListe } from './Versammlungen';
@@ -16,6 +16,8 @@ import { OP_SQL, hausgeldNeuStellen, mieteImMonat } from '../logic/soll';
 import { VertragDetailPage, VertraegePage } from './Vertraege';
 import { EigentumDetailPage } from './EigentumDetail';
 import { JournalPage, AuswertungPage } from './Buchhaltung';
+import { KontoRad } from '../components/BuchenDialog';
+import { createPortal } from 'react-dom';
 import { BankPage } from './Bank';
 import { TransaktionslistePage } from './Transaktionsliste';
 import { OffenePostenPage } from './OffenePosten';
@@ -123,6 +125,41 @@ const ebenen = (weg: boolean): Ebene[] => [
     { slug: 'dokumente', label: 'Dokumente', icon: FolderOpen }] },
 ];
 
+/** Liegenschaft wechseln: Knopf öffnet ein drehendes Rad (wie das Konto-Rad im Buchen-Fenster).
+ *  Drehen mit Mausrad, Ziehen oder Pfeiltasten wählt aus; Öffnen per Knopf, Enter oder Doppelklick. */
+function LiegenschaftRad({ alle, id, onWahl }: { alle: Row[]; id: number; onWahl: (id: number) => void }) {
+  const [offen, setOffen] = useState(false);
+  const [wahl, setWahl] = useState<number>(id);
+  const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [lage, setLage] = useState({ left: 0, top: 0 });
+  const eintraege = useMemo(() => alle.map((o) => ({ id: o.id, nummer: o.objekt_nr ?? '', name: o.name })), [alle]);
+  useEffect(() => { setWahl(id); }, [id, offen]);
+  useEffect(() => {
+    if (!offen) return;
+    const zu = (e: MouseEvent) => { const t = e.target as Node; if (!box.current?.contains(t) && !pop.current?.contains(t)) setOffen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOffen(false); };
+    document.addEventListener('mousedown', zu); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', zu); document.removeEventListener('keydown', esc); };
+  }, [offen]);
+  const oeffnen = () => { setOffen(false); if (wahl !== id) onWahl(wahl); };
+  const aktuell = alle.find((o) => Number(o.id) === id);
+  const gewaehlt = alle.find((o) => Number(o.id) === wahl);
+  return (
+    <div className="lrad" ref={box}>
+      <button className={'oside-wechsel lrad-knopf' + (offen ? ' offen' : '')} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setLage({ left: r.left, top: r.bottom + 6 }); setOffen(!offen); }} title="Andere Liegenschaft öffnen" aria-expanded={offen}>
+        <span>{aktuell?.name}</span><ChevronDown size={15} /></button>
+      {offen && createPortal(<div className="lrad-pop" ref={pop} style={{ left: lage.left, top: lage.top }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); oeffnen(); } }} onDoubleClick={oeffnen}>
+        <KontoRad konten={eintraege} wert={wahl} onWahl={setWahl} />
+        <div className="lrad-fuss">
+          <span className="muted small">{alle.length} Liegenschaften · drehen oder ziehen</span>
+          <button className="primary small-btn" onClick={oeffnen} disabled={!gewaehlt}><Check size={14} />{wahl === id ? 'Bleiben' : 'Öffnen'}</button>
+        </div>
+      </div>, document.body)}
+    </div>
+  );
+}
+
 export function ObjektDetailPage() {
   const params = useParams();
   const id = Number(params.id);
@@ -141,7 +178,7 @@ export function ObjektDetailPage() {
       FROM einheiten e WHERE objekt_id = $1`, [id]))[0]);
   };
   useEffect(() => { reload(); }, [id]);
-  useEffect(() => { db.select('SELECT id, name, verwaltungsart FROM objekte ORDER BY name').then(setAlle); }, []);
+  useEffect(() => { db.select('SELECT id, name, verwaltungsart, objekt_nr FROM objekte ORDER BY name').then(setAlle); }, []);
   const weg = o?.verwaltungsart === 'WEG';
   const punkte = useMemo(() => ebenen(weg).flatMap((e) => e.punkte.filter(Boolean) as Punkt[]), [weg]);
   if (!o) return <p>Liegenschaft wird geladen…</p>;
@@ -160,8 +197,7 @@ export function ObjektDetailPage() {
             <div className="oside-thumb"><Building2 size={22} /></div>
             <div><b>{o.name}</b><span>{weg ? 'WEG' : 'Mietverwaltung'} · {sum.n ?? 0} Einheiten</span></div>
           </div>
-          {alle.length > 1 && <select className="oside-wechsel" value={id} onChange={(e) => wechseln(Number(e.target.value))} title="Andere Liegenschaft öffnen">
-            {alle.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+          {alle.length > 1 && <LiegenschaftRad alle={alle} id={id} onWahl={wechseln} />}
           <nav>
             {ebenen(weg).map((e) => (
               <div key={e.titel} className="oside-ebene">
