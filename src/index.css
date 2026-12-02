@@ -762,6 +762,8 @@ tr:hover .pill { transform: scale(1.04); }
 .bf-neu { animation: bf-neu .45s var(--feder) backwards; border-color: var(--accent); background: var(--accent-soft); }
 @keyframes bf-neu { from { opacity: 0; transform: scaleY(.6) translateY(-8px); max-height: 0; } to { max-height: 200px; } }
 .bf-titel { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; }
+.bf-notiz textarea { width: 100%; resize: vertical; min-height: 44px; font: inherit; }
+.bf-notiz-symbol { color: var(--accent, currentColor); }
 .bf-nr { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--accent); color: #fff; flex: none; }
 .bf-suche { margin-left: auto; display: flex; align-items: center; gap: 6px; font-weight: 400; color: var(--muted); }
 .bf-suche input { width: 190px; padding: 5px 8px; font-size: 13px; }
@@ -1630,6 +1632,9 @@ table.list.ea-tabelle td.wahl, table.list.ea-tabelle th.wahl { width: 34px; }
 .ea-kurz { display: inline-block; max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 td.ea-kurz-zelle { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.ea-text { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+td.ea-notiz { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ea-notiz-text { display: inline-block; vertical-align: middle; font-size: 12.5px; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent, #a07c4a) 13%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ea-notiz-text svg { vertical-align: -2px; margin-right: 4px; }
 .ea-betrag { display: inline-block; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ea-betrag.neg { background: #FDECEA; color: #C0392B; } .ea-betrag.pos { background: #E7F3E8; color: #2E7D32; }
 select.ea-einheit, .ea-einheit.fest { width: auto; min-width: 0; max-width: 150px; font-size: 12px; font-weight: 600; padding: 4px 24px 4px 9px; border-radius: 8px;

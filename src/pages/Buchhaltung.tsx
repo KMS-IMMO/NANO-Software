@@ -5,7 +5,7 @@ import { OffeneUmsaetze } from '../components/OffeneUmsaetze';
 import { AuszugImport } from '../components/AuszugImport';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, Gavel, Paperclip, Pencil, PiggyBank, Plus, Receipt, RefreshCw, Search, Sparkles, Trash2, Users, User, X } from 'lucide-react';
+import { BarChart3, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, Gavel, Paperclip, Pencil, PiggyBank, Plus, Receipt, RefreshCw, Search, Sparkles, StickyNote, Trash2, Users, User, X } from 'lucide-react';
 import { EntityTable, datum, eur, num } from '../components/EntityTable';
 import { db, insert, remove, update, type Row } from '../db';
 import { einheitLabel, einheitPerson, personLabel } from '../db/labels';
@@ -41,7 +41,7 @@ function trifft(r: Row, suche: string): boolean {
   const betragTexte = [b.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), b.toFixed(2).replace('.', ','), b.toFixed(2), String(b)];
   const d = String(r.datum ?? ''), f = String(r.faellig ?? '');
   const heu = [r.id, d, d && `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`, f && `${f.slice(8, 10)}.${f.slice(5, 7)}.${f.slice(0, 4)}`, r.objekt, r.einheit, r.person, r.einheit_person,
-    r.nummer, r.konto, r.firma, r.text, r.rechnungsnr, ...betragTexte].filter(Boolean).join(' | ').toLowerCase();
+    r.nummer, r.konto, r.firma, r.text, r.notiz, r.rechnungsnr, ...betragTexte].filter(Boolean).join(' | ').toLowerCase();
   return suche.toLowerCase().split(/\s+/).filter(Boolean).every((w) => {
     if (/^-?[\d.,]+$/.test(w) && /\d/.test(w)) {
       // Zahl: als Betrag (auch ohne Tausenderpunkt) oder als Datumsteil/Nummer
@@ -184,7 +184,7 @@ export function JournalPage() {
   // Neueste Buchung oben; die Exporte bleiben chronologisch
   const neuesteZuerst = [...zahlungen].reverse();
   const seite = proSeite ? neuesteZuerst.slice(seiteAb, seiteAb + proSeite) : neuesteZuerst;
-  const spalten = 15 + (mitBank ? 2 : 0) + (fix ? 0 : 1);
+  const spalten = 16 + (mitBank ? 2 : 0) + (fix ? 0 : 1);
   /** Einheit direkt in der Tabelle ändern („Alle Einheiten“ = ganzes Objekt) */
   async function einheitSetzen(r: Row, wert: string) {
     const sp = await buchungGesperrt(Number(r.objekt_id), r.datum, r.jahr);
@@ -214,7 +214,7 @@ export function JournalPage() {
       const da = (await db.select('SELECT id FROM firmen WHERE lower(name) = lower($1)', [fname]))[0];
       firma_id = da ? da.id : await insert('firmen', { name: fname, gewerk: 'Lieferant' });
     }
-    const basis = { datum: edit.datum, objekt_id: Number(edit.objekt_id), buchungskonto_id: Number(edit.buchungskonto_id), text: edit.text || null, firma_id };
+    const basis = { datum: edit.datum, objekt_id: Number(edit.objekt_id), buchungskonto_id: Number(edit.buchungskonto_id), text: edit.text || null, notiz: String(edit.notiz ?? '').trim() || null, firma_id };
     // § 35a-Anteil nur bei Konten mit HDL/HWL und nur für Ausgaben
     const k35 = konten.find((k) => Number(k.value) === Number(edit.buchungskonto_id));
     const a35 = k35 && (k35.hdl || k35.hwl) && vz < 0 && String(edit.anteil_35a ?? '').trim() !== '' ? Math.abs(zahl(String(edit.anteil_35a))) : null;
@@ -300,7 +300,7 @@ export function JournalPage() {
   const exportieren = async (art: 'csv' | 'pdf') => {
     const head = ['Bu.-Nr.', 'Datum', 'Liegenschaft', 'Konto', 'Unternehmen', 'Buchungstext', 'Soll', 'Haben'];
     if (art === 'csv') {
-      await ablegen(csv(head, rows.map((r) => [r.id, datum(r.datum), r.objekt, `${r.nummer ?? ''} ${r.konto ?? ''}`.trim(), r.firma, r.text, r.betrag < 0 ? -r.betrag : null, r.betrag > 0 ? r.betrag : null])), `Buchungsjournal ${bez}.csv`);
+      await ablegen(csv([...head, 'Notiz'], rows.map((r) => [r.id, datum(r.datum), r.objekt, `${r.nummer ?? ''} ${r.konto ?? ''}`.trim(), r.firma, r.text, r.betrag < 0 ? -r.betrag : null, r.betrag > 0 ? r.betrag : null, r.notiz])), `Buchungsjournal ${bez}.csv`);
     } else if (objekt !== '') {
       // Eine Liegenschaft: auf dem Briefpapier, nach Konten gegliedert, als Anlage zur Jahresabrechnung
       const o = (await db.select('SELECT name, strasse, plz, ort, verwaltungsart FROM objekte WHERE id = $1', [Number(objekt)]))[0] ?? {};
@@ -327,6 +327,7 @@ export function JournalPage() {
                 <td className="ea-konto">{r.nummer ? <span title={`${r.nummer} ${r.konto}`}><b className="ea-nr">{r.nummer}</b><span className="ea-kurz">{r.konto}</span></span> : <span className="tag">ohne Konto</span>}</td>
                 <td className="nowrap">{datum(r.datum)}</td>
                 <td className="num"><span className={'ea-betrag ' + (r.betrag < 0 ? 'neg' : 'pos')}>{eur(Number(r.betrag))}</span></td>
+                <td className="ea-notiz" title={r.notiz ? `Notiz: ${r.notiz}` : ''}>{r.notiz ? <span className="ea-notiz-text"><StickyNote size={12} />{r.notiz}</span> : ''}</td>
                 {!fix && <td className="ea-kurz-zelle" title={r.objekt ?? ''}>{r.objekt}</td>}
                 <td className="nowrap">{fix && !r.aufteilung && !r.sollstellung_id
                   ? <select className={'ea-einheit' + (r.einheit_id ? ' einzeln' : '')} value={r.einheit_id ?? ''} title="Einheit ändern" onChange={(e) => einheitSetzen(r, e.target.value)}>
@@ -379,6 +380,7 @@ export function JournalPage() {
           : <span title={konten.join('\n')}><b className="ea-nr">{nr.join(' + ')}</b><span className="ea-kurz">mehrere Konten</span></span>}</td>
         <td className="nowrap">{datum(r.datum)}</td>
         <td className="num"><span className={'ea-betrag ' + (summe < 0 ? 'neg' : 'pos')}>{eur(summe)}</span></td>
+        {(() => { const nz = [...new Set(g.map((x) => x.notiz).filter(Boolean))].join(' · '); return <td className="ea-notiz" title={nz ? `Notiz: ${nz}` : ''}>{nz ? <span className="ea-notiz-text"><StickyNote size={12} />{nz}</span> : ''}</td>; })()}
         {!fix && <td className="ea-kurz-zelle" title={r.objekt ?? ''}>{r.objekt}</td>}
         <td className="nowrap"><span className={'ea-einheit fest' + (einh.length ? ' einzeln' : '')}>{einh.join(', ') || alleText(r)}</span>
           <button className="tag teil-tag zahlung-auf" onClick={umschalten} title={zahlungVerrechnung(g, eur)}>{auf ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{g.length} Posten</button></td>
@@ -479,7 +481,7 @@ export function JournalPage() {
           <div className="tablewrap ea-wrap"><table className="list ea-tabelle">
             <thead><tr><th className="wahl"><input type="checkbox" title="Alle auswählen" checked={rows.length > 0 && rows.every((r) => wahl.has(r.id))}
               onChange={(e) => setWahl(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>{mitBank && <th className="ks-dot-sp" title="Bankstatus" />}
-              <th>Konto</th><th>Datum</th><th className="num">Betrag</th>{!fix && <th>Liegenschaft</th>}<th>Einheiten</th><th>MwSt</th><th>Leistungszeitraum</th><th>Lieferant / Zahler</th>
+              <th>Konto</th><th>Datum</th><th className="num">Betrag</th><th>Notiz</th>{!fix && <th>Liegenschaft</th>}<th>Einheiten</th><th>MwSt</th><th>Leistungszeitraum</th><th>Lieferant / Zahler</th>
               <th title="Abrechnungsjahr">Abr.-Jahr</th><th>Rechnungs-Nr.</th><th>Buchungstext</th><th>Re.-Datum</th><th>Beleg</th>{mitBank && <th>Bank</th>}<th /></tr></thead>
             <tbody>{seite.flatMap((g) => g.length === 1 ? zeile(g[0]) : [summenZeile(g), ...(offenZeigen(g) ? g.flatMap((r) => zeile(r, true)) : [])])}
             </tbody>
@@ -614,6 +616,7 @@ function BuchungForm({ edit, setEdit, objekte, konten, fest }: { edit: Row; setE
       <label><span>Unternehmen</span><input list="buchung-firmen" value={edit.firma ?? ''} placeholder="z. B. Stadtwerke, Handwerker" onChange={(e) => set('firma', e.target.value)} /></label>
       <datalist id="buchung-firmen">{firmen.map((f) => <option key={f.id} value={f.name} />)}</datalist>
       <label className="wide"><span>Buchungstext</span><input value={edit.text ?? ''} onChange={(e) => set('text', e.target.value)} /></label>
+      <label className="wide bf-notiz"><span>Notiz</span><textarea rows={2} value={edit.notiz ?? ''} placeholder="Interne Notiz zur Buchung (freiwillig)" onChange={(e) => set('notiz', e.target.value)} /></label>
       {edit.einheit_id === 'eigen' && (
         <div className="wide rerf-einheiten">
           {einheiten.map((x) => {
