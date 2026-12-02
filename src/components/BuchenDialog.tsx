@@ -3,7 +3,7 @@
 import { BetragFeld } from './BetragFeld';
 import { betragZahl, betragText } from '../lib/betrag';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as KE, type PointerEvent as PE } from 'react';
-import { Check, Plus, Search, Split, X } from 'lucide-react';
+import { Check, Plus, Search, Split, StickyNote, X } from 'lucide-react';
 import { db, insert, type Row } from '../db';
 import { einheitLabel, einheitPerson } from '../db/labels';
 import { eur } from './EntityTable';
@@ -158,6 +158,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   const [jahr, setJahr] = useState(Number(String(u?.datum ?? heute()).slice(0, 4)));
   const [rechnungsnr, setRechnungsnr] = useState('');
   const [a35, setA35] = useState('');
+  const [notiz, setNotiz] = useState('');
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [teile, setTeile] = useState<Teil[]>([]);              // leer = ein Konto, sonst Splittbuchung
@@ -280,7 +281,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
     try {
       const vz = u ? Math.sign(u.betrag) || -1 : richtung === 'Einnahme' ? 1 : -1;
       const basis = { datum, objekt_id: Number(objekt), buchungskonto_id: konto, text: text.trim() || null, jahr: jahr === jahrNr ? null : jahr,
-        rechnungsnr: rechnungsnr.trim() || null, bankumsatz_id: u?.id ?? null, zahlweg: !u && bar ? 'bar' : null };
+        rechnungsnr: rechnungsnr.trim() || null, notiz: notiz.trim() || null, bankumsatz_id: u?.id ?? null, zahlweg: !u && bar ? 'bar' : null };
       if (split) {
         // Jeder Teil auf sein Konto; bei mehreren Einheiten wird jeder Teil im Verhältnis der Einheiten-Beträge verteilt
         const gew = wahl.length > 1 ? wahl.map((id) => zahl(anteile[id] ?? '')) : [1];
@@ -404,6 +405,11 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
           <div className="bf-titel"><span className="bf-nr">{mitRg ? 5 : 4}</span>§ 35a <span className="muted small">{k?.hdl ? 'haushaltsnahe Dienstleistung' : 'Handwerkerleistung'}</span></div>
           <BetragFeld value={a35} onChange={(e) => setA35(e.target.value)} placeholder="davon Arbeitskosten, leer = ganzer Betrag" />
         </div>}
+
+        <div className="bf-schritt bf-notiz" style={{ animationDelay: '.26s' }}>
+          <div className="bf-titel"><StickyNote size={15} className="bf-notiz-symbol" />Notiz <span className="muted small">freiwillig, bleibt an der Buchung sichtbar</span></div>
+          <textarea rows={2} value={notiz} onChange={(e) => setNotiz(e.target.value)} placeholder="z. B. Rücksprache mit Beirat, Rechnung folgt, Teilzahlung …" />
+        </div>
 
         {fehler && <p className="error">{fehler}</p>}
         <div className="row end">

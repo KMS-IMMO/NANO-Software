@@ -762,6 +762,8 @@ tr:hover .pill { transform: scale(1.04); }
 .bf-neu { animation: bf-neu .45s var(--feder) backwards; border-color: var(--accent); background: var(--accent-soft); }
 @keyframes bf-neu { from { opacity: 0; transform: scaleY(.6) translateY(-8px); max-height: 0; } to { max-height: 200px; } }
 .bf-titel { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; }
+.bf-notiz textarea { width: 100%; resize: vertical; min-height: 44px; font: inherit; }
+.bf-notiz-symbol { color: var(--accent, currentColor); }
 .bf-nr { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--accent); color: #fff; flex: none; }
 .bf-suche { margin-left: auto; display: flex; align-items: center; gap: 6px; font-weight: 400; color: var(--muted); }
 .bf-suche input { width: 190px; padding: 5px 8px; font-size: 13px; }
@@ -1630,6 +1632,9 @@ table.list.ea-tabelle td.wahl, table.list.ea-tabelle th.wahl { width: 34px; }
 .ea-kurz { display: inline-block; max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 td.ea-kurz-zelle { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.ea-text { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+td.ea-notiz { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ea-notiz-text { display: inline-block; vertical-align: middle; font-size: 12.5px; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent, #a07c4a) 13%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ea-notiz-text svg { vertical-align: -2px; margin-right: 4px; }
 .ea-betrag { display: inline-block; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ea-betrag.neg { background: #FDECEA; color: #C0392B; } .ea-betrag.pos { background: #E7F3E8; color: #2E7D32; }
 select.ea-einheit, .ea-einheit.fest { width: auto; min-width: 0; max-width: 150px; font-size: 12px; font-weight: 600; padding: 4px 24px 4px 9px; border-radius: 8px;
@@ -1652,3 +1657,31 @@ tr.zahlung-teil td.ea-konto { padding-left: 18px; }
 
 /* Einnahmen & Ausgaben: Klick auf die Zeile öffnet die Bearbeitung */
 table.list.ea-tabelle tbody tr[title*="Klicken"] { cursor: pointer; }
+
+/* Transaktionsliste unter „Einnahmen & Ausgaben“ */
+.oside-punkt.unter { margin-left: 18px; font-size: 12.5px; padding-top: 5px; padding-bottom: 5px; }
+.tl-filter { flex-wrap: wrap; gap: 10px; }
+.tl-filter > select { width: auto; min-width: 170px; }
+.tl-suche { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; max-width: 380px; }
+.tl-suche input { width: 100%; }
+.tl-info { display: flex; align-items: center; gap: 6px; }
+table.list.tl-tabelle th { font-size: 12px; white-space: nowrap; padding: 10px 6px; position: sticky; top: 0; z-index: 1; }
+table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: middle; white-space: nowrap; }
+.tl-tabelle select, .tl-tabelle input { font-size: 12.5px; padding: 5px 7px; min-height: 0; }
+.tl-tabelle .datum-feld, .tl-tabelle td:nth-child(2) input { width: 118px; }
+.tl-tabelle .betrag-feld { width: 112px; }
+.tl-tabelle select.tl-konto { width: 210px; }
+.tl-tabelle select.tl-einheit { width: 170px; }
+.tl-tabelle select.tl-art { width: 98px; font-weight: 600; }
+.tl-tabelle select.tl-jahr { width: 78px; }
+.tl-tabelle .tl-text { width: 150px; }
+.tl-tabelle .tl-text.breit { width: 220px; }
+.tl-tabelle .tl-text.schmal { width: 110px; }
+.tl-tabelle .tl-notiz { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+.tl-tabelle .tl-notiz input { width: 190px; color: var(--text); }
+.tl-tabelle select.tl-zahlweg { width: 130px; }
+.tl-tabelle tr.tl-zeile:hover > td { background: var(--accent-soft); }
+.tl-herkunft.bank { background: #e7f3ea; color: #2f6b3d; }
+.tl-herkunft.soll { background: #eaf0f8; color: #35537a; }
+.tl-herkunft.rechnung { background: #f6efe3; color: #8a6a32; }
+.wje-person { line-height: 1.35; margin-top: 2px; }

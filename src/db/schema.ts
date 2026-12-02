@@ -977,4 +977,8 @@ CREATE TABLE nk_kosten (
 );
 CREATE INDEX nk_kosten_objekt_jahr ON nk_kosten(objekt_id, jahr);
 `,
+  // 42: Notiz zur Buchung (frei, intern): im Buchen-Fenster erfasst, in Einnahmen & Ausgaben und im Journal sichtbar, beim Bearbeiten änderbar
+  `
+ALTER TABLE buchungen ADD COLUMN notiz TEXT;
+`,
 ];
