@@ -1669,7 +1669,10 @@ table.list.tl-tabelle th { font-size: 12px; white-space: nowrap; padding: 10px 6
 table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: middle; white-space: nowrap; }
 .tl-tabelle select, .tl-tabelle input { font-size: 12.5px; padding: 5px 7px; min-height: 0; }
 .tl-tabelle .datum-feld, .tl-tabelle td:nth-child(2) input { width: 118px; }
-.tl-tabelle .betrag-feld { width: 112px; }
+.tl-tabelle .betrag-feld.zelle { width: auto; display: inline-block; }
+.tl-tabelle .betrag-feld.zelle input { width: 118px; box-sizing: border-box; }
+.tl-tabelle td.num { padding-right: 12px; }
+.tl-tabelle td.tl-betrag-zelle, .tl-tabelle td.tl-a35-zelle { min-width: 134px; }
 .tl-tabelle select.tl-konto { width: 210px; }
 .tl-tabelle select.tl-einheit { width: 170px; }
 .tl-tabelle select.tl-art { width: 98px; font-weight: 600; }
