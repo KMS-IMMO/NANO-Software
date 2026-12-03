@@ -14,7 +14,7 @@ import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
 import { direktHinweis, eigeneSchluessel, nichtVerteilteKosten, tageImJahr, zeileTeile, type Position, type Schluessel } from '../logic/verteilung';
 import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
-import { Brief, absender, dDatum, geld } from '../lib/pdf';
+import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { JahrWahl } from '../components/DatumFeld';
 
@@ -267,32 +267,60 @@ async function vermieter(einheitId: number, jahr: number): Promise<string> {
   return p ? [p.firma, [p.vorname, p.nachname].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
 }
 
+/** Basis kurz und lesbar: ganze Zahlen ohne Nachkommastellen (z. B. „350 von 1.000 MEA“) */
+const basisKurz = (s: Schluessel, v: number) => (Math.abs(v - Math.round(v)) < 0.0005 ? num(v, 0) : basisFmt(s, v));
+const GRAU: [number, number, number] = [107, 111, 118];
+
 function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentuemer: string, anschrift?: string[]): Brief {
+  const nach = r.saldo > 0.005, gut = r.saldo < -0.005, farbe = nach ? ROT : gut ? GRUEN : [31, 35, 40] as [number, number, number];
+  const ergebnisText = nach ? 'Ihre Nachzahlung' : gut ? 'Ihr Guthaben' : 'Ausgeglichen';
+  const w = wid(o.objekt_nr, r.einheit.lfd_nr);
   b.kopf(anschrift ?? [r.nutzer.name, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
   b.betreff(`Betriebs- und Heizkostenabrechnung ${jahr}`);
-  b.absatz(`Objekt: ${o.name}, ${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')} · Einheit ${r.einheit.nummer}${wid(o.objekt_nr, r.einheit.lfd_nr) ? ` (W-ID ${wid(o.objekt_nr, r.einheit.lfd_nr)})` : ''}` +
-    `${r.einheit.flaeche ? `, ${num(r.einheit.flaeche)} m²` : ''}\nAbrechnungszeitraum: 01.01.${jahr} bis 31.12.${jahr} · Ihr Nutzungszeitraum: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)} (${r.nutzer.tage} Tage)`);
-  b.kennzahlen([['Ihre Kosten', geld(r.summe)], ['Ihre Vorauszahlungen', geld(r.vz)], [r.saldo > 0 ? 'Nachzahlung' : 'Guthaben', geld(Math.abs(r.saldo))]], 2);
-  // Direkt zugeordnete Kosten als eigene Zeile, nur der gemeinschaftliche Rest wird nach dem Schlüssel verteilt
-  const body = r.zeilen.flatMap((z) => zeileTeile(z).teile).map((t) => { const z = t.zeile; return t.direkt
-    ? [t.name, geld(t.gesamt), 'direkt', '', '', geld(t.betrag)]
-    : [t.name, geld(t.gesamt), z.pos.schluessel === 'Messdienst' ? 'lt. Messdienst' : z.pos.schluessel,
-      `${basisFmt(z.pos.schluessel, z.gesamtBasis)} ${einheitText[z.pos.schluessel] ?? ''}`, basisFmt(z.pos.schluessel, z.nutzerBasis), geld(t.betrag)]; });
-  b.tabelle(['Kostenart', 'Gesamtkosten', 'Schlüssel', 'Gesamt', 'Ihr Anteil', 'Ihre Kosten'], body,
-    [[{ content: 'Summe Ihrer Kosten', colSpan: 5 }, geld(r.summe)], [{ content: r.ueberEigentuemer ? 'abzüglich Ihrer Vorauszahlungen laut Mietvertrag' : 'abzüglich Ihrer Vorauszahlungen', colSpan: 5 }, geld(-r.vz)],
-      [{ content: r.saldo > 0 ? 'Nachzahlung' : 'Guthaben', colSpan: 5 }, geld(Math.abs(r.saldo))]], 1);
-  const hw = direktHinweis(r.zeilen, geld); if (hw) b.absatz(hw);
+  b.y -= 4;
+  b.y += b.klein(`${o.name}, ${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')} · Einheit ${r.einheit.nummer}${w ? ` (W-ID ${w})` : ''}${r.einheit.flaeche ? `, ${num(r.einheit.flaeche)} m²` : ''}\n`
+    + `Abrechnungszeitraum 01.01.${jahr} bis 31.12.${jahr} · Ihr Mietzeitraum ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)} (${r.nutzer.tage} Tage)`, 20, b.y, 170, GRAU, 9) + 6;
+  b.absatz(anrede(anschrift), 2);
+  b.absatz(`hier ist Ihre Abrechnung der Betriebs- und Heizkosten für ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, darunter die Kosten im Einzelnen.`, 6);
   const an = eigentuemer ? `Ihren Vermieter (${eigentuemer})` : 'Ihren Vermieter';
   const er = eigentuemer ? `Ihr Vermieter (${eigentuemer})` : 'Ihr Vermieter';
-  b.absatz(r.ueberEigentuemer
-    ? (r.saldo > 0
-      ? `Diese Abrechnung erstellen wir im Auftrag Ihres Vermieters. Bitte überweisen Sie die Nachzahlung von ${geld(r.saldo)} innerhalb von 30 Tagen an ${an}.`
-      : `Diese Abrechnung erstellen wir im Auftrag Ihres Vermieters. Ihr Guthaben von ${geld(Math.abs(r.saldo))} erstattet Ihnen ${er} bzw. verrechnet es mit der nächsten Miete.`)
-    : (r.saldo > 0
-      ? `Bitte überweisen Sie die Nachzahlung von ${geld(r.saldo)} innerhalb von 30 Tagen nach Erhalt dieser Abrechnung.`
-      : `Ihr Guthaben von ${geld(Math.abs(r.saldo))} erstatten wir Ihnen bzw. verrechnen es mit der nächsten Miete.`));
+  b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: ergebnisText, betrag: geld(Math.abs(r.saldo)), farbe,
+    tunTitel: gut ? 'Was wir tun' : 'Was Sie tun müssen',
+    tun: nach ? (r.ueberEigentuemer ? `Bitte überweisen Sie den Betrag innerhalb von 30 Tagen an ${an}.` : 'Bitte überweisen Sie den Betrag innerhalb von 30 Tagen nach Erhalt dieser Abrechnung.')
+      : gut ? (r.ueberEigentuemer ? `${er} erstattet Ihnen den Betrag oder verrechnet ihn mit der nächsten Miete. Sie müssen nichts tun.` : 'Wir erstatten Ihnen den Betrag oder verrechnen ihn mit der nächsten Miete. Sie müssen nichts tun.')
+      : 'Nichts. Ihre Vorauszahlungen und Ihre Kosten sind gleich hoch.',
+    ...(nach ? { klein: `Zweck: Nebenkostenabrechnung ${jahr} ${r.einheit.nummer}` } : {}) });
+  b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
+  b.rechnung([
+    { text: `Ihre Kosten ${jahr}`, betrag: geld(r.summe), erklaerung: 'Ihr Anteil an den umlagefähigen Kosten des Hauses, einzeln aufgeführt auf der nächsten Seite' },
+    { text: 'minus Ihre Vorauszahlungen', betrag: '− ' + geld(r.vz), erklaerung: r.ueberEigentuemer ? 'Ihre Nebenkosten-Vorauszahlungen laut Mietvertrag' : 'Ihre Nebenkosten-Vorauszahlungen im Mietzeitraum' },
+    { text: nach ? '= Ihre Nachzahlung' : gut ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.saldo)),
+      erklaerung: nach ? 'Die Vorauszahlungen haben nicht ganz gereicht.' : gut ? 'Sie haben mehr vorausgezahlt, als an Kosten angefallen ist.' : 'Vorauszahlungen und Kosten sind gleich.' },
+  ], farbe);
+  b.klein('Auf der nächsten Seite: Ihre Kosten im Einzelnen, mit Verteilungsschlüssel und Ihrem Anteil.', 20, b.y, 170, GRAU, 8.8);
+  // Direkt zugeordnete Kosten als eigene Zeile, nur der gemeinschaftliche Rest wird nach dem Schlüssel verteilt
+  b.neueSeite();
+  b.abschnitt('Ihre Kosten im Einzelnen');
+  const body = r.zeilen.flatMap((z) => zeileTeile(z).teile).map((t) => { const z = t.zeile, s = z.pos.schluessel; return t.direkt
+    ? [t.name, geld(t.gesamt), 'direkt', 'nur Ihre Wohnung', geld(t.betrag)]
+    : [t.name, geld(t.gesamt), s === 'Messdienst' ? 'Messdienst' : s === 'Summe' ? 'Betrag' : s,
+      s === 'Messdienst' ? 'laut Abrechnung Messdienst' : `${basisKurz(s, z.nutzerBasis)} von ${basisKurz(s, z.gesamtBasis)} ${einheitText[s] ?? ''}`.trim(), geld(t.betrag)]; });
+  b.tabelle(['Kostenart', 'Gesamtkosten', 'Verteilt nach', 'Ihr Anteil', 'Ihre Kosten'], body,
+    [[{ content: 'Summe Ihrer Kosten', colSpan: 4 }, geld(r.summe)]], 1);
+  const hw = direktHinweis(r.zeilen, geld); if (hw) b.absatz(hw);
+  if (r.ueberEigentuemer) b.absatz('Diese Abrechnung erstellen wir im Auftrag Ihres Vermieters.');
   if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'mieter');
+  b.platz(56);   // Schlusssatz und Gruß zusammen
   b.absatz('Belege können nach Terminvereinbarung bei uns eingesehen werden. Einwendungen gegen diese Abrechnung sind innerhalb von zwölf Monaten nach Zugang mitzuteilen.');
   b.gruss();
   return b;
+}
+
+/** Briefanrede aus der Anschrift (zweite oder erste Zeile beginnt mit Herr/Frau) */
+function anrede(anschrift?: string[]): string {
+  const n = (anschrift ?? []).find((z) => /^(Herr|Frau)\s/.test(z));
+  if (!n) return 'Sehr geehrte Damen und Herren,';
+  const teile = n.split(/\s+/), nach = teile[teile.length - 1];
+  const titel = teile.slice(1, -1).filter((x) => /\.$/.test(x)).join(' ');
+  return teile[0] === 'Frau' ? `Sehr geehrte Frau ${[titel, nach].filter(Boolean).join(' ')},` : `Sehr geehrter Herr ${[titel, nach].filter(Boolean).join(' ')},`;
 }
