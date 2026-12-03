@@ -377,7 +377,7 @@ export function WegAbrechnungPage() {
         { text: nach ? '= Ihre Nachzahlung' : erst ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.spitze)),
           erklaerung: nach ? 'Die Vorschüsse haben nicht ganz gereicht.' : erst ? 'Sie haben mehr gezahlt, als an Kosten angefallen ist.' : 'Vorschüsse und Kosten sind gleich.' },
       ], farbe);
-      b.klein('Auf den nächsten Seiten: Ihre Kosten, getrennt nach umlagefähig und nicht umlagefähig, und Ihre Rücklage. Auf dem Sonderblatt am Ende erklären wir die Verteilungsschlüssel mit Ihren Zahlen.', 20, b.y, 170, [107, 111, 118], 8.8);
+      b.klein('Auf den nächsten Seiten: Ihre Kosten nach Gruppen mit Vorjahr, die Verteilungsschlüssel mit Ihren Zahlen erklärt und Ihre Rücklage.', 20, b.y, 170, [107, 111, 118], 8.8);
 
       // (3, 4, 6) Kosten nach Gruppen mit Vorjahr und Mieter-Spalte
       b.neueSeite();
@@ -416,7 +416,7 @@ export function WegAbrechnungPage() {
         if (r.mieter.ueberEigentuemer) b.absatz(`Die ${r.mieter.saldo > 0 ? 'Nachzahlung zahlt der Mieter an Sie' : 'Erstattung an den Mieter leisten Sie'}.`);
       }
       // Vorschüsse und Ergebnis
-      b.platz(45);
+      b.platz(60);
       b.tabelle(['Ihre Vorschüsse', 'Betrag'], [
         ['Hausgeld-Vorschüsse laut Wirtschaftsplan (Soll)', geld(r.soll)],
         ['abzüglich Zuführung Erhaltungsrücklage', geld(-r.ruecklageSoll)],
@@ -425,18 +425,9 @@ export function WegAbrechnungPage() {
         [[nach ? 'Nachschuss (Abrechnungsspitze)' : 'Erstattung (Abrechnungsspitze)', geld(Math.abs(r.spitze))]]);
       if (r.rueckstand > 0.005) b.absatz(`Hinweis: Aus dem Jahr ${jahr} sind noch Hausgeldzahlungen von ${geld(r.rueckstand)} offen. Diese sind unabhängig von der Abrechnungsspitze zu zahlen.`);
 
-      // Rücklage: Kontostand 01.01. und 31.12., Veränderung
-      b.platz(50);
-      b.abschnitt('Ihre Erhaltungsrücklage'); b.y += 2;
-      rlTabelle(b, r);
-      if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
-      // Schlusssatz und Gruß nach der Rücklage, wenn sie dort noch Platz haben; sonst am Ende des Sonderblatts (keine Seite nur mit dem Gruß)
-      const schluss = () => { b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.'); b.gruss(); };
-      const schlussHier = b.y + 58 <= b.grenzeUnten;
-      if (schlussHier) schluss();
-      // Sonderblatt am Ende: Verteilungsschlüssel mit den Werten der Einheit erklärt (Rechenbeispiel nur, wenn es genau aufgeht), dazu die Begriffe
+      // (5) Schlüssel erklärt, mit den Werten der Einheit und einem Rechenbeispiel, wenn es genau aufgeht
       b.neueSeite();
-      b.abschnitt('Sonderblatt: So wurden Ihre Kosten verteilt'); b.y += 3;
+      b.abschnitt('So wurden die Kosten verteilt'); b.y += 3;
       const beispiel = (sl: string, rechne: (t: Teil) => number, text: (t: Teil) => string) => {
         const t = teile.find((x) => !x.direkt && x.zeile.pos.schluessel === sl && x.gesamt > 0.005 && Math.abs(r2(rechne(x)) - x.betrag) < 0.015);
         return t ? ` Beispiel ${t.zeile.pos.name}: ${text(t)} = ${geld(t.betrag)}.` : '';
@@ -466,7 +457,12 @@ export function WegAbrechnungPage() {
         ['Nachschuss / Erstattung', 'Der Unterschied zwischen Ihren Kosten und Ihren Vorschüssen (Abrechnungsspitze).'],
         ['Erhaltungsrücklage', 'Das Sparkonto der Gemeinschaft für größere Reparaturen. Ihr Anteil gehört weiter zu Ihrer Einheit.'],
       ], undefined, 9);
-      if (!schlussHier) { b.y += 4; b.platz(58); schluss(); }
+      // Rücklage: Kontostand 01.01. und 31.12., Veränderung
+      b.abschnitt('Ihre Erhaltungsrücklage'); b.y += 2;
+      rlTabelle(b, r);
+      if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
+      b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.');
+      b.gruss();
       if (!gesamt) await speichern(b.seitenzahlen().bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     }
     if (gesamt) return (vorschau?.entwurf ? gesamt.entwurf() : gesamt).bytes();
@@ -732,29 +728,12 @@ export function EigentuemerAbrechnungPage() {
     const b = new Brief(await absender());
     b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
     b.betreff(`Eigentümerabrechnung ${jahr}: ${o.name}`);
-    b.y -= 4;
-    b.y += b.klein(`${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')}${o.strasse || o.ort ? ' · ' : ''}Abrechnungszeitraum 01.01.${jahr} bis 31.12.${jahr}`, 20, b.y, 170, [107, 111, 118], 9) + 6;
-    b.absatz(p.anrede === 'Frau' && p.nachname ? `Sehr geehrte Frau ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : p.anrede === 'Herr' && p.nachname ? `Sehr geehrter Herr ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : 'Sehr geehrte Damen und Herren,', 2);
-    b.absatz(`hier ist Ihre Abrechnung für das Jahr ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, die Einzelheiten folgen auf den nächsten Seiten.`, 6);
-    const plus = ueberschuss > 0.005, minus = ueberschuss < -0.005, fb = plus ? GRUEN : minus ? ROT : [31, 35, 40] as [number, number, number];
-    b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: plus ? 'Ihr Überschuss' : minus ? 'Ihr Fehlbetrag' : 'Ausgeglichen', betrag: geld(Math.abs(ueberschuss)), farbe: fb,
-      tunTitel: 'Gut zu wissen',
-      tun: (minus ? 'Die Ausgaben waren höher als die Einnahmen. ' : plus ? 'Die Einnahmen waren höher als die Ausgaben. ' : 'Einnahmen und Ausgaben sind gleich hoch. ')
-        + (eig.length ? `An Sie ausgezahlt haben wir im Jahr ${geld(Math.max(0, -sEig))}, Einzelheiten unter „Kontoentwicklung“.` : 'Einzelheiten folgen auf den nächsten Seiten.') });
-    b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
-    b.rechnung([
-      { text: `Ihre Einnahmen ${jahr}`, betrag: geld(summeEin), erklaerung: 'Mieten und sonstige Einnahmen des Objekts, einzeln aufgeführt auf der nächsten Seite' },
-      { text: 'minus umlagefähige Kosten', betrag: '− ' + geld(sU), erklaerung: 'Betriebskosten, die über die Nebenkostenabrechnung an die Mieter gehen' },
-      { text: 'minus übrige Kosten', betrag: '− ' + geld(sN), erklaerung: 'Nicht umlagefähig: Kosten, die Sie als Eigentümer selbst tragen, z. B. Verwaltung und Instandhaltung' },
-      { text: plus ? '= Ihr Überschuss' : minus ? '= Ihr Fehlbetrag' : '= Ergebnis', betrag: geld(Math.abs(ueberschuss)),
-        erklaerung: plus ? 'Das ist Ihr Ergebnis aus dem Objekt vor Steuern.' : minus ? 'Die Kosten waren höher als die Einnahmen.' : 'Einnahmen und Kosten sind gleich.' },
-    ], fb);
-    b.klein('Auf den nächsten Seiten: Einnahmen und Kosten im Einzelnen, getrennt nach umlagefähig und nicht umlagefähig, und die Kontoentwicklung.', 20, b.y, 170, [107, 111, 118], 8.8);
-    b.neueSeite();
-    b.abschnitt('Einnahmen und Kosten im Einzelnen');
+    b.absatz(`Abrechnungszeitraum 01.01.${jahr} bis 31.12.${jahr}. Nachfolgend erhalten Sie die Übersicht über Einnahmen und Ausgaben Ihres Objekts.`);
+    b.kennzahlen([['Einnahmen', geld(summeEin)], ['Ausgaben', geld(sU + sN)], [summeEin - sU - sN < 0 ? 'Fehlbetrag' : 'Überschuss', geld(summeEin - sU - sN)]], 2);
     b.tabelle(['Einnahmen', 'Betrag'], ein.map((x) => [`${x.nummer} ${x.name}`, geld(Number(x.betrag))]), [['Summe Einnahmen', geld(summeEin)]]);
     b.tabelle(['Umlagefähige Kosten', 'Betrag'], uml.map((x) => [`${x.nummer} ${x.name}`, geld(x.betrag)]), [['Summe umlagefähig', geld(sU)]]);
     b.tabelle(['Nicht umlagefähige Kosten', 'Betrag'], nicht.map((x) => [`${x.nummer} ${x.name}`, geld(x.betrag)]), [['Summe nicht umlagefähig', geld(sN)]]);
+    b.tabelle(['Ergebnis', 'Betrag'], [['Einnahmen', geld(summeEin)], ['Ausgaben gesamt', geld(-(sU + sN))]], [[summeEin - sU - sN < 0 ? 'Fehlbetrag' : 'Überschuss', geld(summeEin - sU - sN)]]);
     if (eig.length) {
       b.abschnitt('Auszahlungen an den Eigentümer');
       b.gruppenTabelle(['Monat', 'Überwiesen am', 'Buchungstext', 'Betrag'], eigentuemerGruppen(eigBuch), geld(-sEig), [34, 30, 80, 26], [91, 104, 140]);

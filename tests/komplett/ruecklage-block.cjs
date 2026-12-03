@@ -69,7 +69,7 @@ const { chromium } = require('playwright');
       ok('PDF: Einzelabrechnung W1 mit Anteil 400/1.000 MEA (Anfang 18.000,00, Entnahme −2.400,00)', /Ihr Anteil \(400 \/ 1\.000 MEA\)/.test(txt) && /18\.000,00 €/.test(txt) && /-2\.400,00 €/.test(txt));
       ok('PDF: Kontoauszug stimmt überein', /stimmt überein/.test(txt));
       ok('PDF: Kontostand 01.01. und 31.12. laut Kontoauszug in jeder Abrechnung', (txt.match(/Kontostand 01\.01\.2025 laut Kontoauszug/g) ?? []).length === 4 && (txt.match(/Kontostand 31\.12\.2025 laut Kontoauszug/g) ?? []).length === 4);
-      ok('PDF: Einzelabrechnung mit Ergebnis vorne, Drei-Zeilen-Rechnung und Schlüssel erklärt', (txt.match(/IHR ERGEBNIS 2025/g) ?? []).length === 3 && /minus Ihre Vorschüsse/.test(txt) && /SONDERBLATT: SO WURDEN IHRE KOSTEN VERTEILT/.test(txt) && /Miteigentumsanteil/.test(txt));
+      ok('PDF: Einzelabrechnung mit Ergebnis vorne, Drei-Zeilen-Rechnung und Schlüssel erklärt', (txt.match(/IHR ERGEBNIS 2025/g) ?? []).length === 3 && /minus Ihre Vorschüsse/.test(txt) && /SO WURDEN DIE KOSTEN VERTEILT/.test(txt) && /Miteigentumsanteil/.test(txt));
     } else console.log('OK   PDF-Text nicht prüfbar (pdftotext fehlt)');
   }
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 3).join(' | '));
