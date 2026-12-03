@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Lock, Server, ShieldCheck } from 'lucide-react';
 import { ABGEMELDET, db, mehrplatz, sicherheit } from '../db';
 import { Logo } from './Logo';
+import { aktivMelden, FENSTER_AKTIV, FENSTER_SPERRE } from '../lib/fenster';
 
 type Phase = 'laden' | 'neu' | 'login' | 'server' | 'offen';
 export const SPERREN = 'nano-sperren';
@@ -18,11 +19,27 @@ export function Sperre({ children }: { children: ReactNode }) {
   useEffect(() => { const f = () => setPhase(mehrplatz.aktiv ? 'server' : 'login'); window.addEventListener(ABGEMELDET, f); return () => window.removeEventListener(ABGEMELDET, f); }, []);
   useEffect(() => {
     if (!sicherheit.aktiv || mehrplatz.aktiv) return;
-    sicherheit.status().then((s) => {
+    sicherheit.status().then(async (s) => {
       setAlteDaten(s.alte_daten);
+      // Weiteres Fenster: Datenbank ist im Programm schon entsperrt
+      if (s.offen && await sicherheit.anschliessen()) { letzte.current = Date.now(); setPhase('offen'); return; }
       setPhase(s.eingerichtet ? 'login' : 'neu');
     }).catch(() => setPhase('login'));
   }, []);
+  // Andere Fenster: Sperre gilt für alle; Arbeit im anderen Fenster hält die automatische Sperre auf
+  useEffect(() => {
+    if (!sicherheit.aktiv || mehrplatz.aktiv) return;
+    const gesperrt = () => { sicherheit.gesperrtVonAussen(); setPhase('login'); };
+    const aktiv = () => { letzte.current = Date.now(); };
+    window.addEventListener(FENSTER_SPERRE, gesperrt); window.addEventListener(FENSTER_AKTIV, aktiv);
+    return () => { window.removeEventListener(FENSTER_SPERRE, gesperrt); window.removeEventListener(FENSTER_AKTIV, aktiv); };
+  }, []);
+  // Gesperrtes Fenster: wurde in einem anderen Fenster entsperrt, beim Zurückwechseln ohne Passwort weiter
+  useEffect(() => {
+    if (phase !== 'login' || !sicherheit.aktiv || mehrplatz.aktiv) return;
+    const f = async () => { if (await sicherheit.anschliessen()) { letzte.current = Date.now(); setPhase('offen'); } };
+    window.addEventListener('focus', f); return () => window.removeEventListener('focus', f);
+  }, [phase]);
 
   // Automatische Sperre: nach X Minuten ohne Maus/Tastatur (Einstellung, Standard 15, 0 = aus)
   useEffect(() => {
@@ -31,7 +48,7 @@ export function Sperre({ children }: { children: ReactNode }) {
     db.select(`SELECT wert FROM einstellungen WHERE schluessel = 'sperre_minuten'`).then((r) => {
       const v = Number(r[0]?.wert); if (r[0]?.wert != null && r[0].wert !== '' && !Number.isNaN(v)) minuten = v;
     }).catch(() => {});
-    const aktiv = () => { letzte.current = Date.now(); };
+    const aktiv = () => { letzte.current = Date.now(); aktivMelden(); };
     const sperren = async () => {
       if (mehrplatz.aktiv) { await mehrplatz.abmelden(); setPhase('server'); return; }
       await sicherheit.sperren().catch(() => {}); setPhase('login');
