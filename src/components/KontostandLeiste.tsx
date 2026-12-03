@@ -6,6 +6,7 @@ import { DATEN_EVENT } from '../db';
 import { kontostand, type Kontostand } from '../logic/kontostand';
 import { datum, eur } from './EntityTable';
 import { KontostartDialog } from './KontostartDialog';
+import { BankHandDialog } from './BankHandDialog';
 
 export type StatusFilter = '' | 'bank' | 'ohne' | 'bar';
 
@@ -16,6 +17,7 @@ export function KontostandLeiste({ objekt, jahr, monat, version, filter, onFilte
   const [k, setK] = useState<Kontostand | null | undefined>(undefined);
   const [frisch, setFrisch] = useState(false);
   const [startOffen, setStartOffen] = useState(false);
+  const [handOffen, setHandOffen] = useState(false);
   const lauf = useRef(0);
   const laden = async () => {
     const nr = ++lauf.current;
@@ -35,17 +37,23 @@ export function KontostandLeiste({ objekt, jahr, monat, version, filter, onFilte
   if (k === undefined) return null;
   if (k === null) return <div className="ks-leiste ks-leer"><Landmark size={18} /><span className="muted">Für diese Liegenschaft ist kein Bankkonto angelegt. Der Kontostand erscheint, sobald eines angelegt ist.</span></div>;
   const stimmt = Math.abs(k.differenz) < 0.005;
+  const handTag = k.konten.map((z) => z.hand?.datum).filter(Boolean).sort().pop() ?? null;
   const auszugDiff = k.auszug === null ? null : Math.round((k.auszug - k.bank) * 100) / 100;
   const chip = (f: StatusFilter, cls: string, text: string, title: string) => (
     <button className={`ks-chip ${cls}${filter === f ? ' an' : ''}`} title={title} onClick={() => onFilter(filter === f ? '' : f)}>{text}</button>);
   return (
     <div className={'ks-leiste' + (frisch ? ' frisch' : '')} aria-live="polite">
       <div className="ks-wert"><span>Kontostand laut Bank</span><b>{eur(k.bank)}</b>
-        <small>{k.konten.length > 1 ? `${k.konten.length} Konten · ` : ''}{k.letzterUmsatz ? `Umsätze bis ${datum(k.letzterUmsatz)}` : 'noch keine Umsätze'}</small></div>
+        <small>{k.konten.length > 1 ? `${k.konten.length} Konten · ` : ''}{k.bankHand
+          ? <button className="ks-hand-knopf" onClick={() => setHandOffen(true)} title="Kontostand vom Kontoauszug von Hand eingegeben. Klicken zum Ändern.">
+            von Hand{handTag ? `, Stand ${datum(handTag)}` : ''}<Pencil size={11} /></button>
+          : <>{k.letzterUmsatz ? `Umsätze bis ${datum(k.letzterUmsatz)}` : 'noch keine Umsätze'}
+            {k.konten.some((z) => !z.umsaetze) && <> · <button className="ks-hand-knopf" onClick={() => setHandOffen(true)}
+              title="Ohne eingelesene Kontoauszüge: den Kontostand vom Kontoauszug von Hand eingeben">von Hand eingeben<Pencil size={11} /></button></>}</>}</small></div>
       <div className="ks-wert"><span>Stand laut Buchungen</span><b>{eur(k.buchungen)}</b><small>
         <button className="ks-start-knopf" onClick={() => setStartOffen(true)}
           title={k.manuell ? 'Stand 01.01. von Hand eingegeben. Klicken zum Ändern.' : 'Stand 01.01. aus Anfangssaldo und Kontoumsätzen. Klicken, um ihn von Hand einzugeben.'}>
-          Stand 01.01. {eur(k.startBuchungen)}{k.manuell ? ' (von Hand)' : ''}<Pencil size={11} /></button> + Buchungen</small></div>
+          Stand 01.01. {eur(k.startBuchungen)}{k.manuell ? ' (von Hand)' : ''}<Pencil size={11} /></button> + Buchungen{k.stichtag && k.stichtag < k.bis ? ` bis ${datum(k.stichtag)}` : ''}</small></div>
       <div className={'ks-wert ks-diff ' + (stimmt ? 'ok' : 'nein')}><span>Differenz</span><b>{stimmt ? 'stimmt' : eur(k.differenz)}</b>
         <small>{stimmt ? 'Bank und Buchungen passen zusammen' : 'Gründe rechts, zum Prüfen anklicken'}</small></div>
       <div className="ks-gruende">
@@ -60,6 +68,8 @@ export function KontostandLeiste({ objekt, jahr, monat, version, filter, onFilte
         {auszugDiff !== null && <span className={'ks-chip ' + (Math.abs(auszugDiff) < 0.005 ? 'gruen' : 'rot')} title="Kontostand laut Kontoauszug zum 31.12. aus dem Kontoabgleich der Jahresabrechnung">
           Kontoauszug 31.12.: {eur(k.auszug!)}{Math.abs(auszugDiff) < 0.005 ? ' ✓' : ` · fehlt ${eur(auszugDiff)}`}</span>}
       </div>
+      {handOffen && <BankHandDialog objekt={objekt} jahr={jahr} k={k} onClose={() => setHandOffen(false)}
+        onDone={() => { setHandOffen(false); laden(); }} />}
       {startOffen && <KontostartDialog objekt={objekt} jahr={jahr} k={k} onClose={() => setStartOffen(false)}
         onDone={() => { setStartOffen(false); laden(); }} />}
     </div>
