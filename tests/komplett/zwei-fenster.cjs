@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
   });
   await p.goto(`http://localhost:5179/#/objekte/${o}/transaktionen`); await p.waitForTimeout(1500);
   const jahr = new Date().getFullYear();
-  const zeilen = () => p.locator('tr.tl-zeile').count();
+  const zeilen = () => p.locator('.puffer:not(.puffer-vor) tr.tl-zeile').count();
   ok('Knopf „Neues Fenster“ nur in der Desktop-App', await p.locator('button[title^="Neues Fenster"]').count() === 0);
   // „anderes Fenster“ bucht direkt in die Datenbank (ohne dass diese Seite es mitbekommt) und meldet sich
   const fremdBuchen = (text) => p.evaluate(async ([o, j, t]) => {
@@ -26,6 +26,12 @@ const { chromium } = require('playwright');
   ok('Ohne Signal noch nicht sichtbar', await zeilen() === 0);
   await melden(); await p.waitForTimeout(1500);
   ok('Nach dem Signal neu geladen: Buchung sichtbar', await zeilen() === 1, await zeilen());
+  // Ohne Aufblitzen: während des Neuladens bleibt die alte Liste stehen, bis die neue fertig ist
+  await p.evaluate(() => { window.__leer = 0; window.__mo = new MutationObserver(() => { if (!document.querySelector('.puffer:not(.puffer-vor) tr.tl-zeile')) window.__leer++; }); window.__mo.observe(document.querySelector('.main'), { childList: true, subtree: true }); });
+  await fremdBuchen('zweite aus Fenster 2'); await melden(); await p.waitForTimeout(2000);
+  const leer = await p.evaluate(() => { window.__mo.disconnect(); return window.__leer; });
+  ok('Neu geladen ohne Aufblitzen (Liste nie leer)', leer === 0, leer);
+  ok('Danach beide Buchungen sichtbar, nur eine Fassung der Seite', await zeilen() === 2 && await p.locator('.puffer').count() === 1, await zeilen());
   // Offenes Eingabefenster: erst beim Zurückwechseln
   await p.goto(`http://localhost:5179/#/objekte/${o}/buchungen`); await p.waitForTimeout(1500);
   await p.locator('button:has-text("Buchen")').first().click(); await p.locator('.buchen-fenster').waitFor();
