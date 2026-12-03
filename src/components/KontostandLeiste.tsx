@@ -46,10 +46,10 @@ export function KontostandLeiste({ objekt, jahr, monat, version, filter, onFilte
       <div className="ks-wert"><span>Kontostand laut Bank</span><b>{eur(k.bank)}</b>
         <small>{k.konten.length > 1 ? `${k.konten.length} Konten · ` : ''}{k.bankHand
           ? <button className="ks-hand-knopf" onClick={() => setHandOffen(true)} title="Kontostand vom Kontoauszug von Hand eingegeben. Klicken zum Ändern.">
-            von Hand{handTag ? `, Stand ${datum(handTag)}` : ''}<Pencil size={11} /></button>
+            laut Auszug{handTag ? ` am ${datum(handTag)}` : ''} eingetragen<Pencil size={11} /></button>
           : <>{k.letzterUmsatz ? `Umsätze bis ${datum(k.letzterUmsatz)}` : 'noch keine Umsätze'}
             {k.konten.some((z) => !z.umsaetze) && <> · <button className="ks-hand-knopf" onClick={() => setHandOffen(true)}
-              title="Ohne eingelesene Kontoauszüge: den Kontostand vom Kontoauszug von Hand eingeben">von Hand eingeben<Pencil size={11} /></button></>}</>}</small></div>
+              title="Ohne eingelesene Kontoauszüge: den Kontostand vom Kontoauszug selbst eintragen">Kontostand eintragen<Pencil size={11} /></button></>}</>}</small></div>
       <div className="ks-wert"><span>Stand laut Buchungen</span><b>{eur(k.buchungen)}</b><small>
         <button className="ks-start-knopf" onClick={() => setStartOffen(true)}
           title={k.manuell ? 'Stand 01.01. von Hand eingegeben. Klicken zum Ändern.' : 'Stand 01.01. aus Anfangssaldo und Kontoumsätzen. Klicken, um ihn von Hand einzugeben.'}>
