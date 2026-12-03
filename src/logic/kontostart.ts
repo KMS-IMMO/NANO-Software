@@ -61,3 +61,33 @@ export function betragLesen(s: string): number | null {
   const n = Number(/,/.test(t) ? t.replace(/\./g, '').replace(',', '.') : /^-?\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t);
   return Number.isFinite(n) ? n : NaN;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Kontostand laut Bank von Hand: für Bankkonten, zu denen im Zeitraum keine Kontoumsätze eingelesen sind (Jahr von Hand gebucht).
+// Je Bankkonto und Stichtag ein Betrag vom Kontoauszug. Er ersetzt in der Kontostand-Leiste den Stand laut Bank,
+// solange es im Zeitraum keine Kontoumsätze zu diesem Konto gibt. Verglichen wird dann mit dem Stand laut Buchungen am Stichtag.
+
+/** Letzter Kontostand von Hand eines Bankkontos mit Stichtag zwischen `von` und `bis`, sonst null */
+export async function bankHand(bankkontoId: number, von: string, bis: string): Promise<{ datum: string; betrag: number } | null> {
+  const r = (await db.select('SELECT datum, betrag FROM kontostand_hand WHERE bankkonto_id = $1 AND datum BETWEEN $2 AND $3 ORDER BY datum DESC LIMIT 1', [bankkontoId, von, bis]))[0];
+  return r ? { datum: String(r.datum), betrag: r2(Number(r.betrag)) } : null;
+}
+
+/** Alle Kontostände von Hand der Bankkonten einer Liegenschaft in einem Jahr */
+export async function bankHandListe(objekt: number, jahr: number): Promise<Row[]> {
+  return db.select(`SELECT h.*, k.name AS bankkonto FROM kontostand_hand h JOIN bankkonten k ON k.id = h.bankkonto_id
+    WHERE k.objekt_id = $1 AND h.datum BETWEEN $2 AND $3 ORDER BY h.datum, k.id`, [objekt, `${jahr}-01-01`, `${jahr}-12-31`]);
+}
+
+/** Kontostand laut Bank von Hand speichern (null = Eingabe zu diesem Stichtag entfernen) */
+export async function bankHandSpeichern(bankkontoId: number, datum: string, betrag: number | null) {
+  const k = (await db.select('SELECT objekt_id FROM bankkonten WHERE id = $1', [bankkontoId]))[0];
+  if (!k) throw new Error('Das Bankkonto gibt es nicht mehr.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Bitte einen Stichtag eingeben.');
+  const sp = await gesperrt(Number(k.objekt_id), datum);
+  if (sp) throw new Error(sperrText(sp));
+  if (betrag === null) { await db.execute('DELETE FROM kontostand_hand WHERE bankkonto_id = $1 AND datum = $2', [bankkontoId, datum]); return; }
+  if (!Number.isFinite(betrag)) throw new Error('Der Betrag ist keine Zahl.');
+  await db.execute(`INSERT INTO kontostand_hand (bankkonto_id, datum, betrag, erfasst_am) VALUES ($1, $2, $3, datetime('now', 'localtime'))
+    ON CONFLICT (bankkonto_id, datum) DO UPDATE SET betrag = excluded.betrag, erfasst_am = excluded.erfasst_am`, [bankkontoId, datum, r2(betrag)]);
+}

@@ -8,7 +8,7 @@
 //   Differenz            = offene Umsätze + ignorierte Umsätze + Abweichungen − Buchungen ohne Kontoumsatz
 import { db, type Row } from '../db';
 import { buchungGesperrt, gesperrt, sperrText } from './abschluss';
-import { bankStart, startLautUmsaetzen, startManuell } from './kontostart';
+import { bankHand, bankStart, startLautUmsaetzen, startManuell } from './kontostart';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -85,6 +85,8 @@ export interface KontoZeile {
   startBuchungen: number;     // Stand 01.01. für „Stand laut Buchungen“ (von Hand, sonst wie `start`)
   lautUmsaetzen: number;      // Stand 01.01. laut Anfangssaldo und Kontoumsätzen (ohne Eingabe von Hand)
   saldoDatum: string | null;
+  umsaetze: number;           // Kontoumsätze im Zeitraum
+  hand: { datum: string; betrag: number } | null; // Kontostand laut Bank von Hand (nur ohne Kontoumsätze im Zeitraum)
 }
 export interface Kontostand {
   von: string; bis: string;
@@ -103,6 +105,8 @@ export interface Kontostand {
   bar: number; barSumme: number;
   vorher: Row[]; vorherSumme: number;      // Buchungen vor Beginn der Kontoumsätze, zählen nur mit Stand 01.01. von Hand
   auszug: number | null;    // Kontostand laut Kontoauszug zum 31.12. (Kontoabgleich), nur wenn `bis` der 31.12. ist
+  bankHand: boolean;        // mindestens ein Konto mit Kontostand laut Bank von Hand
+  stichtag: string | null;  // alle Konten von Hand: Stand laut Buchungen nur bis zu diesem Tag (Stichtag der Eingabe)
 }
 
 /** Kontostand einer Liegenschaft im Jahr bis zum Monatsende von `monat` (leer = ganzes Jahr bzw. bis heute) */
@@ -117,11 +121,15 @@ export async function kontostand(objekt: number, jahr: number, monat = ''): Prom
     const start = await bankStart(k, von);
     const s = (await db.select(`SELECT
         COALESCE((SELECT SUM(u.betrag) FROM bankumsaetze u WHERE u.bankkonto_id = k.id AND u.datum BETWEEN $2 AND $3 AND ${nach}), 0) AS jahr,
+        (SELECT COUNT(*) FROM bankumsaetze u WHERE u.bankkonto_id = k.id AND u.datum BETWEEN $2 AND $3 AND ${nach}) AS n,
         (SELECT MAX(u.datum) FROM bankumsaetze u WHERE u.bankkonto_id = k.id AND u.datum <= $3) AS letzter
       FROM bankkonten k WHERE k.id = $1`, [k.id, von, bis]))[0];
     const ab = bis.endsWith('-12-31') ? (await db.select('SELECT saldo_auszug FROM kontoabgleich WHERE bankkonto_id = $1 AND jahr = $2', [k.id, jahr]))[0] : null;
     const manuell = await startManuell(Number(k.id), jahr);
-    kz.push({ id: k.id, name: k.name ?? 'Bankkonto', iban: k.iban ?? '', start, bank: r2(start + Number(s.jahr)), letzter: s.letzter ?? null,
+    // Keine Kontoumsätze im Zeitraum: Kontostand laut Bank von Hand (Kontoauszug auf Papier), wenn eingegeben
+    const hand = Number(s.n) ? null : await bankHand(Number(k.id), von, bis);
+    kz.push({ id: k.id, name: k.name ?? 'Bankkonto', iban: k.iban ?? '', start, bank: hand ? hand.betrag : r2(start + Number(s.jahr)), letzter: s.letzter ?? null,
+      umsaetze: Number(s.n), hand,
       auszug: ab?.saldo_auszug == null ? null : Number(ab.saldo_auszug),
       manuell, startBuchungen: manuell ?? start, lautUmsaetzen: await startLautUmsaetzen(Number(k.id), von), saldoDatum: k.saldo_datum ?? null });
   }
@@ -130,10 +138,12 @@ export async function kontostand(objekt: number, jahr: number, monat = ''): Prom
   const umsaetze = await db.select(`SELECT u.*, k.name AS bankkonto, (SELECT SUM(b.betrag) FROM buchungen b WHERE b.bankumsatz_id = u.id) AS gebucht
     FROM bankumsaetze u JOIN bankkonten k ON k.id = u.bankkonto_id WHERE ${umsatzWo} ORDER BY u.datum, u.id`, [von, bis]);
   const sd = konten.map((k) => k.saldo_datum).filter(Boolean).sort()[0] ?? null;
+  // Alle Konten von Hand: Buchungen nur bis zum Stichtag der Eingabe vergleichen (danach ist der Bankstand noch nicht bekannt)
+  const stichtag = kz.every((k) => k.hand) ? kz.map((k) => k.hand!.datum).sort().pop()! : null;
   const ohneAlle = await db.select(`SELECT b.*, kk.nummer, kk.name AS konto, e.nummer AS einheit FROM buchungen b
       LEFT JOIN buchungskonten kk ON kk.id = b.buchungskonto_id LEFT JOIN einheiten e ON e.id = b.einheit_id
     WHERE b.objekt_id = $1 AND b.bankumsatz_id IS NULL AND b.datum BETWEEN $2 AND $3
-    ORDER BY b.datum, b.id`, [objekt, von, bis]);
+    ORDER BY b.datum, b.id`, [objekt, von, stichtag ?? bis]);
   // Buchungen bis zum Saldotag stecken im Anfangssaldo. Mit einem Stand 01.01. von Hand zählen sie dagegen mit.
   const vorBeginn = (b: Row) => !!sd && String(b.datum) <= sd;
   const manuell = kz.some((k) => k.manuell !== null);
@@ -158,6 +168,7 @@ export async function kontostand(objekt: number, jahr: number, monat = ''): Prom
     bar: bar.length, barSumme: r2(bar.reduce((a, b) => a + Number(b.betrag), 0)),
     vorher, vorherSumme,
     auszug: auszuege.length === kz.length ? r2(auszuege.reduce((a, k) => a + (k.auszug ?? 0), 0)) : null,
+    bankHand: kz.some((k) => k.hand), stichtag,
   };
 }
 

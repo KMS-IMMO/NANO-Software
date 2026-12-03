@@ -2,7 +2,7 @@
 // Jede Zeile ist direkt bearbeitbar (Datum, Art, Betrag, Konto, Einheit, Buchungsjahr, Unternehmen, Text, Rechnungs-Nr., § 35a, Notiz, Bank/bar).
 // Gespeichert wird beim Verlassen eines Feldes bzw. beim Auswählen. Abgeschlossene Jahre bleiben gesperrt.
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownUp, Check, Search, StickyNote, Trash2 } from 'lucide-react';
+import { ArrowDownUp, Check, Printer, Search, StickyNote, Trash2 } from 'lucide-react';
 import { db, insert, update, type Row } from '../db';
 import { einheitLabel } from '../db/labels';
 import { useObjektKontext } from '../logic/objektKontext';
@@ -12,6 +12,8 @@ import { betragZahl, betragText } from '../lib/betrag';
 import { BetragFeld } from '../components/BetragFeld';
 import { DatumFeld, JahrWahl } from '../components/DatumFeld';
 import { eur } from '../components/EntityTable';
+import { PdfVorschau } from '../components/PdfVorschau';
+import { dDatum, geld, listePdf } from '../lib/pdf';
 
 type Herkunft = '' | 'hand' | 'bank' | 'soll' | 'rechnung';
 const HERKUNFT: Record<Exclude<Herkunft, ''>, string> = { hand: 'Von Hand', bank: 'Bank', soll: 'Hausgeld / Miete', rechnung: 'Rechnung' };
@@ -35,6 +37,8 @@ export function TransaktionslistePage() {
   const [version, setVersion] = useState(0);
   const [proSeite, setProSeite] = useState(100);
   const [seite, setSeite] = useState(0);
+  const [druck, setDruck] = useState<Uint8Array | null>(null);
+  const [druckt, setDruckt] = useState(false);
 
   useEffect(() => {
     db.select('SELECT id, nummer, name, hdl, hwl FROM buchungskonten ORDER BY nummer').then(setKonten);
@@ -120,6 +124,27 @@ export function TransaktionslistePage() {
     laden();
   };
 
+  // Drucken: die ganze gefilterte Liste (alle Seiten) als PDF auf dem Briefpapier, mit Vorschau und Druckdialog
+  const druckTitel = `Transaktionsliste ${fix?.name ?? ''} ${jahr}`.replace(/\s+/g, ' ').trim();
+  const drucken = async () => {
+    setDruckt(true); setFehler('');
+    try {
+      const k = new Map(konten.map((x) => [Number(x.id), `${x.nummer} ${x.name}`]));
+      const e = new Map(einheiten.map((x) => [Number(x.id), String(x.label)]));
+      const filter = [richtung && (richtung === 'Einnahme' ? 'nur Einnahmen' : 'nur Ausgaben'), herkunft && `Herkunft: ${HERKUNFT[herkunft]}`, suche.trim() && `Suche: „${suche.trim()}“`].filter(Boolean).join(' · ');
+      const unter = `${fix?.name ?? ''} · Jahr ${jahr} · ${liste.length} Buchungen${filter ? ' · ' + filter : ''} · ${neueste ? 'neueste zuerst' : 'nach Buchungsdatum'}`;
+      setDruck(await listePdf('Transaktionsliste', unter,
+        ['Nr.', 'Datum', 'Konto', 'Unternehmen', 'Buchungstext', 'Einheit', 'Ausgabe', 'Einnahme'],
+        liste.map((r) => {
+          const b = Number(r.betrag), bj = Number(r.jahr) && Number(r.jahr) !== jahrVon(r.datum) ? ` (Bj. ${r.jahr})` : '';
+          const text = [r.text ?? r.gegenpartei ?? '', r.rg_nr ? `Rg.-Nr. ${r.rg_nr}` : '', r.notiz ? `Notiz: ${r.notiz}` : ''].filter(Boolean).join('\n');
+          return [String(r.id), dDatum(r.datum) + bj, k.get(Number(r.buchungskonto_id)) ?? 'ohne Konto', r.firma ?? '', text, e.get(Number(r.einheit_id)) ?? '', b < 0 ? geld(-b) : '', b > 0 ? geld(b) : ''];
+        }),
+        [['', '', '', '', 'Summe', '', geld(aus), geld(ein)], ['', '', '', '', 'Saldo', '', '', geld(ein - aus)]], [6, 7]));
+    } catch (x: any) { setFehler('PDF konnte nicht erstellt werden: ' + (x?.message ?? x)); }
+    finally { setDruckt(false); }
+  };
+
   if (!objektId) return <p className="muted">Bitte eine Liegenschaft öffnen.</p>;
   return (
     <>
@@ -134,7 +159,9 @@ export function TransaktionslistePage() {
         <label className="tl-suche"><Search size={15} /><input placeholder="Suchen: Betrag, Text, Notiz, Unternehmen …" value={suche} onChange={(e) => { setSuche(e.target.value); setSeite(0); }} /></label>
         <span className="grow" />
         <button onClick={() => setNeueste(!neueste)} title="Reihenfolge umkehren"><ArrowDownUp size={15} />{neueste ? 'Neueste zuerst' : 'Älteste zuerst'}</button>
+        <button onClick={drucken} disabled={druckt || !liste.length} title="Die angezeigte Auswahl (alle Seiten) drucken oder als PDF speichern"><Printer size={15} />{druckt ? 'PDF wird erstellt …' : 'Drucken'}</button>
       </section>
+      <PdfVorschau bytes={druck} titel={druckTitel} onClose={() => setDruck(null)} />
       {info && <p className="info tl-info"><Check size={14} /> {info}</p>}
       {fehler && <p className="error">{fehler}</p>}
       <section className="card">
