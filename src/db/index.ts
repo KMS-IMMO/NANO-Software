@@ -1,5 +1,6 @@
 // Datenbankzugriff. In der Desktop-App: verschlüsselte SQLite-Datei (SQLCipher) über Rust-Befehle.
 // Im Browser (Entwicklung/Vorschau): sql.js im Speicher, damit die Oberfläche auch ohne Tauri läuft.
+import { datenGeaendert, fenster } from '../lib/fenster';
 import { MIGRATIONS } from './schema';
 
 export type Row = Record<string, any>;
@@ -245,7 +246,18 @@ export const sicherheit = {
   async sperren() {
     ready = null;
     await invoke('db_sperren');
+    fenster.melden('sperre');
   },
+  /** Weiteres Fenster: die Datenbank ist im Programm schon entsperrt, also ohne Passwort anschließen */
+  async anschliessen(): Promise<boolean> {
+    if (!isTauri) return false;
+    const s = await sicherheit.status().catch(() => null);
+    if (!s?.offen) return false;
+    ready = Promise.resolve(tauriDriver());
+    return true;
+  },
+  /** Ein anderes Fenster hat gesperrt: hier nur die Verbindung vergessen */
+  gesperrtVonAussen() { ready = null; },
   passwortAendern: (alt: string, neu: string) => invoke('db_passwort_aendern', { alt, neu }),
   sicherungErstellen: (ordnerPfad?: string) => invoke<string>('db_sicherung_erstellen', { ordnerPfad: ordnerPfad ?? null }),
   sicherungen: () => invoke<{ name: string; pfad: string; groesse: number }[]>('db_sicherungen'),
@@ -269,6 +281,7 @@ export const db = {
   async execute(sql: string, params: Param[] = []) {
     const r = await (await driver()).execute(sql, params);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(DATEN_EVENT));   // Logo zeigt Datenverkehr
+    datenGeaendert();   // andere Fenster laden neu
     return r;
   },
   isDemo: !isTauri,
