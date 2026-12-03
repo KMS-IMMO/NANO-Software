@@ -637,7 +637,7 @@ body { background: radial-gradient(1200px 600px at 100% -10%, #f7efe1 0%, transp
 
 /* Überschriften */
 h1 { font-size: 28px; letter-spacing: -.5px; }
-.page-head h1, .main > .seite > h1 { animation: nano-rein .45s var(--weich) backwards; }
+.page-head h1, .main > .puffer > .seite > h1 { animation: nano-rein .45s var(--weich) backwards; }
 .title-ico svg { color: var(--accent); background: var(--accent-soft); border-radius: 12px; padding: 7px; width: 42px; height: 42px; box-sizing: border-box; }
 
 /* Karten */
@@ -1705,3 +1705,8 @@ table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: mi
 .pill.st-bearbeitung { background: #fbf0dc; color: #8a5a12; display: inline-flex; align-items: center; gap: 4px; }
 html[data-theme="dunkel"] .pill.st-bearbeitung { background: rgba(214,164,104,.18); color: #e8c48f; }
 tr.abr-bearbeitung:hover > td { background: var(--accent-soft); }
+
+/* Zweites Fenster: Seite ohne Aufblitzen neu laden. Die neue Fassung wird unsichtbar aufgebaut und dann eingetauscht. */
+.puffer { display: contents; }
+.puffer-vor { display: flex; flex-direction: column; gap: 18px; position: fixed; top: 0; visibility: hidden; pointer-events: none; z-index: -1; }
+.puffer-vor * { animation-duration: 1ms !important; animation-delay: 0s !important; transition: none !important; }

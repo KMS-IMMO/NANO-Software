@@ -263,48 +263,48 @@ function Rahmen() {
     const kalTakt = setInterval(kalenderImHintergrund, 900e3);
     return () => { window.removeEventListener(BANK_INFO, f); clearTimeout(t); clearInterval(stunde); clearTimeout(kal); clearInterval(kalTakt); };
   }, []);
-  // Zweites Fenster: speichert ein anderes Fenster, lädt dieses Fenster seine Seite neu.
+  // Zweites Fenster: speichert ein anderes Fenster, lädt dieses Fenster seine Seite neu, ohne aufzublitzen:
+  // die neue Fassung wird unsichtbar daneben aufgebaut und erst eingetauscht, wenn ihre Daten geladen sind.
   // Ist hier gerade ein Eingabefenster offen, erst beim Zurückwechseln, damit keine halbfertige Eingabe verloren geht.
-  const [neuLaden, setNeuLaden] = useState(0);
+  const [stand, setStand] = useState(0);
+  const [vor, setVor] = useState<number | null>(null);
+  const vorRef = useRef<HTMLDivElement | null>(null), nr = useRef(0);
   useEffect(() => {
     let wartet = false, t = 0;
-    const laden = () => {
-      wartet = false;
-      // Scrollstand behalten: nach dem Neuladen wieder dorthin, auch wenn die Liste erst nach und nach erscheint
-      const el = document.scrollingElement ?? document.documentElement, y = el.scrollTop, m = document.querySelector('.main') as HTMLElement | null, my = m?.scrollTop ?? 0;
-      setNeuLaden((n) => n + 1);
-      for (const ms of [50, 300, 800]) setTimeout(() => { el.scrollTop = y; const m2 = document.querySelector('.main') as HTMLElement | null; if (m2) m2.scrollTop = my; }, ms);
-    };
+    const laden = () => { wartet = false; setVor(++nr.current); };
     const fremd = () => { clearTimeout(t); t = window.setTimeout(() => { if (document.querySelector('.modal-bg, .modal')) wartet = true; else laden(); }, 250); };
     const fokus = () => { if (wartet) laden(); };
     const taste = (e: KeyboardEvent) => { if (fenster.aktiv && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); fenster.neu().catch(() => {}); } };
     window.addEventListener(FENSTER_DATEN, fremd); window.addEventListener('focus', fokus); window.addEventListener('keydown', taste);
     return () => { clearTimeout(t); window.removeEventListener(FENSTER_DATEN, fremd); window.removeEventListener('focus', fokus); window.removeEventListener('keydown', taste); };
   }, []);
-  return (
-      <div className={'app' + (kompakt ? ' kompakt' : '')}>
-        <aside className="side">
-          <div className="side-logo"><Logo daten /></div>
-          <nav>
-            {NAV.map((a) => (
-              <div key={a.titel} className="nav-abschnitt">
-                <div className="nav-titel">{a.titel}</div>
-                {a.eintraege.map((n) => 'items' in n
-                  ? <NavGroup key={n.label} g={n} kompakt={kompakt} />
-                  : <NavEintrag key={n.to} n={n} kompakt={kompakt} />)}
-              </div>))}
-            <div className="nav-unten"><NavEintrag n={{ to: '/papierkorb', label: 'Papierkorb', icon: <Trash2 size={I} /> }} kompakt={kompakt} />
-              <NavEintrag n={{ to: '/einstellungen', label: 'Einstellungen', icon: <Settings size={I} /> }} kompakt={kompakt} /></div>
-          </nav>
-          {hinweis.length > 0 && <div className="toasts">{hinweis.map((t) => <NavLink key={t} to={t.includes("wiederkehrend") ? "/journal" : t.includes("Sicherung") ? "/einstellungen" : "/bank"} className="toast" onClick={() => setHinweis((h) => h.filter((x) => x !== t))}><Landmark size={16} />{t}</NavLink>)}</div>}
-          <div className="side-foot"><Landmark size={13} /> KMS Immobilienverwaltung · Version 0.2</div>
-        </aside>
-        <div className="content">
-          <Topbar />
-          <main className="main" key={neuLaden}>
-            <Seite>
-            <Suspense fallback={<div className="seite-laedt" />}>
-            <Routes>
+  // Unsichtbare Fassung: fertig, sobald sich darin eine Weile nichts mehr ändert (Daten geladen), dann tauschen
+  useEffect(() => {
+    if (vor === null) return;
+    const el = vorRef.current; if (!el) return;
+    const main = el.parentElement!, sicht = main.querySelector(':scope > .puffer:not(.puffer-vor)');
+    const r = main.getBoundingClientRect(), cs = getComputedStyle(main), pl = parseFloat(cs.paddingLeft), pr = parseFloat(cs.paddingRight);
+    el.style.left = r.left + pl + 'px'; el.style.width = r.width - pl - pr + 'px';
+    const start = Date.now(); let ruhe = 0, aus = false;
+    const tauschen = () => {
+      if (aus) return; aus = true; mo.disconnect(); clearTimeout(ruhe); clearTimeout(max);
+      // eine neue Eingabe, die inzwischen hier offen ist, nicht wegwerfen: dann bleibt die alte Fassung
+      if (sicht?.querySelector('.modal-bg, .modal')) { setVor(null); return; }
+      const sc = document.scrollingElement ?? document.documentElement, y = sc.scrollTop;
+      el.style.left = ''; el.style.width = '';
+      setStand(vor); setVor(null);
+      requestAnimationFrame(() => { sc.scrollTop = y; });
+    };
+    const pruefen = () => { clearTimeout(ruhe); ruhe = window.setTimeout(() => { if (!el.querySelector('.seite-laedt')) tauschen(); else pruefen(); }, Math.max(200, 350 - (Date.now() - start))); };
+    const mo = new MutationObserver(pruefen); mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true });
+    pruefen();
+    const max = window.setTimeout(tauschen, 5000);
+    return () => { aus = true; mo.disconnect(); clearTimeout(ruhe); clearTimeout(max); };
+  }, [vor]);
+  const inhalt = (
+    <Seite>
+    <Suspense fallback={<div className="seite-laedt" />}>
+    <Routes>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/objekte" element={<ObjektePage />} />
               <Route path="/objekte/neu" element={<ObjektAssistentPage />} />
@@ -345,9 +345,34 @@ function Rahmen() {
               <Route path="/postfach" element={<PostfachPage />} />
               <Route path="/textvorlagen" element={<TextvorlagenPage />} />
               <Route path="/microsoft-365" element={<Microsoft365Page />} />
-            </Routes>
-            </Suspense>
-            </Seite>
+    </Routes>
+    </Suspense>
+    </Seite>
+  );
+  return (
+      <div className={'app' + (kompakt ? ' kompakt' : '')}>
+        <aside className="side">
+          <div className="side-logo"><Logo daten /></div>
+          <nav>
+            {NAV.map((a) => (
+              <div key={a.titel} className="nav-abschnitt">
+                <div className="nav-titel">{a.titel}</div>
+                {a.eintraege.map((n) => 'items' in n
+                  ? <NavGroup key={n.label} g={n} kompakt={kompakt} />
+                  : <NavEintrag key={n.to} n={n} kompakt={kompakt} />)}
+              </div>))}
+            <div className="nav-unten"><NavEintrag n={{ to: '/papierkorb', label: 'Papierkorb', icon: <Trash2 size={I} /> }} kompakt={kompakt} />
+              <NavEintrag n={{ to: '/einstellungen', label: 'Einstellungen', icon: <Settings size={I} /> }} kompakt={kompakt} /></div>
+          </nav>
+          {hinweis.length > 0 && <div className="toasts">{hinweis.map((t) => <NavLink key={t} to={t.includes("wiederkehrend") ? "/journal" : t.includes("Sicherung") ? "/einstellungen" : "/bank"} className="toast" onClick={() => setHinweis((h) => h.filter((x) => x !== t))}><Landmark size={16} />{t}</NavLink>)}</div>}
+          <div className="side-foot"><Landmark size={13} /> KMS Immobilienverwaltung · Version 0.2</div>
+        </aside>
+        <div className="content">
+          <Topbar />
+          <main className="main">
+            {[stand, vor].filter((k): k is number => k !== null).map((k) => k === vor
+              ? <div key={k} className="puffer puffer-vor" ref={vorRef} inert aria-hidden>{inhalt}</div>
+              : <div key={k} className="puffer">{inhalt}</div>)}
             <KiAssistent />
             <ModalHelfer />
           </main>
