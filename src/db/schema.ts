@@ -981,4 +981,14 @@ CREATE INDEX nk_kosten_objekt_jahr ON nk_kosten(objekt_id, jahr);
   `
 ALTER TABLE buchungen ADD COLUMN notiz TEXT;
 `,
+  // 43: Kontostand laut Bank von Hand je Bankkonto und Stichtag (Jahre, die ohne eingelesene Kontoauszüge von Hand gebucht werden)
+  `
+CREATE TABLE kontostand_hand (
+  bankkonto_id INTEGER NOT NULL REFERENCES bankkonten(id) ON DELETE CASCADE,
+  datum TEXT NOT NULL,
+  betrag REAL NOT NULL,
+  erfasst_am TEXT,
+  PRIMARY KEY (bankkonto_id, datum)
+);
+`,
 ];
