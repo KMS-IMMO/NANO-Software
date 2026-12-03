@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlarmClock, Banknote, CalendarClock, Bell, Building2, Calendar, ChevronRight, CircleCheck, Columns3, Contact, CreditCard, FolderOpen, LayoutDashboard, Landmark, Lock,
+  AlarmClock, AppWindow, Banknote, CalendarClock, Bell, Building2, Calendar, ChevronRight, CircleCheck, Columns3, Contact, CreditCard, FolderOpen, LayoutDashboard, Landmark, Lock,
   Network, Receipt, Search, Settings, SquarePen, Trash2, FileSpreadsheet, KeyRound, UserCog, UserRound, Users, Mail, FileText, Unplug,
 } from 'lucide-react';
 import { db, mehrplatz, sicherheit, type Row } from './db';
 import { personLabel } from './db/labels';
 import { OP_SQL } from './logic/soll';
 import { Sperre, SPERREN } from './components/Sperre';
+import { fenster, FENSTER_DATEN } from './lib/fenster';
 import { KopfNetz, Logo } from './components/Logo';
 import { KiAssistent } from './components/KiAssistent';
 import { ModalHelfer } from './components/ModalHelfer';
@@ -217,6 +218,7 @@ function Topbar() {
       <NavLink to="/offene-posten" className="bell" title={`${offen} überfällige Posten`}>
         <Bell size={20} />{offen > 0 && <span className="dot">{offen > 99 ? '99+' : offen}</span>}
       </NavLink>
+      {fenster.aktiv && <button className="bell" title={`Neues Fenster mit dieser Seite (${/Mac/.test(navigator.platform) ? '⌘' : 'Strg+'}N), z. B. für den zweiten Bildschirm`} onClick={() => fenster.neu().catch((e) => console.error('Neues Fenster:', e))}><AppWindow size={20} /></button>}
       {(sicherheit.aktiv || mehrplatz.aktiv) && <button className="bell" title={mehrplatz.aktiv ? `Abmelden (${mehrplatz.benutzer()?.name ?? ''})` : 'Jetzt sperren'} onClick={() => window.dispatchEvent(new Event(SPERREN))}><Lock size={20} /></button>}
       <NavLink to="/einstellungen" className="avatar" title={mehrplatz.aktiv ? `Angemeldet: ${mehrplatz.benutzer()?.name ?? ''}` : 'Einstellungen'}>{kurz}</NavLink>
     </header>
@@ -250,6 +252,7 @@ function Rahmen() {
     window.addEventListener(BANK_INFO, f);
     // Tägliche Sicherung: beim Start und, falls die App über Mitternacht läuft, stündlich prüfen
     const sichern = () => { if (sicherheit.aktiv) sicherheit.autoSichern().then((w) => w && f(new CustomEvent(BANK_INFO, { detail: w }))).catch(() => {}); };
+    if (!fenster.istHaupt()) return () => window.removeEventListener(BANK_INFO, f);   // Hintergrundarbeit nur im ersten Fenster
     const t = setTimeout(() => {
       autoAbruf(); sichern();
       wiederkehrendErzeugen().then((n) => n && f(new CustomEvent(BANK_INFO, { detail: `${n} wiederkehrende Rechnung${n > 1 ? 'en' : ''} angelegt` }))).catch(() => {});
@@ -259,6 +262,24 @@ function Rahmen() {
     const kal = setTimeout(kalenderImHintergrund, 6000);
     const kalTakt = setInterval(kalenderImHintergrund, 900e3);
     return () => { window.removeEventListener(BANK_INFO, f); clearTimeout(t); clearInterval(stunde); clearTimeout(kal); clearInterval(kalTakt); };
+  }, []);
+  // Zweites Fenster: speichert ein anderes Fenster, lädt dieses Fenster seine Seite neu.
+  // Ist hier gerade ein Eingabefenster offen, erst beim Zurückwechseln, damit keine halbfertige Eingabe verloren geht.
+  const [neuLaden, setNeuLaden] = useState(0);
+  useEffect(() => {
+    let wartet = false, t = 0;
+    const laden = () => {
+      wartet = false;
+      // Scrollstand behalten: nach dem Neuladen wieder dorthin, auch wenn die Liste erst nach und nach erscheint
+      const el = document.scrollingElement ?? document.documentElement, y = el.scrollTop, m = document.querySelector('.main') as HTMLElement | null, my = m?.scrollTop ?? 0;
+      setNeuLaden((n) => n + 1);
+      for (const ms of [50, 300, 800]) setTimeout(() => { el.scrollTop = y; const m2 = document.querySelector('.main') as HTMLElement | null; if (m2) m2.scrollTop = my; }, ms);
+    };
+    const fremd = () => { clearTimeout(t); t = window.setTimeout(() => { if (document.querySelector('.modal-bg, .modal')) wartet = true; else laden(); }, 250); };
+    const fokus = () => { if (wartet) laden(); };
+    const taste = (e: KeyboardEvent) => { if (fenster.aktiv && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); fenster.neu().catch(() => {}); } };
+    window.addEventListener(FENSTER_DATEN, fremd); window.addEventListener('focus', fokus); window.addEventListener('keydown', taste);
+    return () => { clearTimeout(t); window.removeEventListener(FENSTER_DATEN, fremd); window.removeEventListener('focus', fokus); window.removeEventListener('keydown', taste); };
   }, []);
   return (
       <div className={'app' + (kompakt ? ' kompakt' : '')}>
@@ -280,7 +301,7 @@ function Rahmen() {
         </aside>
         <div className="content">
           <Topbar />
-          <main className="main">
+          <main className="main" key={neuLaden}>
             <Seite>
             <Suspense fallback={<div className="seite-laedt" />}>
             <Routes>
