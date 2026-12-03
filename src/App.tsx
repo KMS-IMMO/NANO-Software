@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlarmClock, Banknote, CalendarClock, Bell, Building2, Calendar, ChevronRight, CircleCheck, Columns3, Contact, CreditCard, FolderOpen, LayoutDashboard, Landmark, Lock,
+  AlarmClock, AppWindow, Banknote, CalendarClock, Bell, Building2, Calendar, ChevronRight, CircleCheck, Columns3, Contact, CreditCard, FolderOpen, LayoutDashboard, Landmark, Lock,
   Network, Receipt, Search, Settings, SquarePen, Trash2, FileSpreadsheet, KeyRound, UserCog, UserRound, Users, Mail, FileText, Unplug,
 } from 'lucide-react';
 import { db, mehrplatz, sicherheit, type Row } from './db';
 import { personLabel } from './db/labels';
 import { OP_SQL } from './logic/soll';
 import { Sperre, SPERREN } from './components/Sperre';
+import { fenster, FENSTER_DATEN } from './lib/fenster';
 import { KopfNetz, Logo } from './components/Logo';
 import { KiAssistent } from './components/KiAssistent';
 import { ModalHelfer } from './components/ModalHelfer';
@@ -217,6 +218,7 @@ function Topbar() {
       <NavLink to="/offene-posten" className="bell" title={`${offen} überfällige Posten`}>
         <Bell size={20} />{offen > 0 && <span className="dot">{offen > 99 ? '99+' : offen}</span>}
       </NavLink>
+      {fenster.aktiv && <button className="bell" title={`Neues Fenster mit dieser Seite (${/Mac/.test(navigator.platform) ? '⌘' : 'Strg+'}N), z. B. für den zweiten Bildschirm`} onClick={() => fenster.neu().catch((e) => console.error('Neues Fenster:', e))}><AppWindow size={20} /></button>}
       {(sicherheit.aktiv || mehrplatz.aktiv) && <button className="bell" title={mehrplatz.aktiv ? `Abmelden (${mehrplatz.benutzer()?.name ?? ''})` : 'Jetzt sperren'} onClick={() => window.dispatchEvent(new Event(SPERREN))}><Lock size={20} /></button>}
       <NavLink to="/einstellungen" className="avatar" title={mehrplatz.aktiv ? `Angemeldet: ${mehrplatz.benutzer()?.name ?? ''}` : 'Einstellungen'}>{kurz}</NavLink>
     </header>
@@ -250,6 +252,7 @@ function Rahmen() {
     window.addEventListener(BANK_INFO, f);
     // Tägliche Sicherung: beim Start und, falls die App über Mitternacht läuft, stündlich prüfen
     const sichern = () => { if (sicherheit.aktiv) sicherheit.autoSichern().then((w) => w && f(new CustomEvent(BANK_INFO, { detail: w }))).catch(() => {}); };
+    if (!fenster.istHaupt()) return () => window.removeEventListener(BANK_INFO, f);   // Hintergrundarbeit nur im ersten Fenster
     const t = setTimeout(() => {
       autoAbruf(); sichern();
       wiederkehrendErzeugen().then((n) => n && f(new CustomEvent(BANK_INFO, { detail: `${n} wiederkehrende Rechnung${n > 1 ? 'en' : ''} angelegt` }))).catch(() => {});
@@ -260,30 +263,48 @@ function Rahmen() {
     const kalTakt = setInterval(kalenderImHintergrund, 900e3);
     return () => { window.removeEventListener(BANK_INFO, f); clearTimeout(t); clearInterval(stunde); clearTimeout(kal); clearInterval(kalTakt); };
   }, []);
-  return (
-      <div className={'app' + (kompakt ? ' kompakt' : '')}>
-        <aside className="side">
-          <div className="side-logo"><Logo daten /></div>
-          <nav>
-            {NAV.map((a) => (
-              <div key={a.titel} className="nav-abschnitt">
-                <div className="nav-titel">{a.titel}</div>
-                {a.eintraege.map((n) => 'items' in n
-                  ? <NavGroup key={n.label} g={n} kompakt={kompakt} />
-                  : <NavEintrag key={n.to} n={n} kompakt={kompakt} />)}
-              </div>))}
-            <div className="nav-unten"><NavEintrag n={{ to: '/papierkorb', label: 'Papierkorb', icon: <Trash2 size={I} /> }} kompakt={kompakt} />
-              <NavEintrag n={{ to: '/einstellungen', label: 'Einstellungen', icon: <Settings size={I} /> }} kompakt={kompakt} /></div>
-          </nav>
-          {hinweis.length > 0 && <div className="toasts">{hinweis.map((t) => <NavLink key={t} to={t.includes("wiederkehrend") ? "/journal" : t.includes("Sicherung") ? "/einstellungen" : "/bank"} className="toast" onClick={() => setHinweis((h) => h.filter((x) => x !== t))}><Landmark size={16} />{t}</NavLink>)}</div>}
-          <div className="side-foot"><Landmark size={13} /> KMS Immobilienverwaltung · Version 0.2</div>
-        </aside>
-        <div className="content">
-          <Topbar />
-          <main className="main">
-            <Seite>
-            <Suspense fallback={<div className="seite-laedt" />}>
-            <Routes>
+  // Zweites Fenster: speichert ein anderes Fenster, lädt dieses Fenster seine Seite neu, ohne aufzublitzen:
+  // die neue Fassung wird unsichtbar daneben aufgebaut und erst eingetauscht, wenn ihre Daten geladen sind.
+  // Ist hier gerade ein Eingabefenster offen, erst beim Zurückwechseln, damit keine halbfertige Eingabe verloren geht.
+  const [stand, setStand] = useState(0);
+  const [vor, setVor] = useState<number | null>(null);
+  const vorRef = useRef<HTMLDivElement | null>(null), nr = useRef(0);
+  useEffect(() => {
+    let wartet = false, t = 0;
+    const laden = () => { wartet = false; setVor(++nr.current); };
+    const fremd = () => { clearTimeout(t); t = window.setTimeout(() => { if (document.querySelector('.modal-bg, .modal')) wartet = true; else laden(); }, 250); };
+    const fokus = () => { if (wartet) laden(); };
+    const taste = (e: KeyboardEvent) => { if (fenster.aktiv && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); fenster.neu().catch(() => {}); } };
+    window.addEventListener(FENSTER_DATEN, fremd); window.addEventListener('focus', fokus); window.addEventListener('keydown', taste);
+    return () => { clearTimeout(t); window.removeEventListener(FENSTER_DATEN, fremd); window.removeEventListener('focus', fokus); window.removeEventListener('keydown', taste); };
+  }, []);
+  // Unsichtbare Fassung: fertig, sobald sich darin eine Weile nichts mehr ändert (Daten geladen), dann tauschen
+  useEffect(() => {
+    if (vor === null) return;
+    const el = vorRef.current; if (!el) return;
+    const main = el.parentElement!, sicht = main.querySelector(':scope > .puffer:not(.puffer-vor)');
+    const r = main.getBoundingClientRect(), cs = getComputedStyle(main), pl = parseFloat(cs.paddingLeft), pr = parseFloat(cs.paddingRight);
+    el.style.left = r.left + pl + 'px'; el.style.width = r.width - pl - pr + 'px';
+    const start = Date.now(); let ruhe = 0, aus = false;
+    const tauschen = () => {
+      if (aus) return; aus = true; mo.disconnect(); clearTimeout(ruhe); clearTimeout(max);
+      // eine neue Eingabe, die inzwischen hier offen ist, nicht wegwerfen: dann bleibt die alte Fassung
+      if (sicht?.querySelector('.modal-bg, .modal')) { setVor(null); return; }
+      const sc = document.scrollingElement ?? document.documentElement, y = sc.scrollTop;
+      el.style.left = ''; el.style.width = '';
+      setStand(vor); setVor(null);
+      requestAnimationFrame(() => { sc.scrollTop = y; });
+    };
+    const pruefen = () => { clearTimeout(ruhe); ruhe = window.setTimeout(() => { if (!el.querySelector('.seite-laedt')) tauschen(); else pruefen(); }, Math.max(200, 350 - (Date.now() - start))); };
+    const mo = new MutationObserver(pruefen); mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true });
+    pruefen();
+    const max = window.setTimeout(tauschen, 5000);
+    return () => { aus = true; mo.disconnect(); clearTimeout(ruhe); clearTimeout(max); };
+  }, [vor]);
+  const inhalt = (
+    <Seite>
+    <Suspense fallback={<div className="seite-laedt" />}>
+    <Routes>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/objekte" element={<ObjektePage />} />
               <Route path="/objekte/neu" element={<ObjektAssistentPage />} />
@@ -324,9 +345,34 @@ function Rahmen() {
               <Route path="/postfach" element={<PostfachPage />} />
               <Route path="/textvorlagen" element={<TextvorlagenPage />} />
               <Route path="/microsoft-365" element={<Microsoft365Page />} />
-            </Routes>
-            </Suspense>
-            </Seite>
+    </Routes>
+    </Suspense>
+    </Seite>
+  );
+  return (
+      <div className={'app' + (kompakt ? ' kompakt' : '')}>
+        <aside className="side">
+          <div className="side-logo"><Logo daten /></div>
+          <nav>
+            {NAV.map((a) => (
+              <div key={a.titel} className="nav-abschnitt">
+                <div className="nav-titel">{a.titel}</div>
+                {a.eintraege.map((n) => 'items' in n
+                  ? <NavGroup key={n.label} g={n} kompakt={kompakt} />
+                  : <NavEintrag key={n.to} n={n} kompakt={kompakt} />)}
+              </div>))}
+            <div className="nav-unten"><NavEintrag n={{ to: '/papierkorb', label: 'Papierkorb', icon: <Trash2 size={I} /> }} kompakt={kompakt} />
+              <NavEintrag n={{ to: '/einstellungen', label: 'Einstellungen', icon: <Settings size={I} /> }} kompakt={kompakt} /></div>
+          </nav>
+          {hinweis.length > 0 && <div className="toasts">{hinweis.map((t) => <NavLink key={t} to={t.includes("wiederkehrend") ? "/journal" : t.includes("Sicherung") ? "/einstellungen" : "/bank"} className="toast" onClick={() => setHinweis((h) => h.filter((x) => x !== t))}><Landmark size={16} />{t}</NavLink>)}</div>}
+          <div className="side-foot"><Landmark size={13} /> KMS Immobilienverwaltung · Version 0.2</div>
+        </aside>
+        <div className="content">
+          <Topbar />
+          <main className="main">
+            {[stand, vor].filter((k): k is number => k !== null).map((k) => k === vor
+              ? <div key={k} className="puffer puffer-vor" ref={vorRef} inert aria-hidden>{inhalt}</div>
+              : <div key={k} className="puffer">{inhalt}</div>)}
             <KiAssistent />
             <ModalHelfer />
           </main>
