@@ -80,6 +80,16 @@ const { chromium } = require('playwright');
     await zeile(d.b4).locator('input.tl-text.breit').fill('geändert'); await zeile(d.b4).locator('input.tl-text.breit').press('Enter'); await p.waitForTimeout(800);
     ok('Abgeschlossenes Jahr: Änderung wird abgelehnt', (await q('SELECT text FROM buchungen WHERE id = $1', [d.b4]))[0].text === 'Vorjahr' && await p.locator('p.error:has-text("abgeschlossen")').count() === 1);
   } else console.log('INFO Abschluss 2024 ließ sich nicht anlegen, Sperre nicht geprüft');
+  // Drucken: PDF-Vorschau mit Druckknopf
+  await p.locator('.tl-filter .jahr-wahl').selectOption('2025'); await p.waitForTimeout(800);
+  await p.locator('.tl-filter button:has-text("Drucken")').click();
+  const vs = p.locator('.modal.pdf-vorschau'); await vs.waitFor({ timeout: 20000 });
+  await vs.locator('.pdf-seiten img').first().waitFor({ timeout: 20000 });
+  ok('Drucken öffnet die PDF-Vorschau der Liste', (await vs.locator('h3').innerText()).includes('Transaktionsliste') && await vs.locator('.pdf-seiten img').count() >= 1);
+  ok('Vorschau hat „Drucken“ und „Im PDF-Programm öffnen“', await vs.locator('button:has-text("Drucken")').count() === 1 && await vs.locator('button:has-text("Im PDF-Programm öffnen")').count() === 1);
+  await bild('transaktionsliste-druck.png');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  ok('Vorschau schließt mit Escape', await vs.count() === 0);
   // Löschen
   await p.locator('.tl-filter .jahr-wahl').selectOption('2025'); await p.waitForTimeout(800);
   await zeile(d.b2).locator('button[title="Buchung löschen"]').click(); await p.waitForTimeout(1000);
