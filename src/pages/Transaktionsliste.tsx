@@ -13,6 +13,7 @@ import { BetragFeld } from '../components/BetragFeld';
 import { DatumFeld, JahrWahl } from '../components/DatumFeld';
 import { eur } from '../components/EntityTable';
 import { PdfVorschau } from '../components/PdfVorschau';
+import { BestandAbgleich, type Bestand } from '../components/BestandAbgleich';
 import { dDatum, geld, listePdf } from '../lib/pdf';
 
 type Herkunft = '' | 'hand' | 'bank' | 'soll' | 'rechnung';
@@ -39,6 +40,7 @@ export function TransaktionslistePage() {
   const [seite, setSeite] = useState(0);
   const [druck, setDruck] = useState<Uint8Array | null>(null);
   const [druckt, setDruckt] = useState(false);
+  const [bestand, setBestand] = useState<Bestand | null>(null);
 
   useEffect(() => {
     db.select('SELECT id, nummer, name, hdl, hwl FROM buchungskonten ORDER BY nummer').then(setKonten);
@@ -140,7 +142,10 @@ export function TransaktionslistePage() {
           const text = [r.text ?? r.gegenpartei ?? '', r.rg_nr ? `Rg.-Nr. ${r.rg_nr}` : '', r.notiz ? `Notiz: ${r.notiz}` : ''].filter(Boolean).join('\n');
           return [String(r.id), dDatum(r.datum) + bj, k.get(Number(r.buchungskonto_id)) ?? 'ohne Konto', r.firma ?? '', text, e.get(Number(r.einheit_id)) ?? '', b < 0 ? geld(-b) : '', b > 0 ? geld(b) : ''];
         }),
-        [['', '', '', '', 'Summe', '', geld(aus), geld(ein)], ['', '', '', '', 'Saldo', '', '', geld(ein - aus)]], [6, 7]));
+        [['', '', '', '', 'Summe', '', geld(aus), geld(ein)], ['', '', '', '', 'Saldo', '', '', geld(ein - aus)],
+          // Ohne Filter: Bestandsabgleich darunter (Anfangsbestand + Einnahmen − Ausgaben = Endbestand)
+          ...(bestand && !filter ? [['', '', '', '', 'Anfangsbestand 01.01.', '', '', geld(bestand.anfang)], ['', '', '', '', 'Endbestand laut Buchungen', '', '', geld(bestand.rechnerisch)],
+            ...(bestand.ende !== null ? [['', '', '', '', 'Endbestand laut Kontoauszug', '', '', geld(bestand.ende)], ['', '', '', '', 'Differenz', '', '', Math.abs(bestand.differenz!) < 0.005 ? 'stimmt' : geld(bestand.differenz!)]] : [])] : [])], [6, 7]));
     } catch (x: any) { setFehler('PDF konnte nicht erstellt werden: ' + (x?.message ?? x)); }
     finally { setDruckt(false); }
   };
@@ -161,6 +166,7 @@ export function TransaktionslistePage() {
         <button onClick={() => setNeueste(!neueste)} title="Reihenfolge umkehren"><ArrowDownUp size={15} />{neueste ? 'Neueste zuerst' : 'Älteste zuerst'}</button>
         <button onClick={drucken} disabled={druckt || !liste.length} title="Die angezeigte Auswahl (alle Seiten) drucken oder als PDF speichern"><Printer size={15} />{druckt ? 'PDF wird erstellt …' : 'Drucken'}</button>
       </section>
+      <BestandAbgleich objekt={objektId} jahr={jahr} rows={rows} onBestand={setBestand} />
       <PdfVorschau bytes={druck} titel={druckTitel} onClose={() => setDruck(null)} />
       {info && <p className="info tl-info"><Check size={14} /> {info}</p>}
       {fehler && <p className="error">{fehler}</p>}
