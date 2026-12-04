@@ -107,6 +107,7 @@ const EINST: [string, string][] = [
   ['firma_ort', 'Ort'],
   ['firma_telefon', 'Telefon'],
   ['firma_email', 'E-Mail'],
+  ['firma_ust_id', 'Umsatzsteuer-ID (USt-IdNr.)'],
   ['mahnung_gebuehr_1', 'Gebühr Zahlungserinnerung (€)'],
   ['mahnung_gebuehr_2', 'Gebühr 1. Mahnung (€)'],
   ['mahnung_gebuehr_3', 'Gebühr 2. Mahnung (€) – bei Mietern höchstens 2,50 € je Mahnung (nur tatsächlicher Aufwand), bei Eigentümern nur mit Beschluss'],

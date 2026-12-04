@@ -68,7 +68,8 @@ const SCHLUESSEL = ['briefpapier_erste', 'briefpapier_folge', 'briefpapier_name'
 
 // Briefpapier im App-Design (Variante A, freigegeben am 15.11.2026). Wird einmalig für alle Schreiben übernommen;
 // ein vorher hinterlegtes Briefpapier wird dabei unter briefpapier_vorher_* gesichert und lässt sich wiederherstellen.
-export const APP_STAND = 'kms-app-a';
+// Stand kms-app-a2 (04.12.2026): Fußzeile mit USt-IdNr. DE369458417 statt Kleinunternehmer-Hinweis (§ 19 UStG).
+export const APP_STAND = 'kms-app-a2';
 export const APP_NAME = 'KMS-Briefpapier (App-Design)';
 const APP_OPTIONEN = { briefpapier_kopf: '0', briefpapier_oben_folge: '27', briefpapier_unten: '35' };
 
@@ -115,7 +116,10 @@ let umstellung: Promise<void> | null = null;
 /** Einmalige Umstellung auf das App-Design (beim ersten Laden nach dem Update) */
 function einmalUmstellen() {
   if (!umstellung) umstellung = (async () => {
-    if ((await einstellung('briefpapier_stand')) === APP_STAND) return;
+    const stand = await einstellung('briefpapier_stand');
+    if (stand === APP_STAND) return;
+    // Neuer Stand des App-Designs: nur auffrischen, wenn das App-Design gerade benutzt wird; ein selbst gewähltes Briefpapier bleibt
+    if (stand && (await einstellung('briefpapier_name')) !== APP_NAME) { await briefpapierSpeichern({ briefpapier_stand: APP_STAND }); return; }
     await appBriefpapierSetzen();
   })().catch((e) => { umstellung = null; console.warn('Briefpapier im App-Design nicht übernommen', e); });
   return umstellung;
