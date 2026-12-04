@@ -7,6 +7,7 @@ import { BJ } from '../logic/buchung';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, BarChart3, CalendarDays, CircleCheck, FileDown, CalendarClock, CalendarRange, BookOpen, Building2, ClipboardList, Coins, DoorOpen, FileSignature, FileText, FolderOpen, Gavel, Home, Landmark, Layers, List, ListChecks, Mail, ChevronDown, Check,
   KeyRound, Maximize2, PiggyBank, Plus, Scale, Trash2, User, Users, Wallet, Wrench } from 'lucide-react';
+import { StammdatenPage } from './Stammdaten';
 import { BeschluesseTab, RuecklagenTab, VorgaengeTab, WirtschaftsplanTab } from './Weg';
 import { VersammlungenBereich, VersammlungListe, VollmachtenListe } from './Versammlungen';
 import { EntityTable, datum, eur, num, type Field } from '../components/EntityTable';
@@ -31,7 +32,7 @@ import { TodoPage } from './Produktiv';
 import { db, type Row } from '../db';
 import { stammblattPdf } from '../lib/pdf';
 import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
-import { AKTIV, EINHEIT_TYPEN, einheitLabel, SCHLUESSEL, WARMWASSER, personLabel, personOptions, widSql } from '../db/labels';
+import { AKTIV, EINHEIT_TYPEN, einheitLabel, HEIZUNGSARTEN, SCHLUESSEL, WARMWASSER, personLabel, personOptions, widSql } from '../db/labels';
 import { DatumFeld } from '../components/DatumFeld';
 
 const adresse = (o: Row) => [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -50,7 +51,7 @@ const objektFields: Field[] = [
   { key: 'gesamt_mea', label: 'MEA gesamt', type: 'number', format: (v) => num(v, 0), hideInTable: true },
   { key: 'gesamt_flaeche', label: 'Gesamtfläche (m²)', type: 'number', hideInTable: true },
   { key: 'heizungsart', label: 'Heizungsart', type: 'select', hideInTable: true,
-    options: ['Gas-Zentralheizung', 'Öl-Zentralheizung', 'Fernwärme', 'Wärmepumpe', 'Pellets', 'Gasetagenheizung', 'Nachtspeicher', 'Sonstige'] },
+    options: HEIZUNGSARTEN },
   { key: 'warmwasser', label: 'Warmwasserversorgung', type: 'select', hideInTable: true, options: WARMWASSER },
   { key: 'miete_zahlweise', label: 'Mieter zahlen Miete und Nebenkosten (Standard, je Mietvertrag änderbar)', type: 'select', hideInTable: true, wide: true,
     options: [{ value: 'zusammen', label: 'zusammen in einer Überweisung' }, { value: 'getrennt', label: 'getrennt in einzelnen Überweisungen' }] },
@@ -90,7 +91,7 @@ type Punkt = { slug: string; label: string; icon: any; unter?: boolean };
 type Ebene = { titel: string; punkte: (Punkt | false)[] };
 /** Alle Ebenen der Liegenschaft für die eigene linke Spalte */
 const ebenen = (weg: boolean): Ebene[] => [
-  { titel: 'Übersicht', punkte: [{ slug: '', label: 'Übersicht & Einheiten', icon: Home }] },
+  { titel: 'Übersicht', punkte: [{ slug: '', label: 'Übersicht & Einheiten', icon: Home }, { slug: 'stammdaten', label: 'Stammdaten', icon: ClipboardList }] },
   { titel: 'Personen', punkte: [
     weg && { slug: 'eigentuemer', label: 'Eigentümer', icon: Users },
     { slug: 'mieter', label: weg ? 'Mieter vermieteter Einheiten' : 'Mieter & Mietverträge', icon: User }] },
@@ -223,6 +224,7 @@ function Bereich({ slug, rest, o, sum, weg, reload }: { slug: string; rest: stri
   const id = Number(o.id);
   switch (slug) {
     case '': return <><ObjektKopf o={o} sum={sum} weg={weg} /><Kennzahlen objektId={id} weg={weg} /><EinheitenTab objektId={id} weg={weg} onChange={reload} /></>;
+    case 'stammdaten': return <StammdatenPage o={o} reload={reload} />;
     case 'eigentuemer': return <EigentuemerTab objektId={id} />;
     case 'mieter': return <VertraegePage />;
     case 'vertrag': return <VertragDetailPage vertragId={Number(rest[1])} />;
