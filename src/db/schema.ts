@@ -991,4 +991,16 @@ CREATE TABLE kontostand_hand (
   PRIMARY KEY (bankkonto_id, datum)
 );
 `,
+  // 44: Stammdaten der Liegenschaft: Haustechnik (Baujahr der Anlage, Wartungsfirma) und Versorger/Ablesefirma mit Kundennummer, Zähler und Zugang
+  `
+ALTER TABLE objekte ADD COLUMN heizung_baujahr INTEGER;
+ALTER TABLE objekte ADD COLUMN heizung_wartung TEXT;
+CREATE TABLE objekt_versorger (
+  objekt_id INTEGER NOT NULL REFERENCES objekte(id) ON DELETE CASCADE,
+  art TEXT NOT NULL,            -- gas | wasser | strom | ablese
+  firma TEXT, kundennummer TEXT, zaehlernummer TEXT, portal TEXT, benutzer TEXT, passwort TEXT, ansprechpartner TEXT, notiz TEXT,
+  geaendert_am TEXT,
+  PRIMARY KEY (objekt_id, art)
+);
+`,
 ];

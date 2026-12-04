@@ -22,6 +22,7 @@ export const wid = (objektNr: string | number | null | undefined, lfdNr: number 
   objektNr && lfdNr ? `${objektNr}-${String(lfdNr).padStart(2, '0')}` : '';
 
 /** Arten der Warmwasserversorgung einer Liegenschaft */
+export const HEIZUNGSARTEN = ['Gas-Zentralheizung', 'Öl-Zentralheizung', 'Fernwärme', 'Wärmepumpe', 'Pellets', 'Gasetagenheizung', 'Nachtspeicher', 'Sonstige'];
 export const WARMWASSER = ['Zentral über die Heizung', 'Durchlauferhitzer (elektrisch)', 'Gas-Durchlauferhitzer / Therme', 'Boiler / Speicher je Wohnung', 'Fernwärme', 'Wärmepumpe', 'Solarthermie mit Zentralspeicher', 'Sonstige'];
 
 /** Name des aktuellen Mieters, sonst des Eigentümers einer Einheit (für Auswahllisten: „WE 01 · Müller, Anna“) */
