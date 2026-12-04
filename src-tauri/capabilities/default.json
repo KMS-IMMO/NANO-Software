@@ -8,6 +8,8 @@
     "core:webview:allow-print",
     "core:webview:allow-create-webview-window",
     "dialog:allow-open",
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
     {
       "identifier": "opener:allow-open-path",
       "allow": [{ "path": "**" }]
