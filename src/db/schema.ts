@@ -1003,4 +1003,8 @@ CREATE TABLE objekt_versorger (
   PRIMARY KEY (objekt_id, art)
 );
 `,
+  // 45: Umsatzsteuer-ID der Verwaltung (seit 04.12.2026 kein Kleinunternehmer nach § 19 UStG mehr)
+  `
+INSERT INTO einstellungen (schluessel, wert) VALUES ('firma_ust_id', 'DE369458417') ON CONFLICT (schluessel) DO NOTHING;
+`,
 ];
