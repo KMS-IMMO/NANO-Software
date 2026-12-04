@@ -348,7 +348,10 @@ label.hint-35a small { display: block; margin-top: 2px; font-size: 12px; }
   body.druckt-pdf > *:not(.pdf-druck) { display: none !important; }
   body.druckt-pdf { background: #fff !important; }
   body.druckt-pdf .pdf-druck { display: block; }
-  body.druckt-pdf .pdf-druck img { display: block; width: 210mm; height: 297mm; object-fit: contain; page-break-after: always; break-after: page; }
+  /* Etwas kleiner als das Blatt: genau 297 mm runden manche Drucker (Mac) auf und schieben den Rest auf ein leeres Blatt */
+  html:has(body.druckt-pdf), body.druckt-pdf { margin: 0 !important; padding: 0 !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  body.druckt-pdf .pdf-druck { margin: 0; padding: 0; }
+  body.druckt-pdf .pdf-druck img { display: block; width: 210mm; height: 295mm; margin: 0 auto; object-fit: contain; page-break-after: always; break-after: page; page-break-inside: avoid; break-inside: avoid; }
   body.druckt-pdf .pdf-druck img:last-child { page-break-after: auto; break-after: auto; }
 }
 .modal.pdf-vorschau iframe { flex: 1; width: 100%; border: 1px solid #e6e0d6; border-radius: 8px; background: #f3f0ea; }
@@ -1715,3 +1718,24 @@ tr.abr-bearbeitung:hover > td { background: var(--accent-soft); }
 .ks-hand-tag { max-width: 240px; }
 .ks-hand-liste { margin-top: 14px; }
 .ks-hand-liste .table td { padding: 6px 8px; }
+
+/* Transaktionsliste: Bestandsabgleich */
+.tl-bestand { display: flex; flex-direction: column; gap: 10px; }
+.tl-bestand-kopf { display: flex; flex-direction: column; gap: 2px; }
+.tl-bestand-kopf h3 { margin: 0; }
+.tl-bestand-reihe { display: flex; align-items: flex-start; gap: 10px 12px; flex-wrap: wrap; }
+.tl-bestand-feld { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+.tl-bestand-feld > span { font-size: 12px; color: var(--muted); }
+.tl-bestand-feld > b { font-size: 18px; font-variant-numeric: tabular-nums; line-height: 34px; }
+.tl-bestand-feld > b.pos { color: var(--ok, #2f7d32); }
+.tl-bestand-feld > b.neg { color: var(--danger, #b3261e); }
+.tl-bestand-eingabe { display: flex; flex-direction: column; gap: 2px; }
+.tl-bestand-eingabe .betrag-feld { width: 160px; display: block; }
+.tl-bestand-eingabe .betrag-feld input { width: 100%; }
+.tl-bestand-op { font-size: 20px; color: var(--muted); padding-top: 22px; }
+.tl-bestand-trenn { width: 1px; align-self: stretch; background: var(--line); margin: 0 6px; }
+.tl-bestand-diff { padding: 4px 12px 6px; border-radius: 12px; margin-left: auto; }
+.tl-bestand-diff > b { line-height: 26px; }
+.tl-bestand-diff.ok { background: #e8f4ea; } .tl-bestand-diff.ok b { color: #2f7d32; }
+.tl-bestand-diff.nein { background: #fdecea; } .tl-bestand-diff.nein b { color: #b3261e; }
+.tl-bestand-diff.offen { background: #f5f2ec; }
