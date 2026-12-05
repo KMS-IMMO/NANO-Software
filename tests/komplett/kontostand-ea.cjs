@@ -46,22 +46,35 @@ const { chromium } = require('playwright');
   // Streusalz als bar kennzeichnen
   await p.locator('tr', { hasText: 'Noch kein passender Kontoumsatz' }).getByRole('button', { name: 'Bar / ohne Bank' }).click(); await p.waitForTimeout(2500);
   t = await txt();
-  ok('Nach „bar“: Summen stimmen, Yetim noch zu verbinden', /Stand laut Buchungen\s*10\.544,00 €/.test(t) && /Differenz\s*stimmt/.test(t) && /1 bar \/ ohne Bank · -38,90 €/.test(t) && /1 ohne Kontoumsatz · 320,00 €/.test(t), (t.match(/Stand laut Buchungen[^\n]*\n[^\n]*/) ?? [''])[0]);
+  ok('Nach „bar“: von Hand erfasste Buchung zählt im Stand laut Buchungen weiter mit', /Stand laut Buchungen\s*10\.505,10 €/.test(t) && /Differenz\s*38,90 €/.test(t) && /1 bar \/ ohne Bank · -38,90 €/.test(t) && /1 ohne Kontoumsatz · 320,00 €/.test(t), (t.match(/Stand laut Buchungen[^\n]*\n[^\n]*/) ?? [''])[0]);
   // Verbinden
   await p.locator('tr', { hasText: 'Diese Buchung gibt es schon' }).getByRole('button', { name: 'Verbinden' }).click(); await p.waitForTimeout(2500);
   t = await txt();
-  ok('Nach Verbinden: Differenz stimmt, alles verbunden', /Differenz\s*stimmt/.test(t) && /alles verbunden/.test(t) && /verbunden\. Die Zahlung zählt nur einmal/.test(t));
+  ok('Nach Verbinden: nur noch die Barzahlung als Differenz', /Stand laut Buchungen\s*10\.505,10 €/.test(t) && /Differenz\s*38,90 €/.test(t) && !/ohne Kontoumsatz ·/.test(t) && /verbunden\. Die Zahlung zählt nur einmal/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
+  // Kontoumsatz zur Barbuchung kommt nach: Verbinden statt doppelt zählen
+  await p.evaluate(async (bk) => { const bank = await import('/src/logic/bank.ts');
+    await bank.importieren(bk, [{ datum: '2026-10-25', betrag: -38.9, verwendungszweck: 'Streusalz', gegenpartei: 'Baumarkt', gegen_iban: 'DE55' }]); }, ids.bk);
+  await p.getByRole('button', { name: 'Aktualisieren' }).click(); await p.waitForTimeout(2500);
+  await p.getByRole('button', { name: /^Buchungen/ }).first().click(); await p.waitForTimeout(2000);
+  t = await txt();
+  const vb = await p.evaluate(async (bk) => { const { db } = await import('/src/db/index.ts'); const bank = await import('/src/logic/bank.ts');
+    const u = (await db.select('SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND betrag = -38.9', [bk]))[0]; return bank.vorschlag(u); }, ids.bk);
+  ok('Kontoumsatz zur Barbuchung: Vorschlag „schon gebucht“, Hinweis mit Verbinden', vb?.art === 'buchung' && /Passender Kontoumsatz gefunden/.test(t), JSON.stringify(vb));
+  ok('Vor dem Verbinden: Bank und Buchungen beide mit -38,90 €, keine Doppelzählung', /Kontostand laut Bank\s*10\.505,10 €/.test(t) && /Stand laut Buchungen\s*10\.505,10 €/.test(t), (t.match(/Kontostand laut Bank[^\n]*\n[^\n]*/) ?? [''])[0]);
+  await p.locator('tr.ks-gelb').getByRole('button', { name: 'Verbinden' }).click(); await p.waitForTimeout(2500);
+  t = await txt();
+  ok('Nach Verbinden der Barbuchung: Differenz stimmt, alles verbunden', /Stand laut Buchungen\s*10\.505,10 €/.test(t) && /Differenz\s*stimmt/.test(t) && /alles verbunden/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
   // Kontoumsätze mit laufendem Stand
   await p.getByRole('button', { name: 'Kontoumsätze', exact: true }).click(); await p.waitForTimeout(2000);
   t = await txt();
-  ok('Kontoumsätze: laufender Stand 10.410,00 → 10.730,00 → 10.544,00', /10\.410,00 €[\s\S]*10\.730,00 €[\s\S]*10\.544,00 €/.test(t) && /1010 Hausgeld · Nr\./.test(t));
+  ok('Kontoumsätze: laufender Stand 10.410,00 → 10.730,00 → 10.544,00 → 10.505,10', /10\.410,00 €[\s\S]*10\.730,00 €[\s\S]*10\.544,00 €[\s\S]*10\.505,10 €/.test(t) && /1010 Hausgeld · Nr\./.test(t));
   if (AUS) await p.screenshot({ path: `${AUS}/kontostand-2-umsaetze.png`, fullPage: true });
   // Neue Buchung über die Datenbank: Leiste rechnet ohne Neuladen nach
   await p.evaluate(async (o) => { const { insert, db } = await import('/src/db/index.ts'); const k = (await db.select("SELECT id FROM buchungskonten WHERE nummer = '1405'"))[0].id;
     await insert('buchungen', { datum: '2026-10-30', betrag: -9.95, buchungskonto_id: k, objekt_id: o, text: 'Kontoführung' }); }, ids.o);
   await p.waitForTimeout(1500);
   t = await txt();
-  ok('Leiste aktualisiert sich nach einer Änderung sofort', /Stand laut Buchungen\s*10\.534,05 €/.test(t) && /Differenz\s*9,95 €/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
+  ok('Leiste aktualisiert sich nach einer Änderung sofort', /Stand laut Buchungen\s*10\.495,15 €/.test(t) && /Differenz\s*9,95 €/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
   // Buchen-Fenster: „Bezahlt über“ wählbar
   await p.getByRole('button', { name: 'Buchen', exact: true }).click(); await p.waitForTimeout(800);
   ok('Buchen-Fenster: Bezahlt über Bankkonto / Bar', await p.locator('.bf-zahlweg').getByRole('button', { name: 'Bar / ohne Bank', exact: true }).isVisible());
