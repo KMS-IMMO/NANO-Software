@@ -136,7 +136,7 @@ export function JournalPage() {
     if (objekt !== '') {
       const sd = await saldoDatum(Number(objekt)); setSaldoTag(sd);
       const ohne = (await db.select(`SELECT id, objekt_id, datum, betrag, bankumsatz_id, zahlweg FROM buchungen b WHERE ${w.join(' AND ')} AND b.bankumsatz_id IS NULL AND b.aufteilung IS NULL`))
-        .filter((b) => bankStatus(b, sd) === 'ohne').slice(0, 80);
+        .filter((b) => ['ohne', 'bar'].includes(bankStatus(b, sd))).slice(0, 120);
       const pu: Record<number, Row[]> = {};
       for (const b of ohne) { const l = await passendeUmsaetze(b); if (l.length) pu[b.id] = l; }
       setPassendU(pu);
@@ -357,7 +357,12 @@ export function JournalPage() {
                   : <span>Noch kein passender Kontoumsatz (gleicher Betrag, bis {20} Tage Abstand). Sobald der Kontoauszug eingelesen ist, erscheint hier „Verbinden“. Bar oder ohne Bank bezahlt? Dann so kennzeichnen.</span>}
                   <span className="grow" />
                   {pu.length > 0 && <button className="primary small-btn" onClick={() => bankAktion(() => verbinden(Number(r.id), Number(pu[0].id)), `Buchung ${r.id} mit dem Kontoumsatz vom ${datum(pu[0].datum)} verbunden. Die Zahlung zählt nur einmal.`)}>Verbinden</button>}
-                  <button className="small-btn" onClick={() => bankAktion(() => barSetzen(Number(r.id), true), `Buchung ${r.id} als bar / ohne Bank gekennzeichnet. Sie zählt nicht im Kontostand.`)}>Bar / ohne Bank</button>
+                  <button className="small-btn" onClick={() => bankAktion(() => barSetzen(Number(r.id), true), `Buchung ${r.id} als bar / ohne Bank gekennzeichnet. Sie zählt im Stand laut Buchungen weiter mit.`)}>Bar / ohne Bank</button>
+                </div></td></tr>,
+              mitBank && st === 'bar' && pu.length > 0 && <tr key={r.id + 'b'} className="ks-gelb"><td /><td /><td colSpan={spalten - 2}>
+                <div className="ks-hinweis"><span><b>Passender Kontoumsatz gefunden:</b> {datum(pu[0].datum)}, {eur(Number(pu[0].betrag))}, „{[pu[0].gegenpartei, pu[0].verwendungszweck].filter(Boolean).join(' · ')}“. Verbinden, damit die Zahlung nur einmal zählt.</span>
+                  <span className="grow" />
+                  <button className="primary small-btn" onClick={() => bankAktion(() => verbinden(Number(r.id), Number(pu[0].id)), `Buchung ${r.id} mit dem Kontoumsatz vom ${datum(pu[0].datum)} verbunden. Die Zahlung zählt nur einmal.`)}>Verbinden</button>
                 </div></td></tr>,
             ];
   };

@@ -331,7 +331,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
               <label className="grow"><span>Buchungstext</span><input value={text} onChange={(e) => setText(e.target.value)} /></label>
               <label><span>Bezahlt über</span><div className="seg bf-zahlweg">
                 <button className={!bar ? 'on' : ''} onClick={() => setBar(false)} title="Der Betrag läuft über das Bankkonto der Liegenschaft. Bis der Kontoumsatz da ist, steht die Buchung rot als „ohne Kontoumsatz“.">Bankkonto</button>
-                <button className={bar ? 'on' : ''} onClick={() => setBar(true)} title="Barzahlung, Umbuchung oder Verrechnung: zählt nicht im Kontostand und wird nicht als fehlender Kontoumsatz gemeldet">Bar / ohne Bank</button></div></label>
+                <button className={bar ? 'on' : ''} onClick={() => setBar(true)} title="Von Hand erfasst ohne Kontoumsatz (bar, Umbuchung, Verrechnung): zählt im Stand laut Buchungen mit und wird nicht rot als fehlender Kontoumsatz gemeldet">Bar / ohne Bank</button></div></label>
             </div>}
 
         <div className="bf-schritt" style={{ animationDelay: '.05s' }}>
