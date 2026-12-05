@@ -141,7 +141,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
           return <tfoot>
             <tr className="abr-anteil-summe"><td colSpan={5}>Ergibt je Einheit</td><td className="num">{eur(vt.betrag)}</td>
               {vt.einheiten.map((x) => <td key={x.id} className="num abr-anteil"><b>{eur(summe(x.id))}</b></td>)}{bearbeitbar && <td />}</tr>
-            {vt.einheiten.some((x) => Math.abs(summe(x.id) - (vt.abrechnung[x.id] ?? 0)) >= 0.01 * vt.anteile.length + 0.01) &&
+            {vt.einheiten.some((x) => Math.abs(summe(x.id) - (vt.abrechnung[x.id] ?? 0)) >= 0.005) &&
               <tr><td colSpan={6} className="warn small">In der Abrechnung je Einheit</td>
                 {vt.einheiten.map((x) => <td key={x.id} className="num abr-anteil warn small">{eur(vt.abrechnung[x.id] ?? 0)}</td>)}{bearbeitbar && <td />}</tr>}
           </tfoot>;

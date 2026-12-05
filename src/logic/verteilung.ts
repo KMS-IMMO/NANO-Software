@@ -294,14 +294,30 @@ export function belegAnteile(p: Position, belege: { betrag: number; einheit_id?:
   const rest: Record<number, number> = {};
   for (const [k, v] of Object.entries(jeEinheit)) rest[Number(k)] = v - (direkt[Number(k)] ?? 0);
   const restSumme = Object.values(rest).reduce((a, v) => a + v, 0);
-  const alleSumme = belege.filter((b) => !(mitDirekt && b.einheit_id && jeEinheit[b.einheit_id] !== undefined)).reduce((a, b) => a + Number(b.betrag) * f, 0);
-  return belege.map((b) => {
-    const betrag = Number(b.betrag) * f;
-    if (mitDirekt && b.einheit_id && jeEinheit[b.einheit_id] !== undefined) return { [b.einheit_id]: Math.round(betrag * 100) / 100 };
-    // Anteil am Rest: Belegbetrag / alle „für alle“-Belege × Rest der Einheit
-    const basis = Math.abs(alleSumme) >= 0.005 ? alleSumme : restSumme;
-    const out: Record<number, number> = {};
-    for (const [k, v] of Object.entries(rest)) out[Number(k)] = Math.abs(basis) >= 0.005 ? Math.round((betrag * v / basis) * 100) / 100 : 0;
-    return out;
-  });
+  const istDirekt = (b: { einheit_id?: number | null }) => mitDirekt && !!b.einheit_id && jeEinheit[b.einheit_id] !== undefined;
+  const alleSumme = belege.filter((b) => !istDirekt(b)).reduce((a, b) => a + Number(b.betrag) * f, 0);
+  const basis = Math.abs(alleSumme) >= 0.005 ? alleSumme : restSumme;
+  // Ungerundeter Anteil je Beleg und Einheit: Belegbetrag / alle „für alle“-Belege × Rest der Einheit
+  const ids = Object.keys(rest).map(Number);
+  const alle = belege.map((b, i) => ({ b, i })).filter((x) => !istDirekt(x.b));
+  const roh = alle.map(({ b }) => ids.map((k) => (Math.abs(basis) >= 0.005 ? Number(b.betrag) * f * rest[k] / basis : 0)));
+  // Cent-genau: jeder Beleg ergibt genau seinen Betrag und jede Einheit genau ihren Anteil laut Abrechnung,
+  // statt jede Zelle einzeln zu runden (sonst summieren sich die Rundungscent in der Zeile „Ergibt je Einheit“)
+  const gerundet = centMatrix(roh);
+  const out: Record<number, number>[] = belege.map((b) => (istDirekt(b) ? { [b.einheit_id!]: Math.round(Number(b.betrag) * f * 100) / 100 } : {}));
+  alle.forEach(({ i }, z) => { out[i] = Object.fromEntries(ids.map((k, s) => [k, gerundet[z][s]])); });
+  return out;
+}
+
+/**
+ * Rundet eine Tabelle (Zeilen = Belege, Spalten = Einheiten) auf Cent, ohne dass Zeilen- oder Spaltensummen abweichen:
+ * gerundet werden die aufsummierten Werte (Summe aller Zellen oben links), jede Zelle ist die Differenz daraus.
+ * Ergibt jede Zeilensumme und jede Spaltensumme genau so, wie sie ungerundet auf den Cent gerundet herauskommt.
+ */
+export function centMatrix(m: number[][]): number[][] {
+  const R = m.length, C = m[0]?.length ?? 0;
+  const S: number[][] = Array.from({ length: R + 1 }, () => new Array(C + 1).fill(0));
+  for (let i = 0; i < R; i++) for (let k = 0; k < C; k++) S[i + 1][k + 1] = m[i][k] + S[i][k + 1] + S[i + 1][k] - S[i][k];
+  const c = (x: number) => Math.round(Number((x * 100).toFixed(6)));
+  return m.map((_, i) => m[i].map((__, k) => (c(S[i + 1][k + 1]) - c(S[i][k + 1]) - c(S[i + 1][k]) + c(S[i][k])) / 100));
 }
