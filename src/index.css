@@ -548,7 +548,7 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(176,138,7
 @media (prefers-reduced-motion: reduce) { .ki-fab, .ki-fab::after, .ki-panel, .ki-msg, .ki-frage, .ki-punkte i { animation: none !important; } }
 
 /* Belege an Buchungen */
-.belege { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+div.belege { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .belege-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .belege-kopf b { display: inline-flex; gap: 6px; align-items: center; }
 .belege-liste td { padding: 6px 8px; } .belege-liste .tag { margin-left: 8px; }
