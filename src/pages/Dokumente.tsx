@@ -4,10 +4,12 @@ import { loeschen as inPapierkorb } from '../db/papierkorb';
 import { db, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
 import { datum } from '../components/EntityTable';
-import { ablagePfad, lesen, oeffnen, sicher, speichern, type Ablage } from '../lib/dateien';
+import { ablagePfad, lesen, oeffnen, speichern, type Ablage } from '../lib/dateien';
 import { MailFenster, personWerte, type MailStart } from '../components/MailFenster';
 import { einheitLabel, einheitPerson, personLabel } from '../db/labels';
-import { DoorOpen, FileText, Mail } from 'lucide-react';
+import { DoorOpen, FileText, FolderInput, FolderPlus, Mail, Pencil, Trash2 } from 'lucide-react';
+import { dokumentVerschieben, nameFehler, ordnerLaden, ordnerLoeschen, ordnerNeu, ordnerUmbenennen, sichtbareOrdner, teile, unter } from '../logic/dokumentOrdner';
+import { sicher } from '../lib/dateien';
 import { OrdnerSymbol } from '../components/OrdnerSymbol';
 
 type Bezug = Exclude<Ablage['bezug'], 'Buchung'>;
@@ -65,6 +67,12 @@ export function DokumentePage() {
   const vorWoche = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   const fileRef = useRef<HTMLInputElement>(null);
   const [mail, setMail] = useState<MailStart | null>(null);
+  // Eigene Ordner (und ausgeblendete Ordner der Vorlage) dieses Objekts/dieser Einheit …
+  const [eigen, setEigen] = useState<{ eigene: string[]; aus: string[] }>({ eigene: [], aus: [] });
+  // Fenster: neuer Ordner / umbenennen, Dokument verschieben
+  const [namenFenster, setNamenFenster] = useState<{ art: 'neu' | 'umbenennen'; pfad: string; wert: string; fehler?: string } | null>(null);
+  const [verschiebe, setVerschiebe] = useState<{ d: Row; ziel: string } | null>(null);
+  const DOK_TYP = 'application/x-neoss-dokument';
 
   /** Dokument als E-Mail über Outlook senden; Empfänger aus Person oder Mietvertrag, Vorlage nach dem Dateinamen */
   async function alsMail(d: Row) {
@@ -99,7 +107,8 @@ export function DokumentePage() {
   }, [bezug]);
 
   const load = async () => {
-    if (effId === '') { setDocs([]); return; }
+    if (effId === '') { setDocs([]); setEigen({ eigene: [], aus: [] }); return; }
+    setEigen(await ordnerLaden(effBezug, Number(effId)));
     const eigene = await db.select('SELECT * FROM dokumente WHERE bezug = $1 AND bezug_id = $2 ORDER BY ordner, hinzugefuegt DESC, dateiname', [effBezug, effId]);
     // In der Einheit auch die Unterlagen ihrer Mietverträge, im Ordner „Mietverträge“
     const vertraege = einheit ? (await db.select(`SELECT d.*, ${personLabel('p')} AS mieter, v.beginn FROM dokumente d JOIN mietvertraege v ON v.id = d.bezug_id JOIN personen p ON p.id = v.mieter_id
@@ -122,13 +131,63 @@ export function DokumentePage() {
   const zurObjekt = () => { setEinheit(null); setEinheitenOffen(false); setPfad(''); };
 
   const vorlagenOrdner = einheit ? eVorlage : String(vorlagen.find((v) => v.id === vorlage)?.ordner ?? '').split('\n').map((s) => s.trim()).filter(Boolean);
-  const ordner = [...new Set([...vorlagenOrdner, ...docs.map((d) => d.ordner || '')])].filter((x) => x !== undefined);
+  const ordner = sichtbareOrdner(vorlagenOrdner, eigen.eigene, eigen.aus, docs.map((d) => String(d.ordner || '')));
   if (!ordner.includes('')) ordner.unshift('');
   // Alle Ordner samt übergeordneten („a/b“ bringt „a“ mit), daraus die direkten Unterordner des geöffneten Ordners
   const alle = new Set<string>();
   for (const o of ordner) { const t = o.split('/').filter(Boolean); for (let i = 1; i <= t.length; i++) alle.add(t.slice(0, i).join('/')); }
   const kinder = [...alle].filter((o) => pfad ? o.startsWith(pfad + '/') && !o.slice(pfad.length + 1).includes('/') : !o.includes('/'));
   const hier = docs.filter((d) => (d.ordner || '') === pfad);
+  // „Mietverträge“ in der Einheit zeigt die Unterlagen der Mietverträge: dort keine eigenen Ordner, nichts verschieben
+  const fest = (k: string) => !!einheit && unter(k, 'Mietverträge');
+  const darfOrdner = effId !== '' && !(einheitenOffen && !einheit) && !fest(pfad);
+  const beweglich = (d: Row) => d.bezug === effBezug && Number(d.bezug_id) === Number(effId);
+  const anzeigeName = (k: string) => k ? k.split('/').pop()! : basis[basis.length - 1] ?? 'Hauptordner';
+
+  async function nameSpeichern() {
+    if (!namenFenster || effId === '') return;
+    const { art, pfad: p, wert } = namenFenster;
+    const f = nameFehler(wert);
+    if (f) { setNamenFenster({ ...namenFenster, fehler: f }); return; }
+    const eltern = art === 'neu' ? p : teile(p).slice(0, -1).join('/');
+    const neu = [...teile(eltern), sicher(wert)].join('/');
+    if (art === 'umbenennen' && neu === p) { setNamenFenster(null); return; }
+    if (alle.has(neu)) { setNamenFenster({ ...namenFenster, fehler: `Den Ordner „${sicher(wert)}“ gibt es hier schon.` }); return; }
+    setNamenFenster(null);
+    if (art === 'neu') {
+      await ordnerNeu(effBezug, Number(effId), basis, eltern, wert);
+      setInfo(`Ordner „${sicher(wert)}“ angelegt in ${[...basis, ...teile(eltern)].join(' / ')}.`);
+    } else {
+      const h = await ordnerUmbenennen(effBezug, Number(effId), basis, p, wert, [...alle], docs);
+      if (unter(pfad, p)) setPfad(neu + pfad.slice(p.length));
+      setInfo(h.length ? h.join(' ') : `Ordner „${anzeigeName(p)}“ heißt jetzt „${sicher(wert)}“.`);
+    }
+    load();
+  }
+
+  async function ordnerWeg(k: string) {
+    const n = docs.filter((d) => unter(String(d.ordner || ''), k)).length;
+    if (n) { setInfo(`„${anzeigeName(k)}“ enthält noch ${n} Datei${n === 1 ? '' : 'en'}. Bitte die Dateien zuerst in einen anderen Ordner verschieben.`); return; }
+    const u = [...alle].filter((x) => x.startsWith(k + '/')).length;
+    if (!window.confirm(`Ordner „${anzeigeName(k)}“${u ? ` mit ${u} Unterordner${u === 1 ? '' : 'n'}` : ''} löschen?`)) return;
+    await ordnerLoeschen(effBezug, Number(effId), k, [...alle]);
+    if (unter(pfad, k)) setPfad(teile(k).slice(0, -1).join('/'));
+    setInfo(`Ordner „${anzeigeName(k)}“ gelöscht.`);
+    load();
+  }
+
+  async function verschieben(d: Row, ziel: string) {
+    if (!beweglich(d) || (d.ordner || '') === ziel || fest(ziel)) return;
+    const h = await dokumentVerschieben(d, basis, ziel);
+    setInfo(h ?? `„${d.dateiname}“ verschoben nach ${[...basis, ...teile(ziel)].join(' / ')}.`);
+    load();
+  }
+  /** Ablegen auf einem Ordner: Dokument aus der Liste verschieben oder Dateien vom Rechner hochladen */
+  const ablegenAuf = (e: React.DragEvent, k: string) => {
+    const dok = e.dataTransfer.getData(DOK_TYP);
+    if (dok) { const d = docs.find((x) => String(x.id) === dok); if (d) verschieben(d, k); return; }
+    hochladen(Array.from(e.dataTransfer.files), k);
+  };
 
   async function hochladen(files: File[], unterordner: string, ziel?: { bezug: Bezug; id: number }) {
     const zb = ziel?.bezug ?? effBezug, zid = ziel?.id ?? effId;
@@ -151,7 +210,8 @@ export function DokumentePage() {
     if (!isTauri) { setInfo('Ordner werden in der installierten App auf dem Rechner angelegt.'); return; }
     const { join } = await import('@tauri-apps/api/path');
     const { mkdir } = await import('@tauri-apps/plugin-fs');
-    for (const o of vorlagenOrdner) await mkdir(await join(await ablagePfad(), ...basis.map(sicher), ...o.split('/').map(sicher)), { recursive: true });
+    const sichtbar = ordner.filter(Boolean);
+    for (const o of sichtbar) await mkdir(await join(await ablagePfad(), ...basis.map(sicher), ...o.split('/').map(sicher)), { recursive: true });
     // Liegenschaft: auch je Einheit einen Ordner (mit den Ordnern der Einheiten-Vorlage)
     let ne = 0;
     if (!einheit && bezug === 'Objekt') for (const e of einheiten) {
@@ -159,7 +219,7 @@ export function DokumentePage() {
       for (const o of eVorlage.length ? eVorlage : ['']) await mkdir(await join(await ablagePfad(), ...eb.map(sicher), ...o.split('/').filter(Boolean).map(sicher)), { recursive: true });
       ne++;
     }
-    setInfo(`${vorlagenOrdner.length} Ordner${ne ? ` und ${ne} Einheiten-Ordner` : ''} angelegt in ${await ablagePfad()}.`);
+    setInfo(`${sichtbar.length} Ordner${ne ? ` und ${ne} Einheiten-Ordner` : ''} angelegt in ${await ablagePfad()}.`);
   }
 
   async function entfernen(d: Row) {
@@ -181,12 +241,15 @@ export function DokumentePage() {
           {vorlagen.map((v) => <option key={v.id} value={v.id}>Vorlage: {v.name}</option>)}
         </select>
         <span className="grow" />
-        <button onClick={ordnerAnlegen} disabled={!vorlagenOrdner.length || id === ''}>Ordner auf dem Rechner anlegen</button>
+        <button onClick={ordnerAnlegen} disabled={!ordner.filter(Boolean).length || id === ''}>Ordner auf dem Rechner anlegen</button>
       </section>
       {info && <p className="info">{info}</p>}
       {id === '' ? <section className="card"><p className="muted">Noch nichts angelegt für {bezug}.</p></section> : (
         <section className="card">
           <div className="card-head"><h2>{(einheitenOffen && !einheit ? [...basis, 'Einheiten'] : basis).join(' / ')}</h2>
+            <span className="grow" />
+            <button disabled={!darfOrdner} title={darfOrdner ? `Neuen Ordner in „${anzeigeName(ansicht === 'Ordner' ? pfad : '')}“ anlegen` : 'Hier lassen sich keine Ordner anlegen'}
+              onClick={() => setNamenFenster({ art: 'neu', pfad: ansicht === 'Ordner' ? pfad : '', wert: '' })}><FolderPlus size={15} /> Neuer Ordner</button>
             <button className="primary" disabled={einheitenOffen && !einheit} title={einheitenOffen && !einheit ? 'Erst eine Einheit öffnen oder Dateien auf ihren Ordner ziehen' : undefined}
               onClick={() => { setZiel(pfad); fileRef.current?.click(); }}>Durchsuchen…</button></div>
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { if (e.target.files) hochladen(Array.from(e.target.files), ziel); e.target.value = ''; }} />
@@ -216,8 +279,10 @@ export function DokumentePage() {
           </div> : <>
           <div className={'ordner-raster' + (over === '#hier' ? ' over' : '')}
             onDragOver={(e) => { e.preventDefault(); if (!over || over === '#hier') setOver('#hier'); }} onDragLeave={() => setOver('')}
-            onDrop={(e) => { e.preventDefault(); setOver(''); hochladen(Array.from(e.dataTransfer.files), pfad); }}>
-            {pfad && <button className="ordner-kachel zurueck" onClick={() => setPfad(pfad.split('/').slice(0, -1).join('/'))} title="Eine Ebene höher">
+            onDrop={(e) => { e.preventDefault(); setOver(''); ablegenAuf(e, pfad); }}>
+            {pfad && <button className={'ordner-kachel zurueck' + (over === '#hoch' ? ' over' : '')} onClick={() => setPfad(pfad.split('/').slice(0, -1).join('/'))} title="Eine Ebene höher"
+              onDragOver={(e) => { if (!e.dataTransfer.types.includes(DOK_TYP)) return; e.preventDefault(); e.stopPropagation(); setOver('#hoch'); }} onDragLeave={() => setOver('')}
+              onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(''); ablegenAuf(e, pfad.split('/').slice(0, -1).join('/')); }}>
               <OrdnerSymbol /><span className="ordner-name">..</span><span className="muted small">zurück</span></button>}
             {kinder.map((k) => {
               const drin = docs.filter((d) => (d.ordner || '') === k || String(d.ordner || '').startsWith(k + '/'));
@@ -225,13 +290,19 @@ export function DokumentePage() {
               const neu = drin.filter((d) => String(d.hinzugefuegt ?? '') >= vorWoche).length;
               const m = k.split('/').pop()!.match(/^(\d{1,3})\s*[-–.]\s*(.+)$/);
               return (
-                <button key={k} className={'ordner-kachel' + (over === k ? ' over' : '')} onClick={() => setPfad(k)} title={`${k} öffnen`}
+                <div key={k} className="ordner-kachel-rahmen">
+                <button className={'ordner-kachel' + (over === k ? ' over' : '')} onClick={() => setPfad(k)} title={`${k} öffnen`}
                   onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(k); }} onDragLeave={() => setOver('')}
-                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(''); hochladen(Array.from(e.dataTransfer.files), k); }}>
+                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(''); ablegenAuf(e, k); }}>
                   <span className="ordner-bild"><OrdnerSymbol voll={n > 0} nummer={m?.[1]} />{neu > 0 && <span className="ordner-neu">{neu} neu</span>}</span>
                   <span className="ordner-name">{m ? m[2] : k.split('/').pop()}</span>
                   <span className="muted small">{[u ? `${u} Ordner` : '', n ? `${n} Datei${n === 1 ? '' : 'en'}` : ''].filter(Boolean).join(' · ') || 'leer'}</span>
-                </button>);
+                </button>
+                {!fest(k) && <span className="ordner-aktionen">
+                  <button className="icon-btn" title={`„${k.split('/').pop()}“ umbenennen`} aria-label="Ordner umbenennen" onClick={() => setNamenFenster({ art: 'umbenennen', pfad: k, wert: k.split('/').pop()! })}><Pencil size={13} /></button>
+                  <button className="icon-btn" title={`„${k.split('/').pop()}“ löschen`} aria-label="Ordner löschen" onClick={() => ordnerWeg(k)}><Trash2 size={13} /></button>
+                </span>}
+                </div>);
             })}
             {bezug === 'Objekt' && !einheit && !pfad && einheiten.length > 0 && (() => {
               const n = einheiten.reduce((a, e) => a + Number(e.dateien), 0);
@@ -245,10 +316,12 @@ export function DokumentePage() {
           </div>
           {hier.length > 0 && <table className="list dateiliste"><thead><tr><th>Datei</th><th>Hinzugefügt</th><th /></tr></thead><tbody>
             {hier.map((d) => (
-              <tr key={d.id}>
+              <tr key={d.id} draggable={beweglich(d)} onDragStart={(e) => { e.dataTransfer.setData(DOK_TYP, String(d.id)); e.dataTransfer.effectAllowed = 'move'; }}
+                title={beweglich(d) ? 'Zum Verschieben auf einen Ordner ziehen' : undefined}>
                 <td><button className="link" onClick={() => oeffnen(d.pfad)} title={d.pfad}><FileText size={15} /> {d.dateiname}</button></td>
                 <td className="muted small">{datum(d.hinzugefuegt)}</td>
-                <td className="num nowrap"><button className="link small" title="Über Outlook als E-Mail senden" onClick={() => alsMail(d)}><Mail size={13} />Als E-Mail</button>{' '}
+                <td className="num nowrap">{beweglich(d) && <><button className="link small" title="In einen anderen Ordner verschieben" onClick={() => setVerschiebe({ d, ziel: '' })}><FolderInput size={13} />Verschieben</button>{' '}</>}
+                  <button className="link small" title="Über Outlook als E-Mail senden" onClick={() => alsMail(d)}><Mail size={13} />Als E-Mail</button>{' '}
                   <button className="link small muted" onClick={() => entfernen(d)}>entfernen</button></td>
               </tr>))}
           </tbody></table>}
@@ -262,16 +335,20 @@ export function DokumentePage() {
               return (
                 <div key={o || '_'} className={'ordner-box' + (o.includes('/') ? ' sub' : '') + (over === o ? ' over' : '')} style={{ marginLeft: (o.split('/').length - 1) * 24 }}
                   onDragOver={(e) => { e.preventDefault(); setOver(o); }} onDragLeave={() => setOver('')}
-                  onDrop={(e) => { e.preventDefault(); setOver(''); hochladen(Array.from(e.dataTransfer.files), o); }}>
+                  onDrop={(e) => { e.preventDefault(); setOver(''); ablegenAuf(e, o); }}>
                   <div className="ordner-head">
                     <span title={o}>📁 {o ? o.split('/').pop() : '(Hauptordner)'}</span>
                     <span className="muted small">{liste.length} Datei(en)</span>
                     <button className="link small" onClick={() => { setZiel(o); fileRef.current?.click(); }}>+ Datei</button>
+                    {!fest(o) && !(einheitenOffen && !einheit) && <button className="link small" title="Unterordner anlegen" onClick={() => setNamenFenster({ art: 'neu', pfad: o, wert: '' })}>+ Ordner</button>}
+                    {o && !fest(o) && <button className="icon-btn" title="Umbenennen" aria-label="Ordner umbenennen" onClick={() => setNamenFenster({ art: 'umbenennen', pfad: o, wert: o.split('/').pop()! })}><Pencil size={13} /></button>}
+                    {o && !fest(o) && <button className="icon-btn" title="Löschen" aria-label="Ordner löschen" onClick={() => ordnerWeg(o)}><Trash2 size={13} /></button>}
                   </div>
                   {liste.map((d) => (
-                    <div key={d.id} className="datei">
+                    <div key={d.id} className="datei" draggable={beweglich(d)} onDragStart={(e) => { e.dataTransfer.setData(DOK_TYP, String(d.id)); e.dataTransfer.effectAllowed = 'move'; }}>
                       <button className="link" onClick={() => oeffnen(d.pfad)} title={d.pfad}>{d.dateiname}</button>
                       <span className="muted small">{datum(d.hinzugefuegt)}</span>
+                      {beweglich(d) && <button className="link small" title="In einen anderen Ordner verschieben" onClick={() => setVerschiebe({ d, ziel: '' })}><FolderInput size={13} />Verschieben</button>}
                       <button className="link small" title="Über Outlook als E-Mail senden" onClick={() => alsMail(d)}><Mail size={13} />Als E-Mail</button>
                       <button className="link small muted" onClick={() => entfernen(d)}>entfernen</button>
                     </div>))}
@@ -280,7 +357,35 @@ export function DokumentePage() {
           </div>
           </>}
           {mail && <MailFenster start={mail} onClose={() => setMail(null)} onGesendet={setInfo} />}
-          {!vorlagenOrdner.length && <p className="muted small">Lege unter Einstellungen eine Ordnervorlage für „{bezug}“ an, dann erscheinen hier deine Ordner.</p>}
+          {!vorlagenOrdner.length && !eigen.eigene.length && <p className="muted small">Lege mit „Neuer Ordner“ eigene Ordner an oder unter Einstellungen eine Ordnervorlage für „{bezug}“.</p>}
+          {namenFenster && <div className="modal-bg" onClick={() => setNamenFenster(null)}>
+            <div className="modal ordner-fenster" onClick={(e) => e.stopPropagation()}>
+              <h3>{namenFenster.art === 'neu' ? 'Neuer Ordner' : 'Ordner umbenennen'}</h3>
+              <p className="muted small">{namenFenster.art === 'neu' ? `In: ${[...basis, ...teile(namenFenster.pfad)].join(' / ')}` : `Bisher: ${namenFenster.pfad}`}</p>
+              <form onSubmit={(e) => { e.preventDefault(); nameSpeichern(); }}>
+                <input autoFocus value={namenFenster.wert} placeholder="Name des Ordners" onChange={(e) => setNamenFenster({ ...namenFenster, wert: e.target.value, fehler: undefined })} />
+                {namenFenster.fehler && <p className="error small">{namenFenster.fehler}</p>}
+                <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                  <button type="button" onClick={() => setNamenFenster(null)}>Abbrechen</button>
+                  <button type="submit" className="primary">{namenFenster.art === 'neu' ? 'Anlegen' : 'Umbenennen'}</button>
+                </div>
+              </form>
+            </div></div>}
+          {verschiebe && <div className="modal-bg" onClick={() => setVerschiebe(null)}>
+            <div className="modal ordner-fenster" onClick={(e) => e.stopPropagation()}>
+              <h3>Dokument verschieben</h3>
+              <p className="muted small">„{verschiebe.d.dateiname}“ liegt in: {[...basis, ...teile(verschiebe.d.ordner)].join(' / ')}</p>
+              <select value={verschiebe.ziel} onChange={(e) => setVerschiebe({ ...verschiebe, ziel: e.target.value })} aria-label="Zielordner">
+                <option value="">{basis[basis.length - 1] ?? 'Hauptordner'} (oberste Ebene)</option>
+                {[...alle].filter((k) => !fest(k)).sort((a, b) => a.localeCompare(b, 'de', { numeric: true })).map((k) => (
+                  <option key={k} value={k}>{'\u00a0\u00a0'.repeat(teile(k).length - 1)}{k.split('/').pop()}</option>))}
+              </select>
+              <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                <button onClick={() => setVerschiebe(null)}>Abbrechen</button>
+                <button className="primary" disabled={(verschiebe.d.ordner || '') === verschiebe.ziel}
+                  onClick={() => { const v = verschiebe; setVerschiebe(null); verschieben(v.d, v.ziel); }}>Verschieben</button>
+              </div>
+            </div></div>}
         </section>
       )}
     </>

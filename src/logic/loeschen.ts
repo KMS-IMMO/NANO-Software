@@ -56,6 +56,7 @@ export async function objektLoeschen(objektId: number, personenMit: boolean): Pr
     DELETE FROM bankkonten WHERE objekt_id = ${id};
     DELETE FROM abrechnungen WHERE objekt_id = ${id};
     DELETE FROM dokumente WHERE (bezug = 'Objekt' AND bezug_id = ${id}) OR (bezug = 'Einheit' AND bezug_id IN ${E}) OR (bezug = 'Mietvertrag' AND bezug_id IN ${V});
+    DELETE FROM dokument_ordner WHERE (bezug = 'Objekt' AND bezug_id = ${id}) OR (bezug = 'Einheit' AND bezug_id IN ${E}) OR (bezug = 'Mietvertrag' AND bezug_id IN ${V});
     UPDATE vorgaenge SET einheit_id = NULL WHERE einheit_id IN ${E} AND objekt_id <> ${id};
     DELETE FROM objekte WHERE id = ${id};
     DELETE FROM dokumente WHERE bezug = 'Person' AND bezug_id IN (${K}) AND bezug_id NOT IN (SELECT eigentuemer_id FROM objekte WHERE eigentuemer_id IS NOT NULL
