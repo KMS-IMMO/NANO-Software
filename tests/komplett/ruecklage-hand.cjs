@@ -62,6 +62,19 @@ const { chromium } = require('playwright');
   ok('↺ Zuführung wieder laut Plan (1.200) → Endbestand 9.662,50', (await feld('Rücklage Zuführung 2025').inputValue()) === '1.200,00' && /Endbestand 31\.12\.2025\s*9\.662,50 €/.test(await txt()), (await txt()).slice(0, 500));
   await setzen('Rücklage Endbestand laut Kontoauszug 31.12.2025', '9662,50'); await p.waitForTimeout(1500);
   ok('Endbestand laut Kontoauszug eingetragen: stimmt überein', /✓ stimmt mit dem Endbestand überein/.test(await txt()), (await txt()).slice(0, 800));
+  // Teil darunter: Soll / Ist / noch nicht gezahlt, Zuführung gezahlt, Forderungen, Guthaben von Hand
+  const vw = async (l) => feld(`Vermögensbericht ${l}`).inputValue();
+  ok('Vermögensbericht: Felder für Soll, Ist, noch nicht gezahlt, Zuführung, Forderungen, Guthaben', (await vw('Rücklage Soll')) === '9.662,50'
+    && (await vw('Zuführung 2025 Soll')) === '1.200,00' && await feld('Vermögensbericht offene Forderungen').count() === 1 && await feld('Vermögensbericht Guthaben von Eigentümern').count() === 1,
+    `${await vw('Rücklage Soll')} / ${await vw('Zuführung 2025 Soll')}`);
+  await setzen('Vermögensbericht Rücklage Ist', '9.000,00'); await p.waitForTimeout(1200);
+  ok('Ist von Hand 9.000 → noch nicht gezahlt rechnet 662,50', (await vw('Rücklage Ist')) === '9.000,00' && (await vw('Rücklage noch nicht gezahlt')) === '662,50', await vw('Rücklage noch nicht gezahlt'));
+  await setzen('Vermögensbericht Guthaben von Eigentümern', '50'); await p.waitForTimeout(1200);
+  await setzen('Vermögensbericht offene Forderungen', '123,45'); await p.waitForTimeout(1200);
+  const vh = await p.evaluate(async (o) => (await import('/src/logic/vermoegenHand.ts')).vermoegenHandLesen(o, 2025), o);
+  ok('Gespeichert: Ist 9.000, Forderungen 123,45, Guthaben 50', vh.rl_ist === 9000 && vh.forderungen === 123.45 && vh.guthaben === 50, JSON.stringify(vh));
+  await sec.getByRole('button', { name: 'Vermögensbericht offene Forderungen wieder laut Buchungen' }).click(); await p.waitForTimeout(2500);
+  ok('↺ Forderungen wieder wie berechnet', (await vw('offene Forderungen')) !== '123,45', await vw('offene Forderungen'));
   ok('Keine Fehler in der Konsole', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FAIL Abbruch: ' + e.message); process.exit(1); });

@@ -89,10 +89,10 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
   const rlFeld = async (l) => p.locator(`input[aria-label="${l}"]`).first().inputValue();
   const rlZ = [await rlFeld('Rücklage Zuführung 2025'), await rlFeld('Rücklage Entnahmen 2025'), await rlFeld('Rücklage Zinserträge 2025')];
   ok('Rücklage: Zuführung 2.400,00, Entnahme −2.000,00, Zinsen 20,00', rlZ[0] === '2.400,00' && rlZ[1] === '-2.000,00' && rlZ[2] === '20,00', rlZ.join(' / '));
-  ok('Rücklage: tatsächlich eingezahlt 10.280,00 (getrennte Rücklage im Dezember nicht gezahlt)', /davon tatsächlich eingezahlt \(Ist\)\s*10\.280,00 €/.test(vb), vb.match(/davon tatsächlich eingezahlt \(Ist\)\s*[\d.,-]+ €/)?.[0]);
-  ok('Rücklage: noch nicht gezahlt 140,00', /davon von Eigentümern noch nicht gezahlt\s*140,00 €/.test(vb), vb.match(/noch nicht gezahlt\s*[\d.,-]+ €/)?.[0]);
-  ok('Vermögensbericht: offene Forderungen 500,00 (Carla 450, Dora 50)', /Offene Forderungen gegen Eigentümer\s*500,00 €/.test(vb), vb.match(/Offene Forderungen gegen Eigentümer\s*[\d.,-]+ €/)?.[0]);
-  ok('Vermögensbericht: offene Rechnung 400,00 (nicht in der Abrechnung)', /Offene Rechnungen zum 31\.12\.2025.*\s*400,00 €/.test(vb));
+  ok('Rücklage: tatsächlich eingezahlt 10.280,00 (getrennte Rücklage im Dezember nicht gezahlt)', (await rlFeld('Vermögensbericht Rücklage Ist')) === '10.280,00', await rlFeld('Vermögensbericht Rücklage Ist'));
+  ok('Rücklage: noch nicht gezahlt 140,00', (await rlFeld('Vermögensbericht Rücklage noch nicht gezahlt')) === '140,00', await rlFeld('Vermögensbericht Rücklage noch nicht gezahlt'));
+  ok('Vermögensbericht: offene Forderungen 500,00 (Carla 450, Dora 50)', (await rlFeld('Vermögensbericht offene Forderungen')) === '500,00', await rlFeld('Vermögensbericht offene Forderungen'));
+  ok('Vermögensbericht: offene Rechnung 400,00 (nicht in der Abrechnung)', /Offene Rechnungen zum 31\.12\.2025/.test(vb) && (await rlFeld('Vermögensbericht offene Rechnungen')) === '400,00', await rlFeld('Vermögensbericht offene Rechnungen'));
   const kpi = (await p.locator('.kpis').first().innerText()).replace(/[  ]/g, ' ');
   ok('Ausgaben 2025: 7.100,00 (offene Rechnung zählt nicht)', /7\.100,00 €/.test(kpi), kpi.split('\n').slice(0, 3).join(' '));
 

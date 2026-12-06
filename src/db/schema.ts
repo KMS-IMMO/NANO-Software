@@ -1014,4 +1014,15 @@ ALTER TABLE ruecklage_auszug ADD COLUMN sonder REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN entnahme REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN zinsen REAL;
 `,
+  // 47: Vermögensbericht der WEG-Jahresabrechnung – Werte von Hand (Rücklage Soll/Ist/offen, Zuführung gezahlt, Kontostände, Forderungen, Guthaben)
+  `
+CREATE TABLE vermoegen_hand (
+  objekt_id INTEGER NOT NULL REFERENCES objekte(id) ON DELETE CASCADE,
+  jahr INTEGER NOT NULL,
+  feld TEXT NOT NULL,
+  betrag REAL NOT NULL,
+  erfasst_am TEXT,
+  PRIMARY KEY (objekt_id, jahr, feld)
+);
+`,
 ];
