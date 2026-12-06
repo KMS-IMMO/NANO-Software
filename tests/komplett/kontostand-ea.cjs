@@ -46,11 +46,11 @@ const { chromium } = require('playwright');
   // Streusalz als bar kennzeichnen
   await p.locator('tr', { hasText: 'Noch kein passender Kontoumsatz' }).getByRole('button', { name: 'Bar / ohne Bank' }).click(); await p.waitForTimeout(2500);
   t = await txt();
-  ok('Nach „bar“: von Hand erfasste Buchung zählt im Stand laut Buchungen weiter mit', /Stand laut Buchungen\s*10\.505,10 €/.test(t) && /Differenz\s*38,90 €/.test(t) && /1 bar \/ ohne Bank · -38,90 €/.test(t) && /1 ohne Kontoumsatz · 320,00 €/.test(t), (t.match(/Stand laut Buchungen[^\n]*\n[^\n]*/) ?? [''])[0]);
+  ok('Nach „bar“: mit Kontoauszügen zählt bar nicht, Summen stimmen, Yetim noch zu verbinden', /Stand laut Buchungen\s*10\.544,00 €/.test(t) && /Differenz\s*stimmt/.test(t) && /1 bar \/ ohne Bank · -38,90 €/.test(t) && /1 ohne Kontoumsatz · 320,00 €/.test(t), (t.match(/Stand laut Buchungen[^\n]*\n[^\n]*/) ?? [''])[0]);
   // Verbinden
   await p.locator('tr', { hasText: 'Diese Buchung gibt es schon' }).getByRole('button', { name: 'Verbinden' }).click(); await p.waitForTimeout(2500);
   t = await txt();
-  ok('Nach Verbinden: nur noch die Barzahlung als Differenz', /Stand laut Buchungen\s*10\.505,10 €/.test(t) && /Differenz\s*38,90 €/.test(t) && !/ohne Kontoumsatz ·/.test(t) && /verbunden\. Die Zahlung zählt nur einmal/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
+  ok('Nach Verbinden: Differenz stimmt, alles verbunden', /Stand laut Buchungen\s*10\.544,00 €/.test(t) && /Differenz\s*stimmt/.test(t) && /alles verbunden/.test(t) && !/ohne Kontoumsatz ·/.test(t) && /verbunden\. Die Zahlung zählt nur einmal/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
   // Kontoumsatz zur Barbuchung kommt nach: Verbinden statt doppelt zählen
   await p.evaluate(async (bk) => { const bank = await import('/src/logic/bank.ts');
     await bank.importieren(bk, [{ datum: '2026-10-25', betrag: -38.9, verwendungszweck: 'Streusalz', gegenpartei: 'Baumarkt', gegen_iban: 'DE55' }]); }, ids.bk);
@@ -60,7 +60,7 @@ const { chromium } = require('playwright');
   const vb = await p.evaluate(async (bk) => { const { db } = await import('/src/db/index.ts'); const bank = await import('/src/logic/bank.ts');
     const u = (await db.select('SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND betrag = -38.9', [bk]))[0]; return bank.vorschlag(u); }, ids.bk);
   ok('Kontoumsatz zur Barbuchung: Vorschlag „schon gebucht“, Hinweis mit Verbinden', vb?.art === 'buchung' && /Passender Kontoumsatz gefunden/.test(t), JSON.stringify(vb));
-  ok('Vor dem Verbinden: Bank und Buchungen beide mit -38,90 €, keine Doppelzählung', /Kontostand laut Bank\s*10\.505,10 €/.test(t) && /Stand laut Buchungen\s*10\.505,10 €/.test(t), (t.match(/Kontostand laut Bank[^\n]*\n[^\n]*/) ?? [''])[0]);
+  ok('Vor dem Verbinden: Umsatz -38,90 € offen, bar zählt nicht doppelt', /Kontostand laut Bank\s*10\.505,10 €/.test(t) && /Stand laut Buchungen\s*10\.544,00 €/.test(t) && /1 Kontoumsätze offen · -38,90 €/.test(t), (t.match(/Kontostand laut Bank[^\n]*\n[^\n]*/) ?? [''])[0]);
   await p.locator('tr.ks-gelb').getByRole('button', { name: 'Verbinden' }).click(); await p.waitForTimeout(2500);
   t = await txt();
   ok('Nach Verbinden der Barbuchung: Differenz stimmt, alles verbunden', /Stand laut Buchungen\s*10\.505,10 €/.test(t) && /Differenz\s*stimmt/.test(t) && /alles verbunden/.test(t), (t.match(/Differenz[^\n]*\n[^\n]*/) ?? [''])[0]);
