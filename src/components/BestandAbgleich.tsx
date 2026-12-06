@@ -17,7 +17,7 @@ const feld = (n: number | null | undefined) => (n == null ? '' : n.toLocaleStrin
 export interface Bestand { anfang: number; ein: number; aus: number; rechnerisch: number; ende: number | null; differenz: number | null; bar: number }
 type Konto = { id: number; name: string; manuell: number | null; lautUmsaetzen: number; auszug: number | null };
 
-/** Anfangs- und Endbestand der Bankkonten einer Liegenschaft im Jahr, dazu die Summe der Buchungen (auch „bar / ohne Bank“) */
+/** Anfangs- und Endbestand der Bankkonten einer Liegenschaft im Jahr, dazu die Summe der Buchungen („bar / ohne Bank“ nur in Jahren ohne Kontoauszüge) */
 export async function bestandLaden(objekt: number, jahr: number, rows: Row[]): Promise<{ konten: Konto[]; b: Bestand }> {
   const kk = await db.select('SELECT id, name FROM bankkonten WHERE objekt_id = $1 ORDER BY id', [objekt]);
   const konten: Konto[] = [];
@@ -26,9 +26,12 @@ export async function bestandLaden(objekt: number, jahr: number, rows: Row[]): P
     konten.push({ id: Number(k.id), name: k.name ?? 'Bankkonto', manuell: await startManuell(Number(k.id), jahr),
       lautUmsaetzen: await startLautUmsaetzen(Number(k.id), `${jahr}-01-01`), auszug: ab?.saldo_auszug == null ? null : Number(ab.saldo_auszug) });
   }
-  // Alle Buchungen zählen, auch von Hand erfasste („bar / ohne Bank“). Nur der Rücklage-Ausgleich (1261/1262) ist eine Umbuchung ohne Geldfluss.
+  // „bar / ohne Bank“ zählt nicht, wenn das Jahr mit Kontoauszügen gebucht ist (dann ist bar wirklich bar, Umbuchung oder Verrechnung).
+  // Wird ein Jahr ganz ohne Kontoauszüge von Hand gebucht, zählen auch diese Buchungen; nur der Rücklage-Ausgleich (1261/1262) nie.
+  const mitAuszuegen = kk.length > 0 && Number((await db.select(`SELECT COUNT(*) AS n FROM bankumsaetze u JOIN bankkonten k ON k.id = u.bankkonto_id
+    WHERE k.objekt_id = $1 AND u.datum BETWEEN $2 AND $3 AND (k.saldo_datum IS NULL OR u.datum > k.saldo_datum)`, [objekt, `${jahr}-01-01`, `${jahr}-12-31`]))[0]?.n) > 0;
   const ausgleich = new Set((await db.select("SELECT id FROM buchungskonten WHERE nummer IN ('1261', '1262')")).map((x) => Number(x.id)));
-  const bank = rows.filter((r) => !(r.zahlweg === 'bar' && ausgleich.has(Number(r.buchungskonto_id))));
+  const bank = rows.filter((r) => r.zahlweg !== 'bar' || (!mitAuszuegen && !ausgleich.has(Number(r.buchungskonto_id))));
   const ein = r2(bank.filter((r) => Number(r.betrag) > 0).reduce((a, r) => a + Number(r.betrag), 0));
   const aus = r2(bank.filter((r) => Number(r.betrag) < 0).reduce((a, r) => a - Number(r.betrag), 0));
   const anfang = r2(konten.reduce((a, k) => a + (k.manuell ?? k.lautUmsaetzen), 0));
@@ -63,7 +66,7 @@ export function BestandAbgleich({ objekt, jahr, rows, onBestand }: { objekt: num
   return (
     <section className="card tl-bestand">
       <div className="tl-bestand-kopf"><h3 className="title-ico"><Scale size={18} />Bestandsabgleich {jahr}</h3>
-        <span className="muted small">Anfangsbestand + Einnahmen − Ausgaben = Endbestand{b.bar ? ` · ${b.bar} Buchungen Rücklage-Ausgleich zählen nicht mit` : ''}</span></div>
+        <span className="muted small">Anfangsbestand + Einnahmen − Ausgaben = Endbestand{b.bar ? ` · ${b.bar} Buchungen „bar / ohne Bank“ zählen nicht mit` : ''}</span></div>
       <div className="tl-bestand-reihe">
         <div className="tl-bestand-feld"><span>Anfangsbestand 01.01.{jahr}</span>
           {d.konten.map((k) => <label key={k.id} className="tl-bestand-eingabe">{mehrere && <small>{k.name}</small>}

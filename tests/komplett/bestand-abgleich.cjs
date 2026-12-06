@@ -33,6 +33,14 @@ const { chromium } = require('playwright');
   await end.fill('11603,50'); await end.press('Enter'); await p.waitForTimeout(1000);
   t = await karte();
   ok('Abweichung: Differenz −100,00 € rot', /-?−?100,00 €/.test(t) && await p.locator('.tl-bestand-diff.nein').count() === 1, t);
+  // Mit eingelesenen Kontoauszügen im Jahr zählt „bar / ohne Bank“ nicht (bar, Umbuchung, Verrechnung), wie vor dem 05.12.
+  await p.evaluate(async (bk) => { const { insert } = await import('/src/db/index.ts');
+    await insert('bankumsaetze', { bankkonto_id: bk, datum: '2025-01-03', betrag: 1850, verwendungszweck: 'Hausgeld', status: 'offen' }); }, d.bk);
+  await p.goto('http://localhost:5179/#/'); await p.waitForTimeout(1500);
+  await p.goto(`http://localhost:5179/#/objekte/${d.o}/transaktionen`); await p.waitForTimeout(2000);
+  await p.locator('.tl-filter .jahr-wahl').selectOption('2025'); await p.waitForTimeout(1500);
+  t = await karte();
+  ok('Mit Kontoauszügen: Ausgaben 96,50 € (bar zählt nicht)', t.includes('96,50 €') && !t.includes('146,50 €') && /1 Buchungen „bar \/ ohne Bank“ zählen nicht mit/.test(t), t);
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.join(' | ').slice(0, 300));
   await b.close();
 })().catch((e) => { console.log('FAIL Abbruch: ' + e.message); process.exit(1); });
