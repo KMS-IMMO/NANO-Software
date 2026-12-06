@@ -30,6 +30,10 @@ import { BetragFeld } from '../components/BetragFeld';
 import { betragLesen } from '../logic/kontostart';
 import { HEIZ_HINWEIS, heizkostenOhneMessung, nkBerechnen } from '../logic/nebenkosten';
 import { JahrWahl } from '../components/DatumFeld';
+import { hausgeldVorschuesse } from '../logic/guvUeberleitung';
+import { JahresabschlussKarte } from '../components/JahresabschlussKarte';
+import { GuvUeberleitungKarte } from '../components/GuvUeberleitungKarte';
+import type { Checkliste } from '../logic/jahresabschluss';
 
 // Zuführung (1260) und Zinsen (1262) sind keine Kosten. Die Entnahme (1261) zählt wie jedes Konto mit EÜR-Häkchen:
 // Sie steht als Zeile bei den nicht umlagefähigen Kosten und mindert die Summe (gegen die daraus bezahlten Rechnungen).
@@ -111,6 +115,7 @@ export function WegAbrechnungPage() {
   const [einheiten, setEinheiten] = useState<Row[]>([]);
   const [stand, setStand] = useState(0);
   const [zu, setZu] = useState<Row | null>(null);
+  const [ja, setJa] = useState<Checkliste | null>(null);
   const [werteFehlen, setWerteFehlen] = useState('');
   const [heizOhne, setHeizOhne] = useState(false);
   const [ohnePosten, setOhnePosten] = useState<ZahlungOhnePosten[]>([]);
@@ -144,29 +149,13 @@ export function WegAbrechnungPage() {
       const w = v.filter((y) => y.buchungskonto_id === x.konto_id);
       return !w.length || (x.schluessel === 'Summe' && Math.abs(w.reduce((a, y) => a + Number(y.menge), 0) - x.betrag) > 0.005);
     }).map((x) => `${x.nummer} ${x.name}`).join(', '));
-    const hg = await db.select(`SELECT s.person_id, s.einheit_id, SUM(s.betrag) AS soll,
-        SUM(COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS ist
-      FROM sollstellungen s WHERE s.art IN ('Hausgeld', 'Rücklage') AND substr(s.monat, 1, 4) = $1 GROUP BY s.person_id, s.einheit_id`, [String(jahr)]);
-    const saetze = await db.select('SELECT * FROM hausgeld ORDER BY gueltig_ab');
-    // Tatsächlich gestellte Hausgeld-/Rücklage-Posten je Monat: Rücklage wird nur dort abgezogen, wo auch Hausgeld gefordert wurde
-    const gestellt = await db.select(`SELECT person_id, einheit_id, monat, art, SUM(betrag) AS betrag FROM sollstellungen
-      WHERE art IN ('Hausgeld', 'Rücklage') AND vertrag_id IS NULL AND substr(monat, 1, 4) = $1 GROUP BY person_id, einheit_id, monat, art`, [String(jahr)]);
+    const vs = await hausgeldVorschuesse(jahr, nutzer);
     // Vermietete Einheiten: Nebenkostenabrechnung der Mieter (umlagefähige Kosten gegen deren Vorauszahlungen)
     const nk = (await nkBerechnen(Number(objekt), jahr)).erg.filter((x) => x.nutzer.art === 'Mieter');
     const res = verteilen(jahr, einheiten, nutzer, p, { verbrauch, messdienst }).map((r): Einzel => {
-      const x = hg.find((y) => y.person_id === r.nutzer.person_id && y.einheit_id === r.nutzer.einheit_id) ?? { soll: 0, ist: 0 };
-      // Rücklagenanteil im Hausgeld (Soll) für die Monate des Eigentümers
-      let rs = 0;
-      for (let m = 1; m <= 12; m++) {
-        const monat = `${jahr}-${String(m).padStart(2, '0')}`, tag1 = `${monat}-01`;
-        if (tag1 < r.nutzer.von.slice(0, 8) + '01' || tag1 > r.nutzer.bis) continue;
-        const g = gestellt.filter((y) => y.monat === monat && y.einheit_id === r.nutzer.einheit_id && y.person_id === r.nutzer.person_id);
-        const eigen = g.find((y) => y.art === 'Rücklage');
-        if (eigen) { rs += Number(eigen.betrag) || 0; continue; }   // getrennt gestellt
-        if (!g.some((y) => y.art === 'Hausgeld')) continue;           // kein Hausgeld gefordert, also auch keine Rücklage abziehen
-        const s = [...saetze].reverse().find((h) => h.einheit_id === r.nutzer.einheit_id && h.gueltig_ab <= tag1);
-        rs += Math.min(Number(s?.davon_ruecklage) || 0, Number(g.find((y) => y.art === 'Hausgeld')?.betrag) || 0);
-      }
+      // Hausgeld-Soll, -Ist und Rücklagenanteil im Hausgeld (Soll) für die Monate des Eigentümers
+      const x = vs.get(r.nutzer.key) ?? { soll: 0, ist: 0, ruecklage: 0, vorschuss: 0 };
+      const rs = x.ruecklage;
       const vorschuss = r2(Number(x.soll) - rs);
       const m = nk.filter((y) => y.nutzer.einheit_id === r.nutzer.einheit_id);
       const mieter = m.length ? { name: m.map((y) => y.nutzer.name).join(', '), kosten: r2(m.reduce((a, y) => a + y.summe, 0)), vz: r2(m.reduce((a, y) => a + y.vz, 0)),
@@ -496,6 +485,7 @@ export function WegAbrechnungPage() {
         {...{ objekte, objekt, setObjekt, jahr, setJahr }} />
       {!objekte.length && <p className="muted">Noch keine WEG angelegt.</p>}
       {info && <p className="info">{info}</p>}
+      {objekt !== '' && <JahresabschlussKarte objekt={Number(objekt)} jahr={jahr} name={o?.name} stand={stand} gesperrt={!!zu} onDaten={setJa} />}
       <div className="kpis">
         <div className="kpi"><span>Ausgaben {jahr}</span><b className="neg">{eur(pos.reduce((a, p) => a + p.betrag, 0))}</b>
           <small className="muted">umlagefähig {eur(pos.filter((p) => p.umlagefaehig).reduce((a, p) => a + p.betrag, 0))} · nicht umlagefähig {eur(pos.filter((p) => !p.umlagefaehig).reduce((a, p) => a + p.betrag, 0))}</small></div>
@@ -507,6 +497,7 @@ export function WegAbrechnungPage() {
         onGeloescht={(j, t) => { setJahr(j); setInfo(t); setStand((x) => x + 1); }} />}
       {objekt !== '' && o && <AbschlussKarte objekt={Number(objekt)} jahr={jahr} art="WEG" stand={stand} ordner={[o.name, 'WEG-Jahresabrechnung', String(jahr)]}
         extra={[
+          { ok: !!ja?.bereit, sperrt: false, text: 'Jahresabschluss-Checkliste oben erledigt', hinweis: ja && !ja.bereit ? `Noch offen: ${ja.schritte.filter((x) => !x.erledigt && x.key !== 'abschluss').map((x) => `${x.nr}. ${x.titel}`).join(', ')}` : undefined },
           { ok: erg.length > 0, sperrt: true, text: 'Eigentümer und Einheiten für das Jahr vorhanden' },
           { ok: !werteFehlen, sperrt: true, text: 'Werte für Verbrauch und manuelle Verteilung eingetragen', hinweis: werteFehlen ? `Fehlt bei: ${werteFehlen}` : undefined },
           { ok: !heizOhne, sperrt: true, text: 'Heizkosten verbrauchsabhängig (Messdienst oder Verbrauch)', hinweis: heizOhne ? HEIZ_HINWEIS : undefined },
@@ -627,8 +618,10 @@ export function WegAbrechnungPage() {
           Das steht nur hier in NEOSS, nicht in der Abrechnung und nicht im PDF.</p>}
         <OpAufstellung konten={verm.opKonten ?? []} jahr={jahr} />
       </section>
+      {objekt !== '' && <GuvUeberleitungKarte objekt={Number(objekt)} jahr={jahr} daten={ja ? ja.ueberleitung : null} />}
       {objekt !== '' && o && <AbschlussKarte unten objekt={Number(objekt)} jahr={jahr} art="WEG" stand={stand} ordner={[o.name, 'WEG-Jahresabrechnung', String(jahr)]}
         extra={[
+          { ok: !!ja?.bereit, sperrt: false, text: 'Jahresabschluss-Checkliste oben erledigt', hinweis: ja && !ja.bereit ? `Noch offen: ${ja.schritte.filter((x) => !x.erledigt && x.key !== 'abschluss').map((x) => `${x.nr}. ${x.titel}`).join(', ')}` : undefined },
           { ok: erg.length > 0, sperrt: true, text: 'Eigentümer und Einheiten für das Jahr vorhanden' },
           { ok: !werteFehlen, sperrt: true, text: 'Werte für Verbrauch und manuelle Verteilung eingetragen', hinweis: werteFehlen ? `Fehlt bei: ${werteFehlen}` : undefined },
           { ok: !heizOhne, sperrt: true, text: 'Heizkosten verbrauchsabhängig (Messdienst oder Verbrauch)', hinweis: heizOhne ? HEIZ_HINWEIS : undefined },
@@ -732,6 +725,7 @@ export function EigentuemerAbrechnungPage() {
   const [stand, setStand] = useState(0);
   const [ke, setKe] = useState<Kontoentwicklung | null>(null);
   const [gruendeAuf, setGruendeAuf] = useState(false);
+  const [jaMv, setJaMv] = useState<Checkliste | null>(null);
 
   useEffect(() => {
     if (objekt === '') return;
@@ -822,6 +816,7 @@ export function EigentuemerAbrechnungPage() {
       </Kopf>
       {info && <p className="info">{info}</p>}
       {o && !o.eigentuemer_id && <p className="warn">{OHNE_EIGENTUEMER}</p>}
+      {objekt !== '' && <JahresabschlussKarte objekt={Number(objekt)} jahr={jahr} name={o?.name} stand={stand} onDaten={setJaMv} />}
       <div className="kpis">
         <div className="kpi"><span>Einnahmen</span><b>{eur(summeEin)}</b></div>
         <div className="kpi"><span>Umlagefähige Kosten</span><b className="neg">{eur(sU)}</b></div>
@@ -880,6 +875,7 @@ export function EigentuemerAbrechnungPage() {
           {(hdl > 0 || hwl > 0) && <p className="muted small">{HINWEIS_35A_VERMIETER}</p>}
         </section>
       </div>
+      {objekt !== '' && <GuvUeberleitungKarte objekt={Number(objekt)} jahr={jahr} daten={jaMv ? jaMv.ueberleitung : null} />}
     </>
   );
 }

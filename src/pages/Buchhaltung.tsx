@@ -24,6 +24,7 @@ import { BJ, aufteilungLoeschen, buchungLoeschen, loeschHinweis } from '../logic
 import { buchungGesperrt, gesperrt, sperrText } from '../logic/abschluss';
 import { ruecklageMonate, ruecklageZeitraum } from '../logic/ruecklage';
 import { DatumFeld, JahrWahl } from '../components/DatumFeld';
+import { GuvUeberleitungKarte } from '../components/GuvUeberleitungKarte';
 import { KontostandLeiste, type StatusFilter } from '../components/KontostandLeiste';
 import { KontoumsaetzeAnsicht } from '../components/KontoumsaetzeAnsicht';
 import { STATUS_TEXT, bankStatus, barSetzen, passendeUmsaetze, saldoDatum, verbinden } from '../logic/kontostand';
@@ -773,6 +774,8 @@ export function AuswertungPage() {
       AND u.datum <= $2 AND (b.saldo_datum IS NULL OR u.datum > b.saldo_datum)), 0) AS saldo FROM bankkonten b WHERE b.objekt_id = $1`, [objekt, bis]).then(setBanken);
   }, [objekt, von, bis]);
   const weg = objekte.find((o) => o.id === objekt)?.verwaltungsart === 'WEG';
+  // Überleitung zur Abrechnung nur für ein ganzes Kalenderjahr (01.01.–31.12.)
+  const ganzesJahr = /^\d{4}-01-01$/.test(von) && bis === `${von.slice(0, 4)}-12-31` ? Number(von.slice(0, 4)) : null;
   const [rl, setRl] = useState<Awaited<ReturnType<typeof ruecklageZeitraum>> | null>(null);
   useEffect(() => {
     if (objekt === '' || !weg) { setRl(null); return; }
@@ -800,6 +803,11 @@ export function AuswertungPage() {
         {!fix && <select style={{ width: 260 }} value={objekt} onChange={(e) => setObjekt(Number(e.target.value))}>{objekte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}
         <label className="inline">von <DatumFeld value={von} onChange={(e) => setVon(e.target.value)} /></label>
         <label className="inline">bis <DatumFeld value={bis} onChange={(e) => setBis(e.target.value)} /></label>
+        <label className="inline" title="Stellt 01.01. bis 31.12. ein und zeigt unten die Überleitung zur Abrechnung">Ganzes Jahr <select className="guv-jahr" value={ganzesJahr ?? ''}
+          onChange={(e) => { const j = e.target.value; if (j) { setVon(`${j}-01-01`); setBis(`${j}-12-31`); } }}>
+          <option value="">–</option>
+          {Array.from({ length: 8 }, (_, i) => new Date().getFullYear() - i).map((j) => <option key={j} value={j}>{j}</option>)}
+        </select></label>
       </section>
       {objekt !== '' && <Jahresuebersicht objektId={Number(objekt)} weg={weg} />}
       <div className="kpis">
@@ -860,6 +868,8 @@ export function AuswertungPage() {
           <table className="list"><tbody>{banken.map((b) => <tr key={b.id}><td>{b.name}<div className="muted small">{b.bank} · {b.iban}</div></td><td className="num">{eur(Number(b.saldo))}</td></tr>)}</tbody></table>
         </>}
       </section>
+      {objekt !== '' && (ganzesJahr ? <GuvUeberleitungKarte objekt={Number(objekt)} jahr={ganzesJahr} />
+        : <p className="muted small">Für die Überleitung zur Abrechnung (jede Differenz mit Betrag) den Zeitraum über „Ganzes Jahr“ auf 01.01. bis 31.12. stellen.</p>)}
     </>
   );
 }
