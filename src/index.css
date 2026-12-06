@@ -1730,6 +1730,10 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .rl-eingabe .betrag-feld { width: 140px; }
 .rl-eingabe.hand .betrag-feld input { background: var(--accent-soft); font-weight: 600; }
 .rl-eingabe .rl-zurueck { padding: 2px; }
+/* Einnahmen je Einheit: eigene Liste mit Zwischensumme */
+.abr-uebersicht table.belege tr.ein-einheit-kopf td { padding-top: 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.abr-uebersicht table.belege tbody.ein-einheit-gruppe:first-of-type tr.ein-einheit-kopf td { padding-top: 6px; }
+.abr-uebersicht table.belege tr.ein-einheit-summe td { font-weight: 600; border-top: 1px solid #e6dccb; background: #f6f1e8; }
 
 /* Dokumente: eigene Ordner umbenennen/löschen direkt an der Kachel */
 .ordner-kachel-rahmen { position: relative; min-width: 0; display: flex; }
