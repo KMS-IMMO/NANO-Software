@@ -2,13 +2,12 @@
 import { Fragment, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, RotateCcw, Sparkles, X } from 'lucide-react';
 import { eur } from './EntityTable';
-import { STANDARD_ANNAHMEN, kiEinschaetzung, vorschlagBerechnen, type Annahmen, type Vorschlag } from '../logic/planVorschlag';
-import { kiFehlerText } from '../logic/kiAgent';
+import { STANDARD_ANNAHMEN, vorschlagBerechnen, type Annahmen, type Vorschlag } from '../logic/planVorschlag';
 
 const SCHRITTE = ['Ist-Kosten der letzten drei Jahre lesen', 'Preisentwicklung je Kostengruppe anwenden', 'Erhaltungsrücklage nach Alter und Fläche prüfen', 'Abrechnung des Vorjahres auswerten', 'Die nächsten Jahre vorausrechnen'];
 const pct = (n: number) => (n >= 0 ? '+' : '') + n.toFixed(1).replace('.', ',') + ' %';
 
-export function OsaPlanVorschlag({ objektId, objektName, jahr, plan, onUebernehmen }: {
+export function OsaPlanVorschlag({ objektId, jahr, plan, onUebernehmen }: {
   objektId: number; objektName: string; jahr: number; plan: Record<number, number>;
   onUebernehmen: (werte: Record<number, number>, ruecklage: number) => void;
 }) {
@@ -16,21 +15,13 @@ export function OsaPlanVorschlag({ objektId, objektName, jahr, plan, onUebernehm
   const [schritt, setSchritt] = useState(-1);
   const [annahmen, setAnnahmen] = useState<Annahmen>(STANDARD_ANNAHMEN);
   const [zeigeAnnahmen, setZeigeAnnahmen] = useState(false);
-  const [ki, setKi] = useState<{ text?: string; fehler?: string; laeuft?: boolean }>({});
   const [uebernommen, setUebernommen] = useState(false);
 
   async function analysieren(a = annahmen, animiert = true) {
-    setUebernommen(false); setKi({});
+    setUebernommen(false);
     if (animiert) { setV(null); for (let i = 0; i < SCHRITTE.length; i++) { setSchritt(i); await new Promise((r) => setTimeout(r, 520)); } }
     const erg = await vorschlagBerechnen(objektId, jahr, plan, a);
     setSchritt(-1); setV(erg);
-  }
-
-  async function einschaetzung() {
-    if (!v) return;
-    setKi({ laeuft: true });
-    try { setKi({ text: await kiEinschaetzung(v, objektName) }); }
-    catch (e) { const t = kiFehlerText(e); setKi({ fehler: t === 'KEIN_SCHLUESSEL' ? 'Für die Einschätzung in Worten braucht O.S.A einen API-Schlüssel (Einstellungen → KI-Assistent). Die Zahlen oben funktionieren auch ohne.' : t }); }
   }
 
   const setzeSatz = (g: string, wert: string) => setAnnahmen({ ...annahmen, steigerung: { ...annahmen.steigerung, [g]: Number(wert.replace(',', '.')) || 0 } });
@@ -121,15 +112,12 @@ export function OsaPlanVorschlag({ objektId, objektName, jahr, plan, onUebernehm
           <div className="osa-hinweise">
             <h3 className="sec">Was O.S.A auffällt</h3>
             <ul>{v.hinweise.map((h) => <li key={h}>{h}</li>)}</ul>
-            {ki.text && <div className="osa-ki"><b>Einschätzung von O.S.A</b>{ki.text.split('\n').filter(Boolean).map((z, i) => <p key={i}>{z.replace(/^[-•]\s*/, '')}</p>)}</div>}
-            {ki.fehler && <p className="muted small">{ki.fehler}</p>}
           </div>
 
           <div className="row end osa-aktionen">
             <span className="grow" />
             {uebernommen && <span className="pos">Vorschlag eingetragen. Prüfen und speichern.</span>}
-            <button onClick={einschaetzung} disabled={ki.laeuft}><Sparkles size={16} />{ki.laeuft ? 'O.S.A denkt nach …' : 'Einschätzung in Worten'}</button>
-            <button onClick={() => { setV(null); setKi({}); }}><X size={16} />Verwerfen</button>
+            <button onClick={() => setV(null)}><X size={16} />Verwerfen</button>
             <button className="primary" onClick={() => { onUebernehmen(Object.fromEntries(v.zeilen.map((z) => [z.konto_id, z.vorschlag])), v.rlVorschlag); setUebernommen(true); }}><Check size={16} />Vorschlag in den Plan übernehmen</button>
           </div>
         </div>)}

@@ -16,7 +16,6 @@ import type { Row } from '../db';
 import { oeffnen } from '../lib/dateien';
 import { SCHLUESSEL, einheitLabel, kontoOptions } from '../db/labels';
 import { DATEV_EINST } from '../logic/datev';
-import { KiKarte } from '../components/KiKarte';
 
 const haken = (v: any) => (v ? '✓' : '');
 /** Konten, deren Nummer das Programm fest verwendet (Rücklage, Sollstellungen, Heizkosten, Bankgebühren) */
@@ -147,7 +146,6 @@ export function EinstellungenPage() {
       <BriefpapierKarte />
       <UnterschriftKarte />
       <VorlagenKarte />
-      <KiKarte />
       <MehrplatzKarte />
       {!mehrplatz.aktiv && <SicherheitKarte />}
       <section className="card">

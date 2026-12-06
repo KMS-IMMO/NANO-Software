@@ -182,7 +182,6 @@ html[data-theme="glas"] .modal-bg { background: rgba(46,49,53,.28) !important; -
 html[data-theme="glas"] .modal { background: linear-gradient(150deg, rgba(255,255,255,.94), rgba(250,248,245,.88)) !important; border: 1px solid #fff; border-radius: 26px !important; box-shadow: var(--glanz), 0 30px 80px rgba(30,26,20,.28) !important; }
 
 /* KI-Knopf, Stadtkarte, Sperrbildschirm */
-html[data-theme="glas"] .ki-fab { background: linear-gradient(180deg, #D3AD82, #A9784A 52%, #7E5631) !important; border: 1px solid rgba(255,255,255,.5) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 10px 26px rgba(126,86,49,.4) !important; }
 html[data-theme="glas"] .leit-stadt { border-radius: 24px !important; box-shadow: 0 12px 30px rgba(40,34,26,.14), 0 0 0 1px var(--glas-rand) !important; }
 html[data-theme="glas"] .sperre { background: radial-gradient(700px 500px at 85% 0%, rgba(216,180,138,.55), transparent 60%), radial-gradient(600px 500px at 0% 100%, rgba(140,146,156,.5), transparent 60%), linear-gradient(160deg, #F1EFEC, #D9D6D1); }
 html[data-theme="glas"] .sperre-karte { background: rgba(255,255,255,.7); border: 1px solid #fff; border-top: 3px solid var(--bronze); -webkit-backdrop-filter: var(--glas-blur); backdrop-filter: var(--glas-blur); box-shadow: var(--glanz), 0 24px 60px rgba(40,34,26,.2); }
