@@ -25,6 +25,7 @@ import { oeffnen, speichern } from '../lib/dateien';
 import { WerteJeEinheit } from '../components/WerteJeEinheit';
 import { auszugSpeichern, feldSpeichern, ruecklageAbgleich, ruecklageJahr, type RlFeld, type RuecklageAuszug } from '../logic/ruecklage';
 import { RlEingabe } from '../components/RlEingabe';
+import { vermoegenHandLesen, vermoegenHandSpeichern } from '../logic/vermoegenHand';
 import { BetragFeld } from '../components/BetragFeld';
 import { betragLesen } from '../logic/kontostart';
 import { HEIZ_HINWEIS, heizkostenOhneMessung, nkBerechnen } from '../logic/nebenkosten';
@@ -239,11 +240,16 @@ export function WegAbrechnungPage() {
     const einSumme = r2(einnahmen.reduce((a, x) => a + Number(x.betrag), 0));
     setOhnePosten(await zahlungenOhnePosten(Number(objekt), jahr));
     setSpaet(await spaeteHandzahlungen(Number(objekt), jahr));
-    setVerm({ einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rl.bestandIst, ruecklageOffen: rl.offen, zufIstJahr: rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlHand: rl.hand, rlAuszug: rlAb.auszug.ende, rlAuszugDatum: rlAb.auszug.endeDatum, rlAuszugDiff: rlAb.endeDiff, rlKonto: rlAb.auszug, banken,
-      forderungen: r2(offen.filter((z) => z.saldo > 0).reduce((a, z) => a + z.saldo, 0)),
-      guthaben: r2(offen.filter((z) => z.saldo < 0).reduce((a, z) => a - z.saldo, 0)),
-      opKonten: offen, hgImJahr, offeneRechnungen,
-      verbindlichkeiten: r2(offeneRechnungen.reduce((a: number, x: Row) => a + Number(x.betrag), 0)) });
+    // Werte von Hand im Vermögensbericht (leer = wie berechnet)
+    const vh = await vermoegenHandLesen(Number(objekt), jahr);
+    for (const b of banken) if (vh[`bank:${b.id}`] !== undefined) { b.saldoBerechnet = b.saldo; b.saldo = vh[`bank:${b.id}`]; }
+    const rlSoll = vh.rl_soll ?? r2(rl.bestand), rlIst = vh.rl_ist ?? rl.bestandIst;
+    const rlOffen = vh.rl_offen ?? (vh.rl_soll !== undefined || vh.rl_ist !== undefined ? r2(rlSoll - rlIst) : rl.offen);
+    const ford = r2(offen.filter((z) => z.saldo > 0).reduce((a, z) => a + z.saldo, 0)), guth = r2(offen.filter((z) => z.saldo < 0).reduce((a, z) => a - z.saldo, 0));
+    const verb = r2(offeneRechnungen.reduce((a: number, x: Row) => a + Number(x.betrag), 0));
+    setVerm({ vh, rlSoll, einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rlIst, ruecklageOffen: rlOffen, zufIstJahr: vh.zuf_ist ?? rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlHand: rl.hand, rlAuszug: rlAb.auszug.ende, rlAuszugDatum: rlAb.auszug.endeDatum, rlAuszugDiff: rlAb.endeDiff, rlKonto: rlAb.auszug, banken,
+      forderungen: vh.forderungen ?? ford, guthaben: vh.guthaben ?? guth,
+      opKonten: offen, hgImJahr, offeneRechnungen, verbindlichkeiten: vh.verbindlichkeiten ?? verb });
   }
   useEffect(() => { if (jahr >= 1900 && jahr <= 2200) rechnen(); }, [objekt, jahr]);
 
@@ -322,7 +328,7 @@ export function WegAbrechnungPage() {
     };
     rlTabelle(g);
     g.tabelle(['Position', 'Betrag'], [
-      ['Erhaltungsrücklage zum 31.12. laut Wirtschaftsplan (Soll)', geld(verm.ruecklage ?? 0)],
+      ['Erhaltungsrücklage zum 31.12. laut Wirtschaftsplan (Soll)', geld(verm.rlSoll ?? verm.ruecklage ?? 0)],
       ['   davon tatsächlich eingezahlt (Ist)', geld(verm.ruecklageIst ?? 0)],
       ['   davon von Eigentümern noch nicht gezahlt', geld(verm.ruecklageOffen ?? 0)],
       [`Zuführung ${jahr} laut Wirtschaftsplan (Soll)`, geld(verm.zufJahr ?? 0)],
@@ -488,7 +494,7 @@ export function WegAbrechnungPage() {
         <div className="kpi"><span>Ausgaben {jahr}</span><b className="neg">{eur(pos.reduce((a, p) => a + p.betrag, 0))}</b>
           <small className="muted">umlagefähig {eur(pos.filter((p) => p.umlagefaehig).reduce((a, p) => a + p.betrag, 0))} · nicht umlagefähig {eur(pos.filter((p) => !p.umlagefaehig).reduce((a, p) => a + p.betrag, 0))}</small></div>
         <div className="kpi"><span>Hausgeld Soll / Ist</span><b>{eur(erg.reduce((a, r) => a + r.soll, 0))}</b><small>gezahlt {eur(erg.reduce((a, r) => a + r.ist, 0))}</small></div>
-        <div className="kpi"><span>Erhaltungsrücklage 31.12.</span><b>{eur(verm.ruecklage ?? 0)}</b><small>Ist {eur(verm.ruecklageIst ?? 0)} · Zuführung {eur(verm.zufJahr ?? 0)}</small></div>
+        <div className="kpi"><span>Erhaltungsrücklage 31.12.</span><b>{eur(verm.rlSoll ?? verm.ruecklage ?? 0)}</b><small>Ist {eur(verm.ruecklageIst ?? 0)} · Zuführung {eur(verm.zufJahr ?? 0)}</small></div>
         <div className="kpi"><span>Summe Abrechnungsspitzen</span><b className={farbe(erg.reduce((a, r) => a + r.spitze, 0))}>{eur(erg.reduce((a, r) => a + r.spitze, 0))}</b></div>
       </div>
       {objekt !== '' && <AbschlussListe objekt={Number(objekt)} art="WEG" jahr={jahr} stand={stand} onJahr={setJahr}
@@ -585,16 +591,29 @@ export function WegAbrechnungPage() {
               : <RlEingabe wert={endeHand ? h!.ende : null} hand={endeHand} leer="eintragen" label={`Rücklage Endbestand laut Kontoauszug 31.12.${jahr}`} disabled={!!zu} onSave={sichern('ende')} />}</td></tr>
         </tbody></table>); })()}
         <table className="list"><tbody>
-          <tr><td>Erhaltungsrücklage laut Wirtschaftsplan (Soll)</td><td className="num"><b>{eur(verm.ruecklage ?? 0)}</b></td></tr>
-          <tr><td className="einzug">davon tatsächlich eingezahlt (Ist)</td><td className="num">{eur(verm.ruecklageIst ?? 0)}</td></tr>
-          <tr><td className="einzug">davon von Eigentümern noch nicht gezahlt</td><td className={'num' + ((verm.ruecklageOffen ?? 0) > 0.005 ? ' neg' : '')}>{eur(verm.ruecklageOffen ?? 0)}</td></tr>
-          <tr><td className="muted">Zuführung {jahr}: Soll / davon gezahlt</td><td className="num muted">{eur(verm.zufJahr ?? 0)} / {eur(verm.zufIstJahr ?? 0)}</td></tr>
-          {verm.sonderJahr ? <tr><td className="muted">Sonderzuführungen {jahr} (Konto 1260)</td><td className="num muted">{eur(verm.sonderJahr)}</td></tr> : null}
-          <tr><td className="muted">Entnahmen / Zinsen {jahr}</td><td className="num muted">{eur(verm.entnahmeJahr ?? 0)} / {eur(verm.zinsJahr ?? 0)}</td></tr>
-          {(verm.banken ?? []).map((b: Row) => <tr key={b.id}><td>Kontostand {b.name}</td><td className="num">{eur(Number(b.saldo))}</td></tr>)}
-          <tr><td>Offene Forderungen gegen Eigentümer</td><td className="num">{eur(verm.forderungen ?? 0)}</td></tr>
-          <tr><td>Guthaben von Eigentümern (Überzahlungen) <span className="muted small">(nur Info, steht nicht in der Abrechnung)</span></td><td className="num">{eur(verm.guthaben ?? 0)}</td></tr>
-          {verm.verbindlichkeiten ? <tr><td>Offene Rechnungen zum 31.12.{jahr} <span className="muted">(noch nicht bezahlt, zählen erst im Jahr der Zahlung)</span></td><td className="num">{eur(verm.verbindlichkeiten)}</td></tr> : null}
+          {(() => {
+            const vh: Record<string, number> = verm.vh ?? {};
+            const hf = (key: string, wert: number, label: string) => objekt === '' ? <>{eur(wert)}</>
+              : <RlEingabe wert={wert} hand={vh[key] !== undefined} label={label} disabled={!!zu} onSave={async (n) => {
+                await vermoegenHandSpeichern(Number(objekt), jahr, key, n);
+                setInfo(n === null ? 'Wert wieder wie berechnet.' : 'Wert von Hand gespeichert.'); setStand(stand + 1); rechnen(); }} />;
+            const rf = (f: RlFeld, wert: number, label: string) => objekt === '' ? <>{eur(wert)}</>
+              : <RlEingabe wert={wert} hand={verm.rlHand?.[f] != null} label={label} disabled={!!zu} onSave={async (n) => {
+                await feldSpeichern(Number(objekt), jahr, f, n); setInfo(n === null ? 'Wert der Rücklage wieder laut Buchungen.' : 'Wert der Rücklage von Hand gespeichert.'); setStand(stand + 1); rechnen(); }} />;
+            return <>
+          <tr><td>Erhaltungsrücklage laut Wirtschaftsplan (Soll)</td><td className="num"><b>{hf('rl_soll', verm.rlSoll ?? verm.ruecklage ?? 0, 'Vermögensbericht Rücklage Soll')}</b></td></tr>
+          <tr><td className="einzug">davon tatsächlich eingezahlt (Ist)</td><td className="num">{hf('rl_ist', verm.ruecklageIst ?? 0, 'Vermögensbericht Rücklage Ist')}</td></tr>
+          <tr><td className="einzug">davon von Eigentümern noch nicht gezahlt</td><td className="num">{hf('rl_offen', verm.ruecklageOffen ?? 0, 'Vermögensbericht Rücklage noch nicht gezahlt')}</td></tr>
+          <tr><td className="muted">Zuführung {jahr} (Soll)</td><td className="num">{rf('zufuehrung', verm.zufJahr ?? 0, `Vermögensbericht Zuführung ${jahr} Soll`)}</td></tr>
+          <tr><td className="muted einzug">davon gezahlt</td><td className="num">{hf('zuf_ist', verm.zufIstJahr ?? 0, `Vermögensbericht Zuführung ${jahr} gezahlt`)}</td></tr>
+          <tr><td className="muted">Sonderzuführungen {jahr} (Konto 1260)</td><td className="num">{rf('sonder', verm.sonderJahr ?? 0, `Vermögensbericht Sonderzuführungen ${jahr}`)}</td></tr>
+          <tr><td className="muted">Entnahmen {jahr}</td><td className="num">{rf('entnahme', verm.entnahmeJahr ?? 0, `Vermögensbericht Entnahmen ${jahr}`)}</td></tr>
+          <tr><td className="muted">Zinsen {jahr}</td><td className="num">{rf('zinsen', verm.zinsJahr ?? 0, `Vermögensbericht Zinsen ${jahr}`)}</td></tr>
+          {(verm.banken ?? []).map((b: Row) => <tr key={b.id}><td>Kontostand {b.name}</td><td className="num">{hf(`bank:${b.id}`, Number(b.saldo), `Vermögensbericht Kontostand ${b.name}`)}</td></tr>)}
+          <tr><td>Offene Forderungen gegen Eigentümer</td><td className="num">{hf('forderungen', verm.forderungen ?? 0, 'Vermögensbericht offene Forderungen')}</td></tr>
+          <tr><td>Guthaben von Eigentümern (Überzahlungen) <span className="muted small">(nur Info, steht nicht in der Abrechnung)</span></td><td className="num">{hf('guthaben', verm.guthaben ?? 0, 'Vermögensbericht Guthaben von Eigentümern')}</td></tr>
+          <tr><td>Offene Rechnungen zum 31.12.{jahr} <span className="muted">(noch nicht bezahlt, zählen erst im Jahr der Zahlung)</span></td><td className="num">{hf('verbindlichkeiten', verm.verbindlichkeiten ?? 0, 'Vermögensbericht offene Rechnungen')}</td></tr>
+            </>; })()}
         </tbody></table>
         {verm.hgImJahr === 0 && <p className="warn small">Für {jahr} sind keine Hausgeld-Sollstellungen angelegt. Zahlungen der Eigentümer erscheinen dann als Guthaben.
           Unter „Sollstellungen“ kannst du sie aus den Stammdaten erzeugen.</p>}

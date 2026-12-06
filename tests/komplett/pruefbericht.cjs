@@ -57,7 +57,7 @@ const { chromium } = require('playwright');
   await p.goto('http://localhost:5179/#/weg-abrechnung'); await p.waitForTimeout(2500);
   await p.locator('select').first().selectOption({ label: 'WEG Pruefhaus' }); await p.locator('select.jahr-wahl').first().selectOption('2025'); await p.waitForTimeout(3000);
   const t = await p.locator('body').innerText();
-  ok('Vermögensbericht nennt offene Rechnungen zum 31.12.2025', /Offene Rechnungen zum 31\.12\.2025[\s\S]{0,120}999,99/.test(t));
+  ok('Vermögensbericht nennt offene Rechnungen zum 31.12.2025', /Offene Rechnungen zum 31\.12\.2025/.test(t) && (await p.locator('input[aria-label="Vermögensbericht offene Rechnungen"]').first().inputValue()) === '999,99');
   ok('Keine Fehler in der Konsole', !errs.length, errs.join(' | ').slice(0, 300));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + (e?.message ?? e)); process.exit(1); });
