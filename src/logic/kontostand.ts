@@ -3,9 +3,11 @@
 // mit dem passenden Kontoumsatz, damit eine Zahlung nicht ein zweites Mal gebucht wird.
 //
 //   Stand laut Bank      = Stand 01.01. + alle Kontoumsätze im Zeitraum
-//   Stand laut Buchungen = Stand 01.01. + Buchungen an Kontoumsätzen + Buchungen ohne Kontoumsatz (außer „bar / ohne Bank“)
+//   Stand laut Buchungen = Stand 01.01. + Buchungen an Kontoumsätzen + alle Buchungen ohne Kontoumsatz, auch von Hand
+//                          erfasste („bar / ohne Bank“). Nur der Rücklage-Ausgleich (1261/1262, siehe ruecklage.ts) zählt nicht.
 //   Stand 01.01. kann je Bankkonto und Jahr von Hand eingegeben werden (siehe kontostart.ts)
-//   Differenz            = offene Umsätze + ignorierte Umsätze + Abweichungen − Buchungen ohne Kontoumsatz
+//   Differenz            = offene Umsätze + ignorierte Umsätze + Abweichungen − Buchungen ohne Kontoumsatz (auch bar)
+//   Wird eine Buchung ohne Kontoumsatz später mit einem Umsatz verbunden, zählt sie nur noch über den Umsatz (keine Doppelzählung).
 import { db, type Row } from '../db';
 import { buchungGesperrt, gesperrt, sperrText } from './abschluss';
 import { bankHand, bankStart, startLautUmsaetzen, startManuell } from './kontostart';
@@ -33,16 +35,17 @@ export async function saldoDatum(objekt: number): Promise<string | null> {
   return (await db.select('SELECT MIN(saldo_datum) AS d FROM bankkonten WHERE objekt_id = $1', [objekt]))[0]?.d ?? null;
 }
 
-/** Buchungen ohne Kontoumsatz (nicht bar, keine Splittbuchung) mit gleichem Betrag und nahem Datum zu einem offenen Umsatz */
+/** Buchungen ohne Kontoumsatz (auch von Hand als „bar / ohne Bank“ erfasste, keine Splittbuchung) mit gleichem Betrag und nahem Datum zu einem offenen Umsatz */
 export async function passendeBuchungen(u: Row): Promise<Row[]> {
   const k = (await db.select('SELECT objekt_id, saldo_datum FROM bankkonten WHERE id = $1', [u.bankkonto_id]))[0];
   if (!k?.objekt_id) return [];
   return db.select(`SELECT b.*, kk.nummer, kk.name AS konto, e.nummer AS einheit FROM buchungen b
       LEFT JOIN buchungskonten kk ON kk.id = b.buchungskonto_id LEFT JOIN einheiten e ON e.id = b.einheit_id
-    WHERE b.objekt_id = $1 AND b.bankumsatz_id IS NULL AND COALESCE(b.zahlweg, '') <> 'bar' AND b.aufteilung IS NULL
+    WHERE b.objekt_id = $1 AND b.bankumsatz_id IS NULL AND b.aufteilung IS NULL
+      AND NOT (COALESCE(b.zahlweg, '') = 'bar' AND COALESCE(kk.nummer, '') IN ('1261', '1262'))
       AND ABS(b.betrag - $2) < 0.005 AND ABS(julianday(b.datum) - julianday($3)) <= ${TAGE_SPIELRAUM}
       AND ($4 IS NULL OR b.datum > $4)
-    ORDER BY ABS(julianday(b.datum) - julianday($3)), b.id`, [k.objekt_id, Number(u.betrag), u.datum, k.saldo_datum ?? null]);
+    ORDER BY CASE WHEN COALESCE(b.zahlweg, '') = 'bar' THEN 1 ELSE 0 END, ABS(julianday(b.datum) - julianday($3)), b.id`, [k.objekt_id, Number(u.betrag), u.datum, k.saldo_datum ?? null]);
 }
 
 /** Offene Kontoumsätze der Liegenschaft mit gleichem Betrag und nahem Datum zu einer Buchung ohne Kontoumsatz */
@@ -102,7 +105,7 @@ export interface Kontostand {
   offen: Row[]; offenSumme: number;        // offene Kontoumsätze
   ignoriert: number; ignoriertSumme: number;
   abweichend: Row[]; abweichendSumme: number; // Umsatz ≠ Summe seiner Buchungen
-  bar: number; barSumme: number;
+  bar: number; barSumme: number;          // „bar / ohne Bank“ (von Hand), zählt im Stand laut Buchungen mit
   vorher: Row[]; vorherSumme: number;      // Buchungen vor Beginn der Kontoumsätze, zählen nur mit Stand 01.01. von Hand
   auszug: number | null;    // Kontostand laut Kontoauszug zum 31.12. (Kontoabgleich), nur wenn `bis` der 31.12. ist
   bankHand: boolean;        // mindestens ein Konto mit Kontostand laut Bank von Hand
@@ -147,8 +150,10 @@ export async function kontostand(objekt: number, jahr: number, monat = ''): Prom
   // Buchungen bis zum Saldotag stecken im Anfangssaldo. Mit einem Stand 01.01. von Hand zählen sie dagegen mit.
   const vorBeginn = (b: Row) => !!sd && String(b.datum) <= sd;
   const manuell = kz.some((k) => k.manuell !== null);
-  const vorher = manuell ? ohneAlle.filter((b) => vorBeginn(b) && b.zahlweg !== 'bar') : [];
-  const nachher = ohneAlle.filter((b) => !vorBeginn(b));
+  // Rücklage-Ausgleich („Differenz nachbuchen“ unter Rücklagen) ist eine Umbuchung ohne Geldfluss: zählt nie
+  const zaehlt = ohneAlle.filter((b) => !(b.zahlweg === 'bar' && ['1261', '1262'].includes(String(b.nummer ?? ''))));
+  const vorher = manuell ? zaehlt.filter((b) => vorBeginn(b)) : [];
+  const nachher = zaehlt.filter((b) => !vorBeginn(b));
   const ohne = nachher.filter((b) => b.zahlweg !== 'bar'), bar = nachher.filter((b) => b.zahlweg === 'bar');
   const offen = umsaetze.filter((u) => u.status === 'offen'), ign = umsaetze.filter((u) => u.status === 'ignoriert');
   const abweichend = umsaetze.filter((u) => u.status === 'zugeordnet' && Math.abs(r2(Number(u.gebucht ?? 0)) - r2(Number(u.betrag))) > 0.005);
@@ -157,7 +162,9 @@ export async function kontostand(objekt: number, jahr: number, monat = ''): Prom
   const ohneSumme = r2(ohne.reduce((a, b) => a + Number(b.betrag), 0));
   const startBuchungen = r2(kz.reduce((a, k) => a + k.startBuchungen, 0));
   const vorherSumme = r2(vorher.reduce((a, b) => a + Number(b.betrag), 0));
-  const buchungen = r2(startBuchungen + vorherSumme + gebuchtAnUmsatz + ohneSumme);
+  const barSumme = r2(bar.reduce((a, b) => a + Number(b.betrag), 0));
+  // Von Hand erfasste Buchungen („bar / ohne Bank“) zählen mit, damit sich der Stand auch ohne Kontoauszüge bewegt
+  const buchungen = r2(startBuchungen + vorherSumme + gebuchtAnUmsatz + ohneSumme + barSumme);
   const auszuege = kz.filter((k) => k.auszug !== null);
   return {
     von, bis, konten: kz, start, startBuchungen, manuell, bank, buchungen, differenz: r2(bank - buchungen),
@@ -165,7 +172,7 @@ export async function kontostand(objekt: number, jahr: number, monat = ''): Prom
     ohne, ohneSumme, offen, offenSumme: r2(offen.reduce((a, u) => a + Number(u.betrag), 0)),
     ignoriert: ign.length, ignoriertSumme: r2(ign.reduce((a, u) => a + Number(u.betrag), 0)),
     abweichend, abweichendSumme: r2(abweichend.reduce((a, u) => a + Number(u.betrag) - Number(u.gebucht ?? 0), 0)),
-    bar: bar.length, barSumme: r2(bar.reduce((a, b) => a + Number(b.betrag), 0)),
+    bar: bar.length, barSumme,
     vorher, vorherSumme,
     auszug: auszuege.length === kz.length ? r2(auszuege.reduce((a, k) => a + (k.auszug ?? 0), 0)) : null,
     bankHand: kz.some((k) => k.hand), stichtag,

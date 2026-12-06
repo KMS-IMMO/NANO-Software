@@ -8,12 +8,12 @@ import { logoPng } from '../components/logoPfade';
 import { SCHRIFT, pdfSchriftLaden, schriftEinbinden } from './pdfSchrift';
 import { summeTeile, zahlungText, zahlungVerrechnung, zahlungenBuendeln } from '../logic/zahlungGruppen';
 
-export interface Absender { name: string; strasse?: string; plz?: string; ort?: string; telefon?: string; email?: string; briefpapier?: Briefpapier | null; unterschrift?: Unterschrift | null; logo?: string | null }
+export interface Absender { name: string; strasse?: string; plz?: string; ort?: string; telefon?: string; email?: string; ustId?: string; briefpapier?: Briefpapier | null; unterschrift?: Unterschrift | null; logo?: string | null }
 
 export async function absender(): Promise<Absender> {
   await pdfSchriftLaden();
   const e = Object.fromEntries((await db.select('SELECT * FROM einstellungen')).map((r) => [r.schluessel, r.wert ?? '']));
-  return { name: e.firma_name || 'KMS Immobilien', strasse: e.firma_strasse, plz: e.firma_plz, ort: e.firma_ort, telefon: e.firma_telefon, email: e.firma_email,
+  return { name: e.firma_name || 'KMS Immobilien', strasse: e.firma_strasse, plz: e.firma_plz, ort: e.firma_ort, telefon: e.firma_telefon, email: e.firma_email, ustId: e.firma_ust_id,
     briefpapier: await briefpapierLaden().catch(() => null), unterschrift: await unterschriftLaden().catch(() => null), logo: await logoPng(1200).catch(() => null) };
 }
 
@@ -92,7 +92,7 @@ export class Brief {
     if (!bp || bp.kopfDrucken) {
       this.firmenkopf();
       d.setFont(SCHRIFT(), 'normal'); d.setFontSize(8.5); d.setTextColor(90);
-      const zeile = [this.abs.strasse, [this.abs.plz, this.abs.ort].filter(Boolean).join(' '), this.abs.telefon, this.abs.email].filter(Boolean).join(' · ');
+      const zeile = [this.abs.strasse, [this.abs.plz, this.abs.ort].filter(Boolean).join(' '), this.abs.telefon, this.abs.email, this.abs.ustId && `USt-IdNr. ${this.abs.ustId}`].filter(Boolean).join(' · ');
       if (zeile) d.text(zeile, 20, 25);
     }
     d.setFont(SCHRIFT(), 'normal'); d.setTextColor(90);
@@ -241,7 +241,7 @@ export class Brief {
     if (!bp || bp.kopfDrucken) {
       this.firmenkopf();
       d.setFont(SCHRIFT(), 'normal'); d.setFontSize(8.5); d.setTextColor(90);
-      const zeile = [this.abs.strasse, [this.abs.plz, this.abs.ort].filter(Boolean).join(' '), this.abs.telefon, this.abs.email].filter(Boolean).join(' · ');
+      const zeile = [this.abs.strasse, [this.abs.plz, this.abs.ort].filter(Boolean).join(' '), this.abs.telefon, this.abs.email, this.abs.ustId && `USt-IdNr. ${this.abs.ustId}`].filter(Boolean).join(' · ');
       if (zeile) d.text(zeile, 20, 25);
       if (!bp) y = 32;
     }

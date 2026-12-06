@@ -23,7 +23,7 @@ const { chromium } = require('playwright');
   // Umstellung beim ersten Laden
   const bp = await p.evaluate(async () => { const m = await import('/src/lib/briefpapier.ts'); const r = await m.briefpapierLaden(); return { name: r?.name, kopf: r?.kopfDrucken, unten: r?.unten, oben: r?.obenFolge, erste: r?.erste.slice(0, 23), folge: !!r?.folge }; });
   ok('Briefpapier im App-Design wird einmalig übernommen', bp.name === 'KMS-Briefpapier (App-Design)' && bp.erste === 'data:image/jpeg;base64,' && bp.folge && bp.kopf === false && bp.unten === 35, JSON.stringify(bp));
-  ok('Stand gespeichert', await wert('briefpapier_stand') === 'kms-app-a');
+  ok('Stand gespeichert', await wert('briefpapier_stand') === 'kms-app-a2');
   ok('Früheres Briefpapier gesichert', await wert('briefpapier_vorher_name') === 'Altes Briefpapier.pdf' && await wert('briefpapier_vorher_erste') === alt.url && await wert('briefpapier_vorher_kopf') === '1' && await wert('briefpapier_vorher_unten') === '30');
   // Nicht noch einmal: ein selbst gewähltes Briefpapier bleibt
   await p.evaluate(async () => { const { db } = await import('/src/db/index.ts'); await db.execute(`UPDATE einstellungen SET wert = 'Eigenes.pdf' WHERE schluessel = 'briefpapier_name'`); });
@@ -31,6 +31,17 @@ const { chromium } = require('playwright');
   await p.evaluate(async () => { const m = await import('/src/lib/briefpapier.ts?neustart=1'); await m.briefpapierLaden(); });
   ok('Umstellung nur einmal (eigene Wahl bleibt)', await wert('briefpapier_name') === 'Eigenes.pdf' && await wert('briefpapier_vorher_name') === 'Altes Briefpapier.pdf');
   await p.evaluate(async () => { const { db } = await import('/src/db/index.ts'); await db.execute(`UPDATE einstellungen SET wert = 'KMS-Briefpapier (App-Design)' WHERE schluessel = 'briefpapier_name'`); });
+  // Neuer Stand (USt-IdNr. statt Kleinunternehmer): altes App-Design wird aufgefrischt, eigenes Briefpapier bleibt
+  const setze = (k, v) => p.evaluate(async ([k, v]) => { const { db } = await import('/src/db/index.ts'); await db.execute(`UPDATE einstellungen SET wert = $2 WHERE schluessel = $1`, [k, v]); }, [k, v]);
+  await setze('briefpapier_stand', 'kms-app-a'); await setze('briefpapier_erste', 'data:image/jpeg;base64,ALT');
+  await p.evaluate(async () => { const m = await import('/src/lib/briefpapier.ts?neustart=2'); await m.briefpapierLaden(); });
+  ok('App-Design mit USt-IdNr. aufgefrischt', await wert('briefpapier_stand') === 'kms-app-a2' && (await wert('briefpapier_erste')).length > 1000 && await wert('briefpapier_name') === 'KMS-Briefpapier (App-Design)');
+  await setze('briefpapier_stand', 'kms-app-a'); await setze('briefpapier_name', 'Eigenes.pdf'); await setze('briefpapier_erste', 'data:image/jpeg;base64,EIGEN');
+  await p.evaluate(async () => { const m = await import('/src/lib/briefpapier.ts?neustart=3'); await m.briefpapierLaden(); });
+  ok('Eigenes Briefpapier bleibt beim neuen Stand', await wert('briefpapier_erste') === 'data:image/jpeg;base64,EIGEN' && await wert('briefpapier_stand') === 'kms-app-a2');
+  await p.evaluate(async () => { const m = await import('/src/lib/briefpapier.ts?neustart=4'); const { db } = await import('/src/db/index.ts');
+    await db.execute(`UPDATE einstellungen SET wert = $1 WHERE schluessel = 'briefpapier_name'`, [m.APP_NAME]); await m.appBriefpapierSetzen(); });
+  ok('Umsatzsteuer-ID hinterlegt', await wert('firma_ust_id') === 'DE369458417', await wert('firma_ust_id'));
 
   // PDFs: Brief, Liste, Bericht. Schrift Arial eingebettet, Text mit Umlauten lesbar
   const pdfs = await p.evaluate(async () => {

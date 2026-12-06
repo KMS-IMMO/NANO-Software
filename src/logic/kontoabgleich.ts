@@ -108,7 +108,7 @@ export async function kontoabgleich(objekt: number, jahr: number): Promise<Konto
       const kand = (await db.select(`SELECT b.id, b.datum, b.betrag, b.einheit_id, COALESCE(b.text, '') AS text, COALESCE(kk.nummer || ' ' || kk.name, '') AS konto, COALESCE(e.nummer, '') AS einheit
           FROM buchungen b LEFT JOIN buchungskonten kk ON kk.id = b.buchungskonto_id LEFT JOIN einheiten e ON e.id = b.einheit_id
           WHERE b.objekt_id = $1 AND b.bankumsatz_id IS NULL AND b.rechnung_id IS NULL AND b.datum BETWEEN $2 AND $3
-            AND COALESCE(b.zahlweg, '') <> 'bar' AND ($4 IS NULL OR b.datum > $4) ORDER BY b.id DESC`, [objekt, von, bis, k.saldo_datum ?? null]));
+            AND NOT (COALESCE(b.zahlweg, '') = 'bar' AND COALESCE(kk.nummer, '') IN ('1261', '1262')) AND ($4 IS NULL OR b.datum > $4) ORDER BY b.id DESC`, [objekt, von, bis, k.saldo_datum ?? null]));
       const einzeln = kand.filter((x) => Math.abs(Number(x.betrag) - differenz) < 0.005);
       const gruppen = new Map<string, Row[]>();
       for (const x of kand) { const g = `${x.datum}|${x.einheit_id ?? ''}`; gruppen.set(g, [...(gruppen.get(g) ?? []), x]); }

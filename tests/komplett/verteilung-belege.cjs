@@ -64,6 +64,13 @@ const { chromium } = require('playwright');
   ok('Wasserzähler nur bei B2', /300,00/.test(z2) && (z2.match(/–/g) ?? []).length >= 2, z2);
   const summe = txt(await p.locator('.abr-uebersicht table.belege tr.abr-anteil-summe').first().innerText());
   ok('Ergibt je Einheit 400 / 600 / 300 wie die Abrechnung', /400,00.*600,00.*300,00/.test(summe), summe);
+  // Summen stehen genau unter ihren Spalten (rechte Kante wie Kopf und Belegzeilen)
+  const kanten = await p.locator('.abr-uebersicht table.belege').first().evaluate((t) => {
+    const r = (row) => [...row.children].map((c) => Math.round(c.getBoundingClientRect().right));
+    const k = r(t.querySelector('thead tr')), z = r(t.querySelector('tbody tr')), s = r(t.querySelector('tfoot tr.abr-anteil-summe'));
+    return { k: k.slice(-4, -1), z: z.slice(-4, -1), s: s.slice(-4, -1), breit: Math.round(t.querySelector('tfoot').getBoundingClientRect().width), tab: Math.round(t.getBoundingClientRect().width) };
+  });
+  ok('Summenzeile bündig unter den Einheitenspalten', JSON.stringify(kanten.k) === JSON.stringify(kanten.s) && JSON.stringify(kanten.z) === JSON.stringify(kanten.s) && kanten.breit === kanten.tab, JSON.stringify(kanten));
   const abg = txt(await p.locator('.abr-abgleich').first().innerText());
   ok('Abgleich: alles stimmt', /Jedes Konto stimmt/.test(abg) && await p.locator('.abr-abgleich.ok').count() > 0, abg);
   await bild('verteilung-belege-weg.png');

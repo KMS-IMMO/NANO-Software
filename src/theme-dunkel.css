@@ -92,14 +92,13 @@ html[data-theme="dunkel"] .bf-zeile.alle, html[data-theme="dunkel"] .einheit-zei
 html[data-theme="dunkel"] .erin-kopf { background: linear-gradient(120deg, #2a241c, #1d1f22 60%); border-color: var(--line); }
 html[data-theme="dunkel"] .osa-plan { background: linear-gradient(180deg, #24211c 0%, #1b1d20 60%); }
 html[data-theme="dunkel"] .osa-kpis .osa-kpi { background: #221f1a; }
-html[data-theme="dunkel"] .osa-ki { background: #182224; border-color: #24383a; }
 html[data-theme="dunkel"] .abschluss-unten { background: linear-gradient(120deg, #2a241c, #1b1d20 70%); border-color: #4a3d2b; }
 html[data-theme="dunkel"] .abschluss-unten.zu { background: linear-gradient(120deg, #13261a, #1b1d20 70%); border-color: #24563a; }
 html[data-theme="dunkel"] .board-spalte, html[data-theme="dunkel"] .kal-tag.leer, html[data-theme="dunkel"] .dok-ansicht .dok-bild { background: #17181b; border-color: var(--line); }
 html[data-theme="dunkel"] .notiz { background: #26231a; border-color: #4a422a; }
 html[data-theme="dunkel"] .bank-verbunden { background: #14221a; border-color: #24563a; }
 html[data-theme="dunkel"] .ichat-blase { background: #26282c; }
-html[data-theme="dunkel"] .ki-msg.fehler, html[data-theme="dunkel"] tr.frist-ueber td { background: rgba(255,46,69,.12); border-color: rgba(255,46,69,.3); }
+html[data-theme="dunkel"] tr.frist-ueber td { background: rgba(255,46,69,.12); border-color: rgba(255,46,69,.3); }
 html[data-theme="dunkel"] .objhead .thumb, html[data-theme="dunkel"] .thumb-s, html[data-theme="dunkel"] .oside-thumb { background: linear-gradient(135deg, #3a3128, #22201c); color: var(--accent-dark); }
 html[data-theme="dunkel"] .vertrag-symbol.da, html[data-theme="dunkel"] .erin-chip, html[data-theme="dunkel"] .auszug-ico, html[data-theme="dunkel"] .krad-tag { background: var(--accent-soft); color: var(--accent-dark); border-color: rgba(200,149,90,.35); }
 html[data-theme="dunkel"] .bf-haken { background: #141518; border-color: #4a4d53; }

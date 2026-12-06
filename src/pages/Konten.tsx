@@ -16,7 +16,6 @@ import type { Row } from '../db';
 import { oeffnen } from '../lib/dateien';
 import { SCHLUESSEL, einheitLabel, kontoOptions } from '../db/labels';
 import { DATEV_EINST } from '../logic/datev';
-import { KiKarte } from '../components/KiKarte';
 
 const haken = (v: any) => (v ? '✓' : '');
 /** Konten, deren Nummer das Programm fest verwendet (Rücklage, Sollstellungen, Heizkosten, Bankgebühren) */
@@ -107,6 +106,7 @@ const EINST: [string, string][] = [
   ['firma_ort', 'Ort'],
   ['firma_telefon', 'Telefon'],
   ['firma_email', 'E-Mail'],
+  ['firma_ust_id', 'Umsatzsteuer-ID (USt-IdNr.)'],
   ['mahnung_gebuehr_1', 'Gebühr Zahlungserinnerung (€)'],
   ['mahnung_gebuehr_2', 'Gebühr 1. Mahnung (€)'],
   ['mahnung_gebuehr_3', 'Gebühr 2. Mahnung (€) – bei Mietern höchstens 2,50 € je Mahnung (nur tatsächlicher Aufwand), bei Eigentümern nur mit Beschluss'],
@@ -146,7 +146,6 @@ export function EinstellungenPage() {
       <BriefpapierKarte />
       <UnterschriftKarte />
       <VorlagenKarte />
-      <KiKarte />
       <MehrplatzKarte />
       {!mehrplatz.aktiv && <SicherheitKarte />}
       <section className="card">
