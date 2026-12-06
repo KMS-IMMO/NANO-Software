@@ -23,7 +23,8 @@ import { direktHinweis, eigeneSchluessel, kostenErmitteln, nichtVerteilteKosten,
 import { Brief, EIGENTUEMER_HINWEIS, GRUEN, HINWEIS_35A_VERMIETER, ROT, absender, dDatum, eigentuemerGruppen, geld, saldoZelle } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { WerteJeEinheit } from '../components/WerteJeEinheit';
-import { auszugSpeichern, ruecklageAbgleich, ruecklageJahr, type RuecklageAuszug } from '../logic/ruecklage';
+import { auszugSpeichern, feldSpeichern, ruecklageAbgleich, ruecklageJahr, type RlFeld, type RuecklageAuszug } from '../logic/ruecklage';
+import { RlEingabe } from '../components/RlEingabe';
 import { BetragFeld } from '../components/BetragFeld';
 import { betragLesen } from '../logic/kontostart';
 import { HEIZ_HINWEIS, heizkostenOhneMessung, nkBerechnen } from '../logic/nebenkosten';
@@ -174,7 +175,7 @@ export function WegAbrechnungPage() {
     const ende = `${jahr}-12-31`;
     const rl = await ruecklageJahr(Number(objekt), jahr);
     const rlAb = await ruecklageAbgleich(Number(objekt), jahr);
-    const zufJahr = res.reduce((a, r) => a + r.ruecklageSoll, 0);
+    const zufJahr = rl.hand.zufuehrung ?? res.reduce((a, r) => a + r.ruecklageSoll, 0);
     const banken = await db.select(`SELECT b.*, b.anfangssaldo + COALESCE((SELECT SUM(u.betrag) FROM bankumsaetze u WHERE u.bankkonto_id = b.id
       AND u.datum <= $2 AND (b.saldo_datum IS NULL OR u.datum > b.saldo_datum)), 0) AS saldo FROM bankkonten b WHERE b.objekt_id = $1`, [objekt, ende]);
     // Offene Posten zum Stichtag: Soll bis 31.12. fällig, Zahlungen bis 31.12. gebucht. Je Eigentümer und Einheit saldiert,
@@ -237,7 +238,7 @@ export function WegAbrechnungPage() {
     const einSumme = r2(einnahmen.reduce((a, x) => a + Number(x.betrag), 0));
     setOhnePosten(await zahlungenOhnePosten(Number(objekt), jahr));
     setSpaet(await spaeteHandzahlungen(Number(objekt), jahr));
-    setVerm({ einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rl.bestandIst, ruecklageOffen: rl.offen, zufIstJahr: rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlAuszug: rlAb.auszug.ende, rlAuszugDatum: rlAb.auszug.endeDatum, rlAuszugDiff: rlAb.endeDiff, rlKonto: rlAb.auszug, banken,
+    setVerm({ einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rl.bestandIst, ruecklageOffen: rl.offen, zufIstJahr: rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlHand: rl.hand, rlAuszug: rlAb.auszug.ende, rlAuszugDatum: rlAb.auszug.endeDatum, rlAuszugDiff: rlAb.endeDiff, rlKonto: rlAb.auszug, banken,
       forderungen: r2(offen.filter((z) => z.saldo > 0).reduce((a, z) => a + z.saldo, 0)),
       guthaben: r2(offen.filter((z) => z.saldo < 0).reduce((a, z) => a - z.saldo, 0)),
       opKonten: offen, hgImJahr, offeneRechnungen,
@@ -561,17 +562,28 @@ export function WegAbrechnungPage() {
         <div className="card-head"><h2>Vermögensbericht zum 31.12.{jahr}</h2></div>
         {objekt !== '' && <RuecklageKontostand key={`${objekt}-${jahr}-${stand}-${verm.rlKonto?.anfang}-${verm.rlKonto?.ende}-${verm.rlKonto?.endeDatum}`} objekt={Number(objekt)} jahr={jahr} auszug={verm.rlKonto} gesperrt={!!zu}
           onSaved={(t) => { setInfo(t); setStand(stand + 1); rechnen(); }} />}
-        {(() => { const st = verm.rlStart ?? 0, en = verm.ruecklage ?? 0, d = r2(en - st); return (
-        <table className="list" style={{ marginBottom: 16 }}><thead><tr><th>Erhaltungsrücklage {jahr}: Kontrolle laut Buchungen</th><th className="num">Betrag</th></tr></thead><tbody>
-          <tr><td>Anfangsbestand 01.01.{jahr}</td><td className="num"><b>{eur(st)}</b></td></tr>
-          <tr><td className="einzug">+ Zuführung {jahr} laut Wirtschaftsplan</td><td className="num">{eur(verm.zufJahr ?? 0)}</td></tr>
-          {verm.sonderJahr ? <tr><td className="einzug">+ Sonderzuführungen {jahr} (Konto 1260)</td><td className="num">{eur(verm.sonderJahr)}</td></tr> : null}
-          <tr><td className="einzug">− Entnahmen {jahr} (Konto 1261)</td><td className="num">{eur(-(verm.entnahmeJahr ?? 0))}</td></tr>
-          <tr><td className="einzug">+ Zinserträge {jahr} (Konto 1262)</td><td className="num">{eur(verm.zinsJahr ?? 0)}</td></tr>
+        {(() => {
+          const st = verm.rlStart ?? 0, en = verm.ruecklage ?? 0, d = r2(en - st), h: RuecklageAuszug | undefined = verm.rlHand;
+          const sichern = (f: RlFeld) => async (n: number | null) => {
+            await feldSpeichern(Number(objekt), jahr, f, n);
+            setInfo(n === null ? 'Wert der Rücklage wieder laut Buchungen.' : 'Wert der Rücklage von Hand gespeichert.'); setStand(stand + 1); rechnen();
+          };
+          const feld = (f: RlFeld, wert: number, text: string) => objekt === ''
+            ? <>{eur(wert)}</> : <RlEingabe wert={wert} hand={f === 'anfang' ? h?.anfang != null : h?.[f as 'zufuehrung'] != null} label={text} disabled={!!zu} onSave={sichern(f)} />;
+          const endeHand = h?.ende != null && h.endeDatum === `${jahr}-12-31`;
+          return (
+        <table className="list rl-kontrolle" style={{ marginBottom: 16 }}><thead><tr><th>Erhaltungsrücklage {jahr}: Kontrolle laut Buchungen <span className="muted small">(jeder Wert lässt sich von Hand überschreiben)</span></th><th className="num">Betrag</th></tr></thead><tbody>
+          <tr><td>Anfangsbestand 01.01.{jahr}</td><td className="num"><b>{feld('anfang', st, `Rücklage Anfangsbestand 01.01.${jahr}`)}</b></td></tr>
+          <tr><td className="einzug">+ Zuführung {jahr} laut Wirtschaftsplan</td><td className="num">{feld('zufuehrung', verm.zufJahr ?? 0, `Rücklage Zuführung ${jahr}`)}</td></tr>
+          <tr><td className="einzug">+ Sonderzuführungen {jahr} (Konto 1260)</td><td className="num">{feld('sonder', verm.sonderJahr ?? 0, `Rücklage Sonderzuführungen ${jahr}`)}</td></tr>
+          <tr><td className="einzug">− Entnahmen {jahr} (Konto 1261)</td><td className="num">{feld('entnahme', -(verm.entnahmeJahr ?? 0), `Rücklage Entnahmen ${jahr}`)}</td></tr>
+          <tr><td className="einzug">+ Zinserträge {jahr} (Konto 1262)</td><td className="num">{feld('zinsen', verm.zinsJahr ?? 0, `Rücklage Zinserträge ${jahr}`)}</td></tr>
           <tr><td>Endbestand 31.12.{jahr}</td><td className="num"><b>{eur(en)}</b></td></tr>
           <tr><td><b>Veränderung im Jahr ({d >= 0 ? 'Zunahme' : 'Abnahme'})</b></td><td className={'num ' + (d >= 0 ? 'pos' : 'neg')}><b>{d > 0 ? '+' : ''}{eur(d)}</b></td></tr>
-          {verm.rlAuszug != null ? <tr><td>Endbestand laut Kontoauszug vom {dDatum(verm.rlAuszugDatum)}</td><td className={'num ' + (Math.abs(verm.rlAuszugDiff ?? 0) < 0.005 ? 'pos' : 'neg')}>{eur(verm.rlAuszug)} {Math.abs(verm.rlAuszugDiff ?? 0) < 0.005 ? '✓ stimmt überein' : `(Differenz ${eur(verm.rlAuszugDiff)})`}</td></tr>
-            : <tr><td className="muted">Endbestand laut Kontoauszug</td><td className="num muted">noch nicht eingetragen (unter Rücklagen)</td></tr>}
+          <tr><td>Endbestand laut Kontoauszug {endeHand || verm.rlAuszug == null ? `31.12.${jahr}` : `vom ${dDatum(verm.rlAuszugDatum)}`}
+            {verm.rlAuszug != null && <div className={'small ' + (Math.abs(r2(verm.rlAuszug - en)) < 0.005 ? 'pos' : 'neg')}>{Math.abs(r2(verm.rlAuszug - en)) < 0.005 ? '✓ stimmt mit dem Endbestand überein' : `Differenz zum Endbestand ${eur(r2(verm.rlAuszug - en))}`}</div>}</td>
+            <td className="num">{objekt === '' ? (verm.rlAuszug != null ? eur(verm.rlAuszug) : '–')
+              : <RlEingabe wert={endeHand ? h!.ende : null} hand={endeHand} leer="eintragen" label={`Rücklage Endbestand laut Kontoauszug 31.12.${jahr}`} disabled={!!zu} onSave={sichern('ende')} />}</td></tr>
         </tbody></table>); })()}
         <table className="list"><tbody>
           <tr><td>Erhaltungsrücklage laut Wirtschaftsplan (Soll)</td><td className="num"><b>{eur(verm.ruecklage ?? 0)}</b></td></tr>

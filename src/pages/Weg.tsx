@@ -13,7 +13,8 @@ import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
 import { personLabel } from '../db/labels';
 import { Eye, FileDown, Percent } from 'lucide-react';
 import { OsaPlanVorschlag } from '../components/OsaPlanVorschlag';
-import { differenzBuchen, ruecklageAbgleich, ruecklageJahr, ruecklageJahre } from '../logic/ruecklage';
+import { differenzBuchen, feldSpeichern, ruecklageAbgleich, ruecklageJahr, ruecklageJahre, type RlFeld } from '../logic/ruecklage';
+import { RlEingabe } from '../components/RlEingabe';
 import { RuecklageAuszugDialog } from '../components/RuecklageAuszugDialog';
 import { useNavigate } from 'react-router-dom';
 import { DatumFeld, JahrWahl } from '../components/DatumFeld';
@@ -198,6 +199,19 @@ export function RuecklagenTab({ objektId }: { objektId: number }) {
   }
 
   const a = g?.auszug;
+  /** Wert in der Spalte „laut Kontoauszug“ von Hand speichern (null = wieder leer, also nur laut Buchungen) */
+  const sichern = (f: RlFeld) => async (n: number | null) => {
+    setFehler('');
+    try { await feldSpeichern(objektId, jahr, f, n); setInfo(n === null ? 'Eingabe gelöscht, es gilt wieder der Wert laut Buchungen.' : 'Von Hand gespeichert. Der Wert gilt so auch in der Jahresabrechnung.'); await load(); }
+    catch (e: any) { setFehler(String(e?.message ?? e)); }
+  };
+  const handZelle = (f: 'zufuehrung' | 'sonder' | 'entnahme' | 'zinsen', text: string, buchungen: number) => {
+    const w = a?.[f] ?? null, anzeige = w === null ? null : f === 'entnahme' ? -w : w;
+    return <>
+      <td className="num"><RlEingabe wert={anzeige} hand={w !== null} leer="–" label={`${text} laut Kontoauszug ${jahr}`} onSave={sichern(f)} /></td>
+      <td className={'num ' + (anzeige === null ? '' : Math.abs(anzeige - buchungen) < 0.005 ? 'pos' : 'neg')}>{anzeige === null ? '' : eur(Math.round((anzeige - buchungen) * 100) / 100)}</td>
+    </>;
+  };
   const stimmt = g?.endeDiff !== null && g?.endeDiff !== undefined && Math.abs(g.endeDiff) < 0.005;
   const diffKlasse = (d: number | null | undefined) => (d === null || d === undefined ? '' : Math.abs(d) < 0.005 ? 'pos' : 'neg');
   const vorjahrEnde = jahre.find((x) => x.jahr === jahr - 1);
@@ -238,16 +252,19 @@ export function RuecklagenTab({ objektId }: { objektId: number }) {
             <thead><tr><th>Position</th><th className="num">laut Buchungen</th><th className="num">laut Kontoauszug</th><th className="num">Differenz</th></tr></thead>
             <tbody>
               <tr className="rl-auszug-zeile"><td>Anfangsbestand 01.01.{jahr}</td><td className="num">{eur(g.anfangBuchungen)}</td>
-                <td className="num">{a?.anfang !== null && a ? <>{eur(a.anfang)}<span className="rl-hand">von Hand</span></> : <span className="muted">–</span>}</td>
+                <td className="num"><RlEingabe wert={a?.anfang ?? null} hand={a?.anfang != null} leer="–" label={`Anfangsbestand 01.01.${jahr} laut Kontoauszug`} onSave={sichern('anfang')} /></td>
                 <td className={'num ' + diffKlasse(g.anfangDiff)}>{g.anfangDiff === null ? '' : eur(g.anfangDiff)}</td></tr>
               {g.uebernahme ? <tr><td>+ Übernahmebestand ({datum(basis.stichtag)})</td><td className="num">{eur(g.uebernahme)}</td><td /><td /></tr> : null}
               <tr><td>+ Zuführungen gezahlt (Hausgeld-Anteil)<div className="muted small">Soll {eur(g.zufuehrung)}{Math.abs(g.zufuehrung - g.zufuehrungIst) > 0.005 ? `, offen ${eur(g.zufuehrung - g.zufuehrungIst)}` : ''}</div></td>
-                <td className="num">{eur(g.zufuehrungIst)}</td><td className="num muted">–</td><td /></tr>
-              {g.sonder ? <tr><td>+ Sonderzuführungen (Konto 1260)</td><td className="num">{eur(g.sonder)}</td><td className="num muted">–</td><td /></tr> : null}
-              <tr><td>+ Zinsen (Konto 1262)</td><td className="num">{eur(g.zinsen)}</td><td className="num muted">–</td><td /></tr>
-              <tr><td>− Entnahmen (Konto 1261)</td><td className={'num' + (g.entnahme ? ' neg' : '')}>{eur(-g.entnahme)}</td><td className="num muted">–</td><td /></tr>
+                <td className="num">{eur(g.zufuehrungIst)}</td>{handZelle('zufuehrung', 'Zuführungen', g.zufuehrungIst)}</tr>
+              <tr><td>+ Sonderzuführungen (Konto 1260)</td><td className="num">{eur(g.sonder)}</td>{handZelle('sonder', 'Sonderzuführungen', g.sonder)}</tr>
+              <tr><td>+ Zinsen (Konto 1262)</td><td className="num">{eur(g.zinsen)}</td>{handZelle('zinsen', 'Zinsen', g.zinsen)}</tr>
+              <tr><td>− Entnahmen (Konto 1261)</td><td className={'num' + (g.entnahme ? ' neg' : '')}>{eur(-g.entnahme)}</td>{handZelle('entnahme', 'Entnahmen', -g.entnahme)}</tr>
               <tr className="sum"><td>= Endbestand {bisText}</td><td className="num">{eur(g.endeBuchungen)}</td>
-                <td className="num">{a?.ende !== null && a ? eur(a.ende) : '–'}</td><td className={'num ' + diffKlasse(g.endeDiff)}>{g.endeDiff === null ? '' : eur(g.endeDiff)}</td></tr>
+                <td className="num">{a?.ende != null && a.endeDatum && !a.endeDatum.endsWith('-12-31')
+                  ? <>{eur(a.ende)}<div className="muted small">Auszug vom {datum(a.endeDatum)}</div></>
+                  : <RlEingabe wert={a?.ende ?? null} hand={a?.ende != null} leer="–" label={`Endbestand 31.12.${jahr} laut Kontoauszug`} onSave={sichern('ende')} />}</td>
+                <td className={'num ' + diffKlasse(g.endeDiff)}>{g.endeDiff === null ? '' : eur(g.endeDiff)}</td></tr>
               <tr><td className="muted">Rücklage je MEA{meaGes ? ` (${num(meaGes, 0)} MEA)` : ''}</td><td className="num muted">{meaGes ? eur(g.endeBuchungen / meaGes) : '–'}</td>
                 <td className="num muted">{meaGes && a?.ende !== null && a ? eur(a.ende / meaGes) : ''}</td><td /></tr>
             </tbody>
