@@ -104,6 +104,7 @@ export function WegAbrechnungPage() {
   const [pos, setPos] = useState<Position[]>([]);
   const [erg, setErg] = useState<Einzel[]>([]);
   const [verm, setVerm] = useState<Row>({});
+  const ueberzahlt: Row[] = ((verm.opKonten ?? []) as Row[]).filter((z) => Number(z.saldo) < -0.005);
   const [info, setInfo] = useState('');
   const [einheiten, setEinheiten] = useState<Row[]>([]);
   const [stand, setStand] = useState(0);
@@ -337,17 +338,13 @@ export function WegAbrechnungPage() {
       [`Zinserträge ${jahr}`, geld(verm.zinsJahr ?? 0)],
       ...(verm.banken ?? []).map((b: Row) => [`Kontostand ${b.name} (${b.iban ?? ''})`, geld(Number(b.saldo))]),
       ['Offene Forderungen gegen Eigentümer', geld(verm.forderungen ?? 0)],
-      ['Guthaben von Eigentümern (Überzahlungen)', geld(verm.guthaben ?? 0)],
+      // Guthaben von Eigentümern (Überzahlungen) steht bewusst nicht im PDF, nur als Info in NEOSS
       ...(verm.verbindlichkeiten ? [[`Offene Rechnungen zum 31.12.${jahr} (noch nicht bezahlt, nicht in der Abrechnung)`, geld(verm.verbindlichkeiten)]] : []),
     ]);
     const orl: Row[] = verm.offeneRechnungen ?? [];
     if (orl.length) { g.platz(30); g.absatz(`Offene Rechnungen zum 31.12.${jahr} (werden im Jahr der Zahlung abgerechnet)`, 1); }
     if (orl.length) g.tabelle(['Datum', 'Rechnung', 'Konto', 'Betrag'],
       orl.map((x) => [dDatum(x.datum), [x.firma, x.rechnungsnr].filter(Boolean).join(', ') || `Rechnung ${x.id}`, [x.nummer, x.konto].filter(Boolean).join(' '), geld(Number(x.betrag))]), undefined, 3);
-    const opk: Row[] = verm.opKonten ?? [];
-    if (opk.length) { g.platz(30); g.absatz(`Offene Hausgeld-Forderungen und Guthaben je Eigentümer zum 31.12.${jahr}`, 1); }
-    if (opk.length) g.tabelle(['Einheit', 'Eigentümer', 'Soll bis 31.12.', 'gezahlt', 'Forderung / Guthaben'],
-      opk.map((z) => [z.einheit, z.name, geld(z.soll), geld(z.ist), saldoZelle(z.saldo, z.saldo > 0 ? geld(z.saldo) : `Guthaben ${geld(-z.saldo)}`)]), undefined, 2);
     g.gruss();
     if (!gesamt) await speichern(g.seitenzahlen().bytes(), `Gesamtabrechnung und Vermögensbericht ${jahr}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     // Einzelabrechnungen: Seite 1 Ergebnis auf einen Blick, dann Kosten nach Gruppen, dann Schlüssel erklärt und Rücklage
@@ -510,6 +507,8 @@ export function WegAbrechnungPage() {
           { ok: !nichtVerteilt.length, sperrt: true, text: 'Alle Kosten sind vollständig verteilt', hinweis: nichtVerteilt.length ? `Nicht verteilt: ${nichtVerteilt.map((x) => `${x.name} ${eur(x.rest)}`).join(', ')}` : undefined },
           { ok: !spaet.length, sperrt: false, text: `Von Hand bezahlte Posten ${jahr} sind im Jahr ${jahr} datiert`,
             hinweis: spaet.length ? `${spaet.length} Zahlungen mit Datum nach dem 31.12.${jahr}. Sie zählen deshalb zum Stichtag als offen. Siehe Karte „Als bezahlt gebucht, aber nach dem Stichtag datiert“.` : undefined },
+          { ok: !ueberzahlt.length, sperrt: false, text: 'Keine Überzahlungen von Eigentümern gebucht',
+            hinweis: ueberzahlt.length ? `Info: Überzahlung bei ${ueberzahlt.map((z) => `${z.einheit} ${z.name} ${eur(-z.saldo)}`).join(', ')}. Steht nicht in der Abrechnung, nur hier zur Info.` : undefined },
           { ok: !ohnePosten.length, sperrt: false, text: 'Alle Hausgeldzahlungen sind offenen Posten zugeordnet',
             hinweis: ohnePosten.length ? `${ohnePosten.length === 1 ? "1 Zahlung" : `${ohnePosten.length} Zahlungen`} ohne offenen Posten: ${ohnePosten.slice(0, 3).map((z) => `${datum(z.datum)} ${z.gegenpartei} ${eur(z.betrag)} (${z.grund})`).join('; ')}. Siehe Karte „Zahlungen ohne offenen Posten“.` : undefined },
         ]}
@@ -612,12 +611,14 @@ export function WegAbrechnungPage() {
           <tr><td className="muted">Zinsen {jahr}</td><td className="num">{rf('zinsen', verm.zinsJahr ?? 0, `Vermögensbericht Zinsen ${jahr}`)}</td></tr>
           {(verm.banken ?? []).map((b: Row) => <tr key={b.id}><td>Kontostand {b.name}</td><td className="num">{hf(`bank:${b.id}`, Number(b.saldo), `Vermögensbericht Kontostand ${b.name}`)}</td></tr>)}
           <tr><td>Offene Forderungen gegen Eigentümer</td><td className="num">{hf('forderungen', verm.forderungen ?? 0, 'Vermögensbericht offene Forderungen')}</td></tr>
-          <tr><td>Guthaben von Eigentümern (Überzahlungen)</td><td className="num">{hf('guthaben', verm.guthaben ?? 0, 'Vermögensbericht Guthaben von Eigentümern')}</td></tr>
+          <tr><td>Guthaben von Eigentümern (Überzahlungen) <span className="muted small">(nur Info, steht nicht in der Abrechnung)</span></td><td className="num">{hf('guthaben', verm.guthaben ?? 0, 'Vermögensbericht Guthaben von Eigentümern')}</td></tr>
           <tr><td>Offene Rechnungen zum 31.12.{jahr} <span className="muted">(noch nicht bezahlt, zählen erst im Jahr der Zahlung)</span></td><td className="num">{hf('verbindlichkeiten', verm.verbindlichkeiten ?? 0, 'Vermögensbericht offene Rechnungen')}</td></tr>
             </>; })()}
         </tbody></table>
         {verm.hgImJahr === 0 && <p className="warn small">Für {jahr} sind keine Hausgeld-Sollstellungen angelegt. Zahlungen der Eigentümer erscheinen dann als Guthaben.
           Unter „Sollstellungen“ kannst du sie aus den Stammdaten erzeugen.</p>}
+        {ueberzahlt.length > 0 && <p className="info small">Info: Überzahlung gebucht bei {ueberzahlt.map((z) => `${z.einheit} ${z.name} (Guthaben ${eur(-z.saldo)})`).join(', ')}.
+          Das steht nur hier in NEOSS, nicht in der Abrechnung und nicht im PDF.</p>}
         <OpAufstellung konten={verm.opKonten ?? []} jahr={jahr} />
       </section>
       {objekt !== '' && o && <AbschlussKarte unten objekt={Number(objekt)} jahr={jahr} art="WEG" stand={stand} ordner={[o.name, 'WEG-Jahresabrechnung', String(jahr)]}
@@ -628,6 +629,8 @@ export function WegAbrechnungPage() {
           { ok: !nichtVerteilt.length, sperrt: true, text: 'Alle Kosten sind vollständig verteilt', hinweis: nichtVerteilt.length ? `Nicht verteilt: ${nichtVerteilt.map((x) => `${x.name} ${eur(x.rest)}`).join(', ')}` : undefined },
           { ok: !spaet.length, sperrt: false, text: `Von Hand bezahlte Posten ${jahr} sind im Jahr ${jahr} datiert`,
             hinweis: spaet.length ? `${spaet.length} Zahlungen mit Datum nach dem 31.12.${jahr}. Sie zählen deshalb zum Stichtag als offen. Siehe Karte „Als bezahlt gebucht, aber nach dem Stichtag datiert“.` : undefined },
+          { ok: !ueberzahlt.length, sperrt: false, text: 'Keine Überzahlungen von Eigentümern gebucht',
+            hinweis: ueberzahlt.length ? `Info: Überzahlung bei ${ueberzahlt.map((z) => `${z.einheit} ${z.name} ${eur(-z.saldo)}`).join(', ')}. Steht nicht in der Abrechnung, nur hier zur Info.` : undefined },
           { ok: !ohnePosten.length, sperrt: false, text: 'Alle Hausgeldzahlungen sind offenen Posten zugeordnet',
             hinweis: ohnePosten.length ? `${ohnePosten.length === 1 ? "1 Zahlung" : `${ohnePosten.length} Zahlungen`} ohne offenen Posten: ${ohnePosten.slice(0, 3).map((z) => `${datum(z.datum)} ${z.gegenpartei} ${eur(z.betrag)} (${z.grund})`).join('; ')}. Siehe Karte „Zahlungen ohne offenen Posten“.` : undefined },
         ]}

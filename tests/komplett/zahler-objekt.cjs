@@ -58,6 +58,7 @@ const { chromium } = require('playwright');
   ok('Grund wird genannt (ohne Einheit, falsches Konto, offener Posten)', /ohne Einheit gebucht, in der WEG auf 1000/.test(t1) && /noch Posten über 320,00 € offen/.test(t1));
   const vw = async (l) => p.locator(`input[aria-label="Vermögensbericht ${l}"]`).first().inputValue();
   ok('Zahlung ohne Einheit fehlt nicht im Vermögensbericht (Guthaben)', (await vw('Guthaben von Eigentümern')) === '320,00');
+  ok('Überzahlung erscheint nur als Info in NEOSS (nicht in der Abrechnung)', /Info: Überzahlung gebucht bei/.test(t1) && /Keine Überzahlungen von Eigentümern gebucht/.test(t1));
   ok('Vorschlag ist der Eigentümer der Einheit', /Zahlmann, Familie · WE 1/.test(await karte.locator('select option:checked').first().innerText()));
   ok('Prüfliste nennt die Zahlung', /1 Zahlung ohne offenen Posten: 2\.5\.2025 Familie Zahlmann/.test(t1));
   await karte.getByRole('button', { name: 'Neu zuordnen' }).first().click(); await p.waitForTimeout(3500);
