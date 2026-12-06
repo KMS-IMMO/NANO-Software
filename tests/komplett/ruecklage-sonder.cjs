@@ -39,7 +39,7 @@ const { chromium } = require('playwright');
   await sel.selectOption({ label: 'Rücklage Testhaus' }); await p.waitForTimeout(500);
   const jahr = p.locator('label:has-text("Jahr") select').first(); if (await jahr.count()) { await jahr.selectOption('2025'); await p.waitForTimeout(1500); }
   const t = await p.locator('main').innerText();
-  ok('Vermögensbericht zeigt Sonderzuführung', /Sonderzuführungen 2025[\s\S]{0,80}7\.529,10/.test(t));
+  ok('Vermögensbericht zeigt Sonderzuführung', /Sonderzuführungen 2025/.test(t) && (await p.locator('input[aria-label="Vermögensbericht Sonderzuführungen 2025"]').first().inputValue()) === '7.529,10');
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 2).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + e.message.split('\n')[0]); process.exit(1); });
