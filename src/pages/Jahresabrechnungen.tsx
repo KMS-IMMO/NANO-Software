@@ -98,6 +98,8 @@ async function vorjahrAnteile(objektId: number, jahr: number): Promise<Record<st
 interface Einzel extends Ergebnis { soll: number; ist: number; ruecklageSoll: number; vorschuss: number; spitze: number; rueckstand: number;
   mieter?: { name: string; kosten: number; vz: number; saldo: number; ueberEigentuemer: boolean } }
 
+
+const OHNE_EIGENTUEMER = 'Für diese Liegenschaft ist kein Eigentümer eingetragen. Bitte beim Objekt den Eigentümer eintragen, sonst hat die Abrechnung keine Anschrift.';
 export function WegAbrechnungPage() {
   const { objekte, objekt, setObjekt, o } = useObjekte('WEG');
   const [jahr, setJahr] = useState(new Date().getFullYear() - 1);
@@ -436,7 +438,7 @@ export function WegAbrechnungPage() {
       if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'eigentuemer');
       // Schlusssatz und Gruß nach der Rücklage, wenn sie dort noch Platz haben; sonst am Ende des Sonderblatts (keine Seite nur mit dem Gruß)
       const schluss = () => { b.absatz('Die Abrechnung wird der Eigentümerversammlung zur Beschlussfassung über die Nachschüsse bzw. Anpassung der Vorschüsse vorgelegt (§ 28 Abs. 2 WEG). Bei Fragen rufen Sie uns gern an.'); b.gruss(); };
-      const schlussHier = b.y + 58 <= b.grenzeUnten;
+      const schlussHier = b.y + 14 + b.grussHoehe <= b.grenzeUnten;
       if (schlussHier) schluss();
       // Sonderblatt am Ende: Verteilungsschlüssel mit den Werten der Einheit erklärt (Rechenbeispiel nur, wenn es genau aufgeht), dazu die Begriffe
       b.neueSeite();
@@ -470,7 +472,7 @@ export function WegAbrechnungPage() {
         ['Nachschuss / Erstattung', 'Der Unterschied zwischen Ihren Kosten und Ihren Vorschüssen (Abrechnungsspitze).'],
         ['Erhaltungsrücklage', 'Das Sparkonto der Gemeinschaft für größere Reparaturen. Ihr Anteil gehört weiter zu Ihrer Einheit.'],
       ], undefined, 9);
-      if (!schlussHier) { b.y += 4; b.platz(58); schluss(); }
+      if (!schlussHier) { b.y += 4; b.platz(14 + b.grussHoehe); schluss(); }
       if (!gesamt) await speichern(b.seitenzahlen().bytes(), `Einzelabrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     }
     if (gesamt) return (vorschau?.entwurf ? gesamt.entwurf() : gesamt).bytes();
@@ -762,6 +764,7 @@ export function EigentuemerAbrechnungPage() {
 
   async function pdf() {
     if (!o) return;
+    if (!o.eigentuemer_id) { setInfo(OHNE_EIGENTUEMER); return; }
     const p = (await db.select('SELECT * FROM personen WHERE id = $1', [o.eigentuemer_id]))[0] ?? {};
     const b = new Brief(await absender());
     b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
@@ -818,6 +821,7 @@ export function EigentuemerAbrechnungPage() {
         <button className="primary" onClick={pdf} disabled={!o}>PDF erstellen</button>
       </Kopf>
       {info && <p className="info">{info}</p>}
+      {o && !o.eigentuemer_id && <p className="warn">{OHNE_EIGENTUEMER}</p>}
       <div className="kpis">
         <div className="kpi"><span>Einnahmen</span><b>{eur(summeEin)}</b></div>
         <div className="kpi"><span>Umlagefähige Kosten</span><b className="neg">{eur(sU)}</b></div>
