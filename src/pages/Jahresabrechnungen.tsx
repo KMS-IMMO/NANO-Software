@@ -95,6 +95,8 @@ async function vorjahrAnteile(objektId: number, jahr: number): Promise<Record<st
 }
 
 interface Einzel extends Ergebnis { soll: number; ist: number; ruecklageSoll: number; vorschuss: number; spitze: number; rueckstand: number;
+  /** Überzahlung im Jahr ohne offenen Posten (Guthaben im Zahljahr), nicht Teil der Abrechnungsspitze */
+  guthaben: number;
   mieter?: { name: string; kosten: number; vz: number; saldo: number; ueberEigentuemer: boolean } }
 
 export function WegAbrechnungPage() {
@@ -144,6 +146,13 @@ export function WegAbrechnungPage() {
         SUM(COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS ist
       FROM sollstellungen s WHERE s.art IN ('Hausgeld', 'Rücklage') AND substr(s.monat, 1, 4) = $1 GROUP BY s.person_id, s.einheit_id`, [String(jahr)]);
     const saetze = await db.select('SELECT * FROM hausgeld ORDER BY gueltig_ab');
+    // Überzahlungen des Jahres (Zahljahr-Regel: was im Jahr zu viel gezahlt wurde, bleibt als Guthaben in diesem Jahr).
+    // Zugerechnet wird dem Eigentümer der Einheit am Zahltag, wie im Vermögensbericht.
+    const ueberJahr = await db.select(`SELECT b.einheit_id, SUM(b.betrag) AS betrag, (SELECT ei.person_id FROM eigentum ei WHERE ei.einheit_id = b.einheit_id
+          AND (ei.von IS NULL OR ei.von <= b.datum) AND (ei.bis IS NULL OR ei.bis >= b.datum) ORDER BY ei.anteil DESC LIMIT 1) AS person_id
+        FROM buchungen b LEFT JOIN buchungskonten k ON k.id = b.buchungskonto_id
+      WHERE b.objekt_id = $1 AND b.sollstellung_id IS NULL AND b.rechnung_id IS NULL AND b.bankumsatz_id IS NOT NULL AND b.betrag > 0 AND b.einheit_id IS NOT NULL
+        AND (b.text LIKE 'Überzahlung%' OR k.nummer = '1010') AND substr(b.datum, 1, 4) = $2 GROUP BY b.einheit_id, person_id`, [objekt, String(jahr)]);
     // Tatsächlich gestellte Hausgeld-/Rücklage-Posten je Monat: Rücklage wird nur dort abgezogen, wo auch Hausgeld gefordert wurde
     const gestellt = await db.select(`SELECT person_id, einheit_id, monat, art, SUM(betrag) AS betrag FROM sollstellungen
       WHERE art IN ('Hausgeld', 'Rücklage') AND vertrag_id IS NULL AND substr(monat, 1, 4) = $1 GROUP BY person_id, einheit_id, monat, art`, [String(jahr)]);
@@ -164,10 +173,11 @@ export function WegAbrechnungPage() {
         rs += Math.min(Number(s?.davon_ruecklage) || 0, Number(g.find((y) => y.art === 'Hausgeld')?.betrag) || 0);
       }
       const vorschuss = r2(Number(x.soll) - rs);
+      const guthaben = r2(ueberJahr.filter((y) => y.einheit_id === r.nutzer.einheit_id && y.person_id === r.nutzer.person_id).reduce((a, y) => a + Number(y.betrag), 0));
       const m = nk.filter((y) => y.nutzer.einheit_id === r.nutzer.einheit_id);
       const mieter = m.length ? { name: m.map((y) => y.nutzer.name).join(', '), kosten: r2(m.reduce((a, y) => a + y.summe, 0)), vz: r2(m.reduce((a, y) => a + y.vz, 0)),
         saldo: r2(m.reduce((a, y) => a + y.saldo, 0)), ueberEigentuemer: m.some((y) => y.ueberEigentuemer) } : undefined;
-      return { ...r, mieter, soll: r2(Number(x.soll)), ist: r2(Number(x.ist)), ruecklageSoll: r2(rs), vorschuss, spitze: r2(r.summe - vorschuss), rueckstand: r2(Number(x.soll) - Number(x.ist)) };
+      return { ...r, mieter, soll: r2(Number(x.soll)), ist: r2(Number(x.ist)), ruecklageSoll: r2(rs), vorschuss, spitze: r2(r.summe - vorschuss), rueckstand: r2(Number(x.soll) - Number(x.ist)), guthaben };
     });
     setErg(res);
     setVorjahr(await vorjahrAnteile(Number(objekt), jahr - 1));
@@ -425,6 +435,21 @@ export function WegAbrechnungPage() {
       b.tabelle(['Ergebnis', 'Betrag'], [[`Ihre Kosten ${jahr}`, geld(r.summe)], ['minus Ihre Vorschüsse', geld(-r.vorschuss)]],
         [[nach ? 'Nachschuss (Abrechnungsspitze)' : 'Erstattung (Abrechnungsspitze)', geld(Math.abs(r.spitze))]]);
       if (r.rueckstand > 0.005) b.absatz(`Hinweis: Aus dem Jahr ${jahr} sind noch Hausgeldzahlungen von ${geld(r.rueckstand)} offen. Diese sind unabhängig von der Abrechnungsspitze zu zahlen.`);
+      if (r.guthaben > 0.005) {
+        // Hausgeldkonto des Eigentümers: Guthaben aus Überzahlung im Jahr. Die Abrechnungsspitze (Beschlussgegenstand) bleibt unverändert.
+        b.absatz(`Ihr Hausgeldkonto ${jahr}`, 1);
+        b.tabelle(['Hausgeldkonto', 'Betrag'], [
+          [`Hausgeld-Vorschüsse ${jahr} laut Wirtschaftsplan (Soll)`, geld(r.soll)],
+          [`von Ihnen ${jahr} gezahlt`, geld(r2(r.ist + r.guthaben))],
+        ], [[`Guthaben aus Überzahlung ${jahr}`, geld(r.guthaben)]]);
+        const netto = r2(r.spitze - r.guthaben);
+        b.absatz(`Sie haben ${jahr} ${geld(r.guthaben)} mehr gezahlt als gefordert. Dieses Guthaben gehört zum Jahr ${jahr} und steht Ihnen zu. Es ist nicht Teil der Abrechnungsspitze, ` +
+          `über die die Eigentümerversammlung beschließt, und ändert sie nicht. ` +
+          (r.spitze > 0.005
+            ? (netto > 0.005 ? `Wir verrechnen es mit Ihrem Nachschuss: ${geld(r.spitze)} − ${geld(r.guthaben)} = noch zu zahlen ${geld(netto)}.`
+              : `Wir verrechnen es mit Ihrem Nachschuss von ${geld(r.spitze)}. Es bleibt ein Guthaben von ${geld(-netto)}, das wir Ihnen erstatten oder mit dem nächsten Hausgeld verrechnen.`)
+            : `Zusammen mit der Erstattung aus der Abrechnung erhalten Sie ${geld(r2(-r.spitze + r.guthaben))} zurück bzw. verrechnen wir den Betrag mit dem nächsten Hausgeld.`));
+      }
 
       // (5) Schlüssel erklärt, mit den Werten der Einheit und einem Rechenbeispiel, wenn es genau aufgeht
       b.neueSeite();
@@ -520,14 +545,14 @@ export function WegAbrechnungPage() {
       <section className="card">
         <div className="card-head"><h2>Einzelabrechnungen</h2></div>
         <table className="list">
-          <thead><tr><th>Einheit</th><th>Eigentümer</th><th>Zeitraum</th><th className="num">umlagefähig</th><th className="num">nicht umlagefähig</th><th className="num">Kostenanteil</th><th className="num">Hausgeld-Soll</th><th className="num">abzgl. Rücklage</th><th className="num">Vorschüsse (ohne Rücklage)</th><th className="num">Abrechnungsspitze</th><th className="num">Rückstand Hausgeld</th><th>Mieter (NK-Abrechnung)</th></tr></thead>
+          <thead><tr><th>Einheit</th><th>Eigentümer</th><th>Zeitraum</th><th className="num">umlagefähig</th><th className="num">nicht umlagefähig</th><th className="num">Kostenanteil</th><th className="num">Hausgeld-Soll</th><th className="num">abzgl. Rücklage</th><th className="num">Vorschüsse (ohne Rücklage)</th><th className="num">Abrechnungsspitze</th><th className="num">Rückstand / Guthaben Hausgeld</th><th>Mieter (NK-Abrechnung)</th></tr></thead>
           <tbody>{erg.map((r) => (
             <tr key={r.nutzer.key}>
               <td>{r.einheit.nummer}</td><td>{r.nutzer.name}</td><td className="small">{datum(r.nutzer.von)} – {datum(r.nutzer.bis)}</td>
               <td className="num">{eur(r.zeilen.filter((z) => z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num">{eur(r.zeilen.filter((z) => !z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num"><b>{eur(r.summe)}</b></td>
               <td className="num">{eur(r.soll)}</td><td className="num">{eur(-r.ruecklageSoll)}</td><td className="num">{eur(r.vorschuss)}</td>
               <td className={'num ' + (r.spitze > 0 ? 'neg' : 'pos')}><b>{r.spitze > 0 ? 'Nachschuss ' : 'Erstattung '}{eur(Math.abs(r.spitze))}</b></td>
-              <td className={'num ' + (r.rueckstand > 0.005 ? 'neg' : '')}>{eur(r.rueckstand)}</td>
+              <td className={'num ' + (r.rueckstand > 0.005 ? 'neg' : r.guthaben > 0.005 ? 'pos' : '')}>{eur(r.rueckstand)}{r.guthaben > 0.005 && <div className="small">Guthaben {eur(r.guthaben)}</div>}</td>
               <td className="small">{r.mieter ? <>{r.mieter.name}<div className="muted">VZ {eur(r.mieter.vz)} · <span className={farbe(r.mieter.saldo)}>{r.mieter.saldo > 0 ? 'Nachzahlung' : 'Guthaben'} {eur(Math.abs(r.mieter.saldo))}</span></div></> : <span className="muted">selbst genutzt</span>}</td>
             </tr>))}
           </tbody>
