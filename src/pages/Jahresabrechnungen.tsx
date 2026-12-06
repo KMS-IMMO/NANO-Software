@@ -271,10 +271,11 @@ export function WegAbrechnungPage() {
       [['', 'Summe nicht umlagefähige Kosten', '', geld(sum(pN))]], 3);
     g.tabelle(['', 'Betrag'], [['Umlagefähige Kosten', geld(sum(pU))], ['Nicht umlagefähige Kosten', geld(sum(pN))]], [['Summe Ausgaben gesamt', geld(sum(pos))]]);
     const einZ: Row[] = verm.einnahmen ?? [];
-    g.tabelle(['Konto', `Einnahmen ${jahr} (Zahlungseingänge)`, 'Betrag'], [
+    if (einZ.length || verm.einOffen) g.tabelle(['Konto', `Einnahmen ${jahr} (Zahlungseingänge)`, 'Betrag'], [
       ...einZ.map((x) => [x.nummer, x.name, geld(Number(x.betrag))]),
       ...(verm.einOffen ? [['', 'Zahlungseingänge noch ohne Zuordnung', geld(verm.einOffen)]] : []),
     ], [['', 'Summe Einnahmen', geld((verm.einSumme ?? 0) + (verm.einOffen ?? 0))]], 2);
+    else g.absatz(`Einnahmen ${jahr}: Es sind keine Zahlungseingänge über ein Bankkonto gebucht. Die gezahlten Vorschüsse stehen unten in der Verteilung auf die Einheiten.`, 4);
     const ent: Row[] = verm.entwicklung ?? [];
     if (ent.length) g.tabelle(['Bankkonto', 'Stand 01.01.', 'Eingänge', 'Ausgänge', 'Stand 31.12.'],
       ent.map((b) => [`${b.name}${b.iban ? ` (${b.iban})` : ''}`, geld(Number(b.start)), geld(Number(b.ein)), geld(Number(b.aus)), geld(Number(b.start) + Number(b.ein) + Number(b.aus))]), undefined, 1);
@@ -336,7 +337,8 @@ export function WegAbrechnungPage() {
     if (orl.length) { g.platz(30); g.absatz(`Offene Rechnungen zum 31.12.${jahr} (werden im Jahr der Zahlung abgerechnet)`, 1); }
     if (orl.length) g.tabelle(['Datum', 'Rechnung', 'Konto', 'Betrag'],
       orl.map((x) => [dDatum(x.datum), [x.firma, x.rechnungsnr].filter(Boolean).join(', ') || `Rechnung ${x.id}`, [x.nummer, x.konto].filter(Boolean).join(' '), geld(Number(x.betrag))]), undefined, 3);
-    g.gruss();
+    // Bericht: Gruß nur, wenn er noch auf die Seite passt (keine Seite nur mit dem Gruß)
+    if (g.y + g.grussHoehe <= g.grenzeUnten) g.gruss();
     if (!gesamt) await speichern(g.seitenzahlen().bytes(), `Gesamtabrechnung und Vermögensbericht ${jahr}.pdf`, { bezug: 'Objekt', bezugId: o.id, ordner });
     // Einzelabrechnungen: Seite 1 Ergebnis auf einen Blick, dann Kosten nach Gruppen, dann Schlüssel erklärt und Rücklage
     const giro = ((verm.banken ?? []) as Row[]).find((x) => !/r(ü|ue)cklage|erhaltungsr/i.test(`${x.name ?? ''}`)) ?? (verm.banken ?? [])[0];
