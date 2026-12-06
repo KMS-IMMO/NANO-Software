@@ -38,11 +38,12 @@ const { chromium } = require('playwright');
   await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(2500);
   const sec = p.locator('section:has(h2:has-text("Vermögensbericht"))').first();
   const t = (await sec.innerText()).replace(/[\u00a0\u202f]/g, ' ');
-  ok('App: Anfangsbestand 45.000,00 und Endbestand 42.038,20', /Anfangsbestand 01\.01\.2025\s*45\.000,00 €/.test(t) && /Endbestand 31\.12\.2025\s*42\.038,20 €/.test(t), t.slice(0, 400));
-  ok('App: Entnahmen −6.000,00 und Zinsen 38,20', /Entnahmen 2025 \(Konto 1261\)\s*-6\.000,00 €/.test(t) && /Zinserträge 2025 \(Konto 1262\)\s*38,20 €/.test(t));
+  const fw = async (l) => sec.locator(`input[aria-label="${l}"]`).inputValue();
+  ok('App: Anfangsbestand 45.000,00 und Endbestand 42.038,20', (await fw('Rücklage Anfangsbestand 01.01.2025')) === '45.000,00' && /Endbestand 31\.12\.2025\s*42\.038,20 €/.test(t), t.slice(0, 400));
+  ok('App: Entnahmen −6.000,00 und Zinsen 38,20', (await fw('Rücklage Entnahmen 2025')) === '-6.000,00' && (await fw('Rücklage Zinserträge 2025')) === '38,20');
   const v = sec.locator('tr:has-text("Veränderung im Jahr") td.num');
   ok('App: Veränderung −2.961,80 rot (Abnahme)', (await v.innerText()).includes('-2.961,80') && (await v.getAttribute('class')).includes('neg') && t.includes('Abnahme'), await v.innerText());
-  ok('App: Endbestand laut Kontoauszug stimmt überein', /Endbestand laut Kontoauszug vom 31\.12\.2025\s*42\.038,20 € ✓ stimmt überein/.test(t));
+  ok('App: Endbestand laut Kontoauszug stimmt überein', (await fw('Rücklage Endbestand laut Kontoauszug 31.12.2025')) === '42.038,20' && /✓ stimmt mit dem Endbestand überein/.test(t));
   const dif = sec.locator('.rl-differenz');
   ok('App: Kontostände 01.01./31.12. eingetragen, Differenz −2.961,80 rot', (await sec.locator('input[aria-label="Rücklage Kontostand 01.01.2025"]').inputValue()) === '45.000,00'
     && (await sec.locator('input[aria-label="Rücklage Kontostand 31.12.2025"]').inputValue()) === '42.038,20'
