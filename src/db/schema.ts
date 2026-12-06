@@ -1014,4 +1014,14 @@ ALTER TABLE ruecklage_auszug ADD COLUMN sonder REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN entnahme REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN zinsen REAL;
 `,
+  // 47: Dokumente – eigene Ordner und Unterordner je Objekt, Einheit, Mietvertrag, Person oder Firma; ausgeblendet = 1 blendet einen Ordner der Vorlage aus
+  `
+CREATE TABLE IF NOT EXISTS dokument_ordner (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bezug TEXT NOT NULL, bezug_id INTEGER NOT NULL,
+  pfad TEXT NOT NULL,
+  ausgeblendet INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (bezug, bezug_id, pfad)
+);
+`,
 ];

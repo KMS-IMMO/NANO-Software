@@ -20,7 +20,7 @@ const datum = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('
 async function belegeLaden(objekt: number, jahr: number, nurBezahlt = false, mitNk = false): Promise<{ aus: Row[]; ein: Row[] }> {
   const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
   const buch = await db.select(`SELECT b.id, b.datum, b.betrag, b.text, b.buchungskonto_id, k.art,
-      COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, e.nummer AS einheit, b.einheit_id, b.bankumsatz_id, b.sollstellung_id, b.rechnung_id
+      COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, e.nummer AS einheit, e.lfd_nr AS einheit_lfd, b.einheit_id, b.bankumsatz_id, b.sollstellung_id, b.rechnung_id
     FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id
     LEFT JOIN rechnungen r ON r.id = b.rechnung_id LEFT JOIN firmen f ON f.id = b.firma_id LEFT JOIN firmen rf ON rf.id = r.firma_id
     LEFT JOIN einheiten e ON e.id = b.einheit_id
@@ -83,7 +83,20 @@ function FuerWahl({ einheiten, value, onChange }: { einheiten: Row[]; value: str
 export type BelegVerteilung = { einheiten: Row[]; jeEinheit: (kontoId: number) => Record<number, number> };
 type VtBelege = { einheiten: Row[]; anteile: Record<number, number>[]; abrechnung: Record<number, number>; betrag: number };
 
-function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinheiten }: { liste: Row[]; ausgabe: boolean; kontoId: number; objekt: number; jahr: number; onChanged?: (t: string) => void; vt?: VtBelege; nkEinheiten?: Row[] }) {
+/** Einnahmen je Einheit: jede Einheit eine eigene Liste (nach Datum) mit Zwischensumme, Buchungen ohne Einheit zuletzt */
+function nachEinheit(liste: Row[]): { key: string; name: string; liste: Row[]; summe: number }[] {
+  const gruppen = new Map<string, { key: string; name: string; lfd: number; liste: Row[]; summe: number }>();
+  for (const b of liste) {
+    const key = b.einheit_id ? 'u' + b.einheit_id : 'ohne';
+    let g = gruppen.get(key);
+    if (!g) gruppen.set(key, g = { key, name: b.einheit_id ? String(b.einheit ?? 'Einheit') : 'Ohne Einheit', lfd: b.einheit_id ? Number(b.einheit_lfd ?? 1e9) : Infinity, liste: [], summe: 0 });
+    g.liste.push(b); g.summe += Number(b.betrag);
+  }
+  return [...gruppen.values()].sort((a, b) => a.lfd - b.lfd || (a.key === 'ohne' ? 1 : b.key === 'ohne' ? -1 : a.name.localeCompare(b.name, 'de', { numeric: true })))
+    .map((g) => ({ ...g, liste: [...g.liste].sort((a, b) => String(a.datum).localeCompare(String(b.datum)) || Number(a.id) - Number(b.id)) }));
+}
+
+function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinheiten, jeEinheit = false }: { liste: Row[]; ausgabe: boolean; kontoId: number; objekt: number; jahr: number; onChanged?: (t: string) => void; vt?: VtBelege; nkEinheiten?: Row[]; jeEinheit?: boolean }) {
   const [e, setE] = useState<Entwurf | null>(null);
   const [fuer, setFuer] = useState('');
   const [fehler, setFehler] = useState('');
@@ -126,16 +139,25 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
       <table className="list belege">
         <thead><tr><th>Datum</th><th>Unternehmen / Text</th><th>Rechnung</th><th>Einheit</th><th>Herkunft</th><th className="num">Betrag</th>
           {vt?.einheiten.map((x) => <th key={x.id} className="num abr-anteil" title={`Anteil ${x.nummer}`}>{x.nummer}</th>)}{bearbeitbar && <th />}</tr></thead>
-        <tbody>{liste.map((b, i) => e?.key === keyVon(b) ? zeile(b) : (
+        {(() => {
+          const belegZeile = (b: Row, i: number) => e?.key === keyVon(b) ? zeile(b) : (
           <tr key={keyVon(b)}><td>{datum(b.datum)}</td><td>{b.firma ? <b>{b.firma}</b> : null}{b.firma && b.text ? <span className="muted"> · </span> : null}{b.text}</td>
             <td>{b.rechnungsnr ?? '–'}</td><td>{b.einheit ?? 'alle'}</td><td className="muted small">{b.quelle}</td><td className="num">{eur(b.betrag)}</td>
             {vt?.einheiten.map((x) => { const a = vt.anteile[i]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : eur(a)}</td>; })}
             {bearbeitbar && <td className="actions nowrap">
               <button className="icon-btn" title="Betrag ändern" onClick={() => { setFehler(''); setE({ key: keyVon(b), datum: b.datum, text: b.text ?? '', betrag: fmt(b.betrag) }); }}><Pencil size={15} /></button>
               <button className="icon-btn" title="Löschen" onClick={() => loeschen(b)}><Trash2 size={15} /></button></td>}
-          </tr>))}
-          {e?.key === 'neu' && zeile(null)}
-        </tbody>
+          </tr>);
+          const gruppen = jeEinheit && !vt && liste.some((b) => b.einheit_id) ? nachEinheit(liste) : null;
+          if (!gruppen) return <tbody>{liste.map(belegZeile)}{e?.key === 'neu' && zeile(null)}</tbody>;
+          return <>{gruppen.map((g) => (
+            <tbody key={g.key} className="ein-einheit-gruppe">
+              <tr className="ein-einheit-kopf"><td colSpan={6 + (bearbeitbar ? 1 : 0)}><b>{g.name}</b><span className="muted small"> · {g.liste.length} {g.liste.length === 1 ? 'Buchung' : 'Buchungen'}</span></td></tr>
+              {g.liste.map((b) => belegZeile(b, liste.indexOf(b)))}
+              <tr className="ein-einheit-summe"><td colSpan={5}>Summe {g.name}</td><td className="num">{eur(g.summe)}</td>{bearbeitbar && <td />}</tr>
+            </tbody>))}
+            {e?.key === 'neu' && <tbody>{zeile(null)}</tbody>}</>;
+        })()}
         {vt && liste.length > 0 && (() => {
           const summe = (id: number) => vt.anteile.reduce((a, x) => a + (x[id] ?? 0), 0);
           return <tfoot>
@@ -374,7 +396,7 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
                 <Fragment key={k}>
                   <tr className={offen.has(k) ? 'auf' : ''}><td><Pfeil k={k} n={e.liste.length} /></td><td>{e.nummer}</td><td>{e.name}</td>
                     <td className="num">{e.liste.length}</td><td className="num"><b>{eur(e.betrag)}</b></td></tr>
-                  {offen.has(k) && <tr className="belege-zeile"><td /><td colSpan={4}><Belege liste={e.liste} ausgabe={false} kontoId={Number(e.id)} objekt={objekt} jahr={jahr} onChanged={geaendert} /></td></tr>}
+                  {offen.has(k) && <tr className="belege-zeile"><td /><td colSpan={4}><Belege liste={e.liste} ausgabe={false} kontoId={Number(e.id)} objekt={objekt} jahr={jahr} onChanged={geaendert} jeEinheit /></td></tr>}
                 </Fragment>);
             })}</tbody>
             <tfoot><tr><td /><td colSpan={3}>Summe Einnahmen</td><td className="num">{eur(summeEin)}</td></tr></tfoot>
