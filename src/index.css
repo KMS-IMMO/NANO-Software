@@ -1744,20 +1744,3 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .ordner-fenster { width: 460px; }
 .ordner-fenster input, .ordner-fenster select { width: 100%; }
 .dateiliste tr[draggable="true"] { cursor: grab; }
-
-/* Jahresabschluss-Checkliste und Überleitung GuV → Abrechnung */
-.ja-fortschritt { display: flex; flex-direction: column; gap: 6px; min-width: 200px; font-size: 13px; }
-.ja-balken { display: block; height: 8px; border-radius: 6px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
-.ja-balken span { display: block; height: 100%; background: #2e7d32; border-radius: 6px; transition: width .3s; }
-.ja-liste td { vertical-align: top; padding-top: 11px; padding-bottom: 11px; }
-.ja-nr { width: 26px; color: var(--muted); font-weight: 700; }
-.ja-amp { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-top: 2px; }
-.ja-amp.gruen { background: #2e7d32; } .ja-amp.gelb { background: #f2a900; } .ja-amp.rot { background: #c62828; } .ja-amp.grau { background: #b9bec7; }
-.ja-text > b { display: block; margin-bottom: 3px; }
-.ja-wichtig { font-weight: 600; }
-.ja-knoepfe { white-space: nowrap; } .ja-knoepfe button + button { margin-left: 6px; }
-.ue-tag { font-size: 11px; border-radius: 10px; padding: 2px 8px; margin-left: 8px; font-weight: 600; white-space: nowrap; }
-.ue-tag.klaeren { background: #fdecea; color: #c62828; } .ue-tag.erwartet { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
-.ue-tabelle tr.klick { cursor: pointer; }
-.ue-posten td { font-size: 12.5px; color: var(--muted); }
-.ue-posten td:first-child { padding-left: 30px; }
