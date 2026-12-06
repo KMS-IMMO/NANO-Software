@@ -535,6 +535,9 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(176,138,7
 .ki-punkte i:nth-child(2) { animation-delay: .15s; } .ki-punkte i:nth-child(3) { animation-delay: .3s; }
 @keyframes ki-hopp { 0%, 60%, 100% { transform: none; opacity: .4; } 30% { transform: translateY(-4px); opacity: 1; } }
 .ki-start p { margin: 0 0 10px; color: var(--muted); }
+.ki-start p.ki-nurlesen { color: var(--text); font-size: 12.5px; }
+.ki-hinweis-daten { background: color-mix(in srgb, #f59e0b 12%, transparent); border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.45; color: var(--text); margin: 0 0 10px; }
+.ki-start p.ki-hinweis-daten { color: var(--text); }
 .ki-vorschlag { display: block; width: 100%; text-align: left; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; cursor: pointer; }
 .ki-vorschlag:hover { border-color: var(--accent); background: var(--accent-soft); }
 .ki-frage { align-self: stretch; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; animation: pop .3s ease both; }

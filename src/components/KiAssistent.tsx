@@ -11,6 +11,7 @@ type Nachricht = { von: 'ich' | 'ki' | 'fehler'; text: string };
 type Frage = { titel: string; details: string[]; antwort: (ja: boolean) => void };
 
 const VORSCHLAEGE = [
+  'Welche Buchungen gab es im letzten Monat?',
   'Prüf bitte die Hausgeldabrechnung vom letzten Jahr',
   'Stimmen Anfangs- und Endbestand der Bankkonten, und ist alles gebucht?',
   'Wer ist mit dem Hausgeld im Rückstand?',
@@ -141,13 +142,15 @@ export function KiAssistent() {
             {ohneSchluessel ? (
               <div className="ki-schluessel">
                 <KeyRound size={22} />
-                <p><b>API-Schlüssel fehlt.</b> In den Einstellungen ist Claude (über das Internet) eingeschaltet. Füge hier einen Schlüssel von console.anthropic.com ein, oder stelle unter Einstellungen → KI-Agent wieder auf „Lokal auf diesem Mac“ um.</p>
+                <p><b>API-Schlüssel fehlt.</b> In den Einstellungen ist Claude (über das Internet) eingeschaltet. Füge hier einen Schlüssel von console.anthropic.com ein, oder stelle unter Einstellungen → KI-Agent wieder auf „Lokal auf diesem Mac“ um. Der Schlüssel wird im Schlüsselbund von macOS gespeichert.</p>
                 <input type="password" placeholder="sk-ant-…" value={neuerSchluessel} onChange={(e) => setNeuerSchluessel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && schluesselSpeichern()} />
                 <button className="primary" onClick={schluesselSpeichern} disabled={!neuerSchluessel.trim()}>Speichern</button>
               </div>
             ) : msgs.length === 0 ? (
               <div className="ki-start">
-                <p>Hallo! Frag mich einfach, wie du einen Kollegen fragen würdest. Ich suche Daten heraus, prüfe Abrechnungen und gleiche die Bankkonten ab. Tippe oder drück auf das Mikrofon und sprich. Ändern oder löschen kann ich nichts.</p>
+                <p>Hallo! Frag mich einfach, wie du einen Kollegen fragen würdest. Ich suche Buchungen heraus, erkläre Liegenschaften und Abrechnungen und gleiche die Bankkonten ab. Tippe oder drück auf das Mikrofon und sprich.</p>
+                <p className="ki-nurlesen">Ich kann nur lesen. Ich ändere, buche und lösche nichts.</p>
+                {ein?.anbieter === 'claude' && <p className="ki-hinweis-daten">Hinweis: Deine Fragen und die Daten, die ich dafür lese, gehen über das Internet an Anthropic (Claude). Sie verlassen also diesen Mac.</p>}
                 {VORSCHLAEGE.map((v) => <button key={v} className="ki-vorschlag" onClick={() => senden(v)}>{v}</button>)}
               </div>
             ) : null}

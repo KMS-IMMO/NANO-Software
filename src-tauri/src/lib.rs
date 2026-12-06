@@ -1,5 +1,6 @@
 mod bank;
 mod datenbank;
+mod ki;
 mod ms365;
 mod ocr;
 mod server;
@@ -27,7 +28,7 @@ pub fn run() {
       datenbank::db_status, datenbank::db_einrichten, datenbank::db_oeffnen, datenbank::db_sperren,
       datenbank::db_passwort_aendern, datenbank::db_select, datenbank::db_select_lesend, datenbank::db_execute,
       datenbank::db_auto_sicherung, datenbank::db_sicherung_erstellen, datenbank::db_sicherung_extern, datenbank::db_sicherungen, datenbank::db_wiederherstellen,
-      ablage_freigeben, server::server_anfrage, ocr::ocr_bild,
+      ablage_freigeben, server::server_anfrage, ocr::ocr_bild, ki::ki_schluessel_lesen, ki::ki_schluessel_setzen,
       ms365::ms_anmelden, ms365::ms_status, ms365::ms_abmelden, ms365::ms_graph
     ])
     .setup(|app| {

@@ -1,7 +1,7 @@
 // Einstellungen → KI-Agent: lokal auf diesem Mac (Ollama, Standard) oder Claude über das Internet; Stimme zum Vorlesen.
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Download, Volume2, XCircle } from 'lucide-react';
-import { KI_MODELLE, LOKAL_MODELLE, kiEinstellungen, kiEinstellungSpeichern, kiSchluesselSpeichern, lokalModellLaden, lokalStatus, type KiEinstellungen } from '../logic/kiAgent';
+import { CheckCircle2, Download, KeyRound, ShieldCheck, Volume2, XCircle } from 'lucide-react';
+import { KI_MODELLE, LOKAL_MODELLE, kiEinstellungen, kiEinstellungSpeichern, kiSchluesselPruefen, kiSchluesselSpeichern, lokalModellLaden, lokalStatus, type KiEinstellungen } from '../logic/kiAgent';
 import { deutscheStimmen, sprechen } from '../logic/sprache';
 
 export function KiKarte() {
@@ -11,6 +11,7 @@ export function KiKarte() {
   const [laden, setLaden] = useState<{ p: number; text: string } | null>(null);
   const [meldung, setMeldung] = useState('');
   const [stimmen, setStimmen] = useState<string[]>([]);
+  const [pruefung, setPruefung] = useState<{ laeuft?: boolean; ok?: boolean; text?: string } | null>(null);
 
   async function pruefen(url?: string) { setStatus(await lokalStatus(url ?? e?.lokalUrl)); }
   useEffect(() => {
@@ -27,8 +28,17 @@ export function KiKarte() {
   async function speichern() {
     if (!e) return;
     await kiEinstellungSpeichern(e);
-    if (schluessel.trim()) { await kiSchluesselSpeichern(schluessel); set({ schluessel: schluessel.trim() }); setSchluessel(''); }
+    try {
+      if (schluessel.trim()) { await kiSchluesselSpeichern(schluessel); set({ schluessel: schluessel.trim() }); setSchluessel(''); }
+    } catch (x: any) { setMeldung('Schlüssel nicht gespeichert: ' + (x?.message ?? x)); return; }
     setMeldung('Gespeichert'); setTimeout(() => setMeldung(''), 2000);
+  }
+  async function schluesselPruefen() {
+    const k = schluessel.trim() || e?.schluessel || '';
+    if (!k) return;
+    setPruefung({ laeuft: true });
+    const f = await kiSchluesselPruefen(k, e?.modell);
+    setPruefung(f ? { ok: false, text: f } : { ok: true, text: 'Der Schlüssel funktioniert.' });
   }
   async function herunterladen() {
     if (!e) return;
@@ -63,14 +73,22 @@ export function KiKarte() {
         {status?.laeuft && !geladen && !laden && <p><button onClick={herunterladen}><Download size={15} /> {e.lokalModell} herunterladen (einmalig, mehrere GB)</button></p>}
         {laden && <p className="small">Lädt {e.lokalModell}: {laden.p} % <span className="muted">({laden.text})</span></p>}
       </> : <>
-        <p className="muted small" style={{ marginTop: 0 }}>Claude von Anthropic ist stärker, läuft aber über das Internet: Fragen und die dafür gelesenen Daten werden an Anthropic übertragen. Abgerechnet wird nach Verbrauch über dein Anthropic-Konto (console.anthropic.com).</p>
+        <div className="ki-hinweis-daten">
+          <b>Wichtig: Mit Claude verlassen Daten diesen Mac.</b> Jede Frage und die Daten, die der Assistent dafür liest (zum Beispiel Buchungen, Namen und Beträge), werden über das Internet an Anthropic geschickt und dort beantwortet. Abgerechnet wird nach Verbrauch über dein Anthropic-Konto (console.anthropic.com).
+        </div>
+        <p className="muted small"><ShieldCheck size={13} /> Der Assistent kann nur lesen. Er ändert, bucht und löscht nichts.</p>
         <div className="form">
           <label className="wide"><span>API-Schlüssel {e.schluessel ? '(hinterlegt, zum Ändern neu eingeben)' : '(noch keiner hinterlegt)'}</span>
-            <input type="password" placeholder={e.schluessel ? '••••••••••••' : 'sk-ant-…'} value={schluessel} onChange={(x) => setSchluessel(x.target.value)} /></label>
+            <input type="password" placeholder={e.schluessel ? '••••••••••••' : 'sk-ant-…'} value={schluessel} onChange={(x) => { setSchluessel(x.target.value); setPruefung(null); }} /></label>
           <label><span>Modell</span>
             <select value={e.modell} onChange={(x) => set({ modell: x.target.value })}>{KI_MODELLE.map(([m, l]) => <option key={m} value={m}>{l}</option>)}</select></label>
         </div>
-        {e.schluessel && <p><button onClick={async () => { await kiSchluesselSpeichern(''); set({ schluessel: '' }); }}>Schlüssel entfernen</button></p>}
+        <p className="muted small"><KeyRound size={13} /> Der Schlüssel wird verschlüsselt im Schlüsselbund von macOS gespeichert, nicht in der NEOSS-Datenbank und nicht in Sicherungen.</p>
+        <div className="row" style={{ marginBottom: 14 }}>
+          <button disabled={!(schluessel.trim() || e.schluessel) || pruefung?.laeuft} onClick={schluesselPruefen}>Schlüssel prüfen</button>
+          {e.schluessel && <button onClick={async () => { await kiSchluesselSpeichern(''); set({ schluessel: '' }); setPruefung(null); }}>Schlüssel entfernen</button>}
+          {pruefung && <span className={pruefung.laeuft ? 'muted' : pruefung.ok ? 'pos' : 'neg'}>{pruefung.laeuft ? 'Prüft …' : pruefung.ok ? <><CheckCircle2 size={14} /> {pruefung.text}</> : <><XCircle size={14} /> {pruefung.text}</>}</span>}
+        </div>
       </>}
       <div className="form">
         <label><span>Stimme zum Vorlesen</span>

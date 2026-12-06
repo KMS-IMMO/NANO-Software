@@ -1,7 +1,8 @@
 // KI-Agent in NEOSS: ein Gesprächspartner, der Daten heraussucht, Abrechnungen prüft und wie ein Kollege antwortet.
 // Standard ist ein lokales Modell über Ollama auf diesem Mac (http://127.0.0.1:11434): keine API, kein Internet, die Daten bleiben im Haus.
 // Auf Wunsch kann in den Einstellungen Claude (Anthropic) eingeschaltet werden; dann gehen Fragen und gelesene Daten an Anthropic.
-// Der Agent darf Daten nur LESEN. Termine, Erinnerungen und Aufgaben legt er nur nach einem Klick auf „Ja“ an.
+// Version 1 ist reine Lese-Version: Der Agent darf Daten nur LESEN und ändert nichts (keine Buchung, keine Anlage, kein Löschen).
+// Der API-Schlüssel für Claude liegt im Schlüsselbund von macOS, nie in der Datenbank oder im Quellcode.
 import Anthropic from '@anthropic-ai/sdk';
 import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam, BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { db, insert } from '../db';
@@ -10,10 +11,13 @@ import { abgleichText, kontoabgleich } from './kontoabgleich';
 
 export type Anbieter = 'lokal' | 'claude';
 export const KI_MODELLE: [string, string][] = [
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (Standard, ausgewogen)'],
-  ['claude-opus-5-5', 'Claude Opus 5.5 (am stärksten, teurer)'],
-  ['claude-haiku-5-5', 'Claude Haiku 5.5 (schnell, günstig)'],
+  ['claude-opus-5-5', 'Claude Opus 5.5 (Standard, neuestes Modell, am genauesten)'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (schneller, günstiger)'],
+  ['claude-haiku-5-5', 'Claude Haiku 5.5 (sehr schnell, am günstigsten)'],
 ];
+/** Version 1: nur lesen. Die Werkzeuge zum Anlegen von Terminen, Erinnerungen und Aufgaben sind abgeschaltet. */
+export const NUR_LESEN = true;
+const SCHREIB_WERKZEUGE = ['termin_anlegen', 'erinnerung_anlegen', 'todo_anlegen'];
 export const KI_STANDARD = KI_MODELLE[0][0];
 /** Lokale Modelle nach Arbeitsspeicher des Mac: [Name in Ollama, Beschreibung] */
 export const LOKAL_MODELLE: [string, string][] = [
@@ -29,20 +33,58 @@ export interface KiEinstellungen { anbieter: Anbieter; schluessel: string; model
 
 const setzen = (k: string, w: string) => db.execute(`INSERT INTO einstellungen (schluessel, wert) VALUES ($1, $2) ON CONFLICT (schluessel) DO UPDATE SET wert = excluded.wert`, [k, w]);
 
+const istTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+let browserSchluessel = '';   // Browser-Vorschau ohne Schlüsselbund: nur im Arbeitsspeicher, nie in der Datenbank
+
+/** API-Schlüssel aus dem Schlüsselbund lesen. Ein Schlüssel aus älteren Versionen (in der Datenbank) wird einmalig umgezogen und dort gelöscht. */
+async function schluesselLesen(alterWert: string): Promise<string> {
+  if (!istTauri()) {
+    if (alterWert) { browserSchluessel = browserSchluessel || alterWert; await setzen('ki_api_key', ''); }
+    return browserSchluessel;
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    if (alterWert) {
+      await invoke('ki_schluessel_setzen', { wert: alterWert });
+      await setzen('ki_api_key', '');
+    }
+    return String(await invoke('ki_schluessel_lesen')).trim();
+  } catch (e) {
+    console.warn('Schlüsselbund nicht lesbar', e);
+    return '';
+  }
+}
+
 export async function kiEinstellungen(): Promise<KiEinstellungen> {
   const r = await db.select(`SELECT schluessel, wert FROM einstellungen WHERE substr(schluessel, 1, 3) = 'ki_'`);
   const w = Object.fromEntries(r.map((x) => [x.schluessel, x.wert ?? '']));
+  const modell = KI_MODELLE.some(([m]) => m === w.ki_claude_modell) ? w.ki_claude_modell : KI_STANDARD;
   return {
     anbieter: w.ki_anbieter === 'claude' ? 'claude' : 'lokal',
-    schluessel: (w.ki_api_key || '').trim(), modell: w.ki_modell || KI_STANDARD,
+    schluessel: await schluesselLesen((w.ki_api_key || '').trim()), modell,
     lokalModell: w.ki_lokal_modell || LOKAL_STANDARD, lokalUrl: (w.ki_lokal_url || LOKAL_URL).replace(/\/+$/, ''),
     stimme: w.ki_stimme || '', vorlesen: w.ki_vorlesen === '1',
   };
 }
-export const kiSchluesselSpeichern = (schluessel: string) => setzen('ki_api_key', schluessel.trim());
+/** Schlüssel im Schlüsselbund speichern (leer = entfernen). In der Browser-Vorschau nur im Arbeitsspeicher. */
+export async function kiSchluesselSpeichern(schluessel: string) {
+  const w = schluessel.trim();
+  if (!istTauri()) { browserSchluessel = w; return; }
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('ki_schluessel_setzen', { wert: w });
+}
+
+/** Prüft, ob der Schlüssel gültig ist (fragt nur die Modellliste ab, kostet nichts). */
+export async function kiSchluesselPruefen(schluessel: string, modell = KI_STANDARD): Promise<string> {
+  try {
+    const client = new Anthropic({ apiKey: schluessel.trim(), dangerouslyAllowBrowser: true, maxRetries: 1 });
+    await client.models.retrieve(modell);
+    return '';
+  } catch (e) { return kiFehlerText(e); }
+}
 export async function kiEinstellungSpeichern(e: Partial<KiEinstellungen>) {
   if (e.anbieter) await setzen('ki_anbieter', e.anbieter);
-  if (e.modell) await setzen('ki_modell', e.modell);
+  if (e.modell) await setzen('ki_claude_modell', e.modell);   // neuer Name: ältere Speicherstände (Sonnet) gehen auf das neueste Modell
   if (e.lokalModell) await setzen('ki_lokal_modell', e.lokalModell.trim());
   if (e.lokalUrl !== undefined) await setzen('ki_lokal_url', e.lokalUrl.trim() || LOKAL_URL);
   if (e.stimme !== undefined) await setzen('ki_stimme', e.stimme);
@@ -78,8 +120,7 @@ Wie du arbeitest:
 - Für alles andere: mit „schema_lesen“ die Tabellen ansehen und mit „sql_abfrage“ gezielt lesen.
 - Beträge mit zwei Nachkommastellen im deutschen Format (1.234,56 €), Daten als TT.MM.JJJJ.
 - Mit „seite_oeffnen“ kannst du die passende Seite in NEOSS öffnen, wenn das hilft.
-- Termine, Erinnerungen und Aufgaben legst du nur an, wenn es gewünscht ist. Der Nutzer bestätigt jede Anlage per Klick. Lehnt er ab, akzeptiere das.
-- Du kannst nichts löschen, ändern oder buchen. Wenn jemand das möchte, sag, wo er es in NEOSS selbst erledigt.
+- Du kannst nur lesen. Du kannst nichts anlegen, löschen, ändern oder buchen, auch keine Termine, Erinnerungen oder Aufgaben. Wenn jemand das möchte, sag, wo er es in NEOSS selbst erledigt.
 - Rechtliche oder steuerliche Fragen (WEG-Recht, BetrKV, § 35a EStG) beantwortest du allgemein und empfiehlst bei Einzelfällen eine fachliche Prüfung.
 
 Zu den Daten: Datumswerte sind Text JJJJ-MM-TT. Beträge in Euro; bei Buchungen sind Ausgaben negativ und Einnahmen positiv.
@@ -100,7 +141,7 @@ type Werkzeug = { name: string; beschreibung: string; parameter: Schema };
 const DATUM = { type: 'string', description: 'Datum im Format JJJJ-MM-TT' } as const;
 const OBJEKT = { type: 'integer', description: 'Optional: id aus der Tabelle objekte' } as const;
 const OBJ_JAHR: Schema = { type: 'object', properties: { objekt_id: { type: 'integer', description: 'id der Liegenschaft (mit „suchen“ finden)' }, jahr: { type: 'integer', description: 'Abrechnungsjahr, z. B. 2025' } }, required: ['objekt_id', 'jahr'] };
-export const WERKZEUGE: Werkzeug[] = [
+const ALLE_WERKZEUGE: Werkzeug[] = [
   { name: 'suchen', beschreibung: 'Sucht Liegenschaften, Einheiten, Personen (Eigentümer, Mieter) und Firmen nach Namen, Adresse oder Nummer. Liefert ids.',
     parameter: { type: 'object', properties: { text: { type: 'string', description: 'Suchbegriff, z. B. „Yilmaz“ oder „Lindenstraße“' } }, required: ['text'] } },
   { name: 'abrechnung_pruefen', beschreibung: 'Prüft die Jahresabrechnung einer Liegenschaft gegen die hinterlegten Daten: Prüfliste, Kosten seit Abschluss, Wirtschaftsplan, Heizkosten laut Messdienst, Vorauszahlungen, Belege, Rücklage und Kontoabgleich. Liefert Befunde (PROBLEM, HINWEIS, OK).',
@@ -124,6 +165,8 @@ export const WERKZEUGE: Werkzeug[] = [
   { name: 'todo_anlegen', beschreibung: 'Legt eine Aufgabe in der To-do-Liste an. Der Nutzer muss zustimmen.',
     parameter: { type: 'object', properties: { text: { type: 'string' }, faellig: { ...DATUM, description: 'Optional, JJJJ-MM-TT' }, objekt_id: OBJEKT }, required: ['text'] } },
 ];
+
+export const WERKZEUGE: Werkzeug[] = ALLE_WERKZEUGE.filter((w) => !NUR_LESEN || !SCHREIB_WERKZEUGE.includes(w.name));
 
 export type Bestaetigung = (titel: string, details: string[]) => Promise<boolean>;
 export type Umgebung = { navigieren: (pfad: string) => void; bestaetigen: Bestaetigung; schritt?: (text: string) => void };
@@ -216,6 +259,7 @@ export async function werkzeug(name: string, e: any, u: Umgebung): Promise<{ tex
     case 'termin_anlegen':
     case 'erinnerung_anlegen':
     case 'todo_anlegen': {
+      if (NUR_LESEN) return { text: 'Der Assistent ist eine reine Lese-Version und legt nichts an.', fehler: true };
       const art = name === 'termin_anlegen' ? 'Termin' : name === 'erinnerung_anlegen' ? 'Erinnerung' : 'Aufgabe';
       const titel = String(e.titel ?? e.text ?? '').trim();
       const datum = name === 'termin_anlegen' ? e.datum : e.faellig;
