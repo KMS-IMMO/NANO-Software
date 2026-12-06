@@ -1725,3 +1725,8 @@ tr.abr-bearbeitung:hover > td { background: var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) { .sd-kachel, .sd-abschnitt, .sd-inhalt, .sd-versorger, .sd-balken > span { animation: none; } }
 html[data-theme="dunkel"] .sd-versorger { background: rgba(214,164,104,.08); }
 html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8c48f; }
+/* Rücklage: Werte direkt in der Tabelle von Hand eingeben */
+.rl-eingabe { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
+.rl-eingabe .betrag-feld { width: 140px; }
+.rl-eingabe.hand .betrag-feld input { background: var(--accent-soft); font-weight: 600; }
+.rl-eingabe .rl-zurueck { padding: 2px; }

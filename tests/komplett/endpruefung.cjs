@@ -85,7 +85,10 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
   const vb = (await p.locator('section:has(h2:has-text("Vermögensbericht"))').first().innerText()).replace(/[  ]/g, ' ');
   // Rücklage: 10.000 + Zuführung 2.400 (Soll) − 2.000 + 20 = 10.420; Ist 10.000 + 2.260 (Dora Dez. 50 und Carla Dez. 90 fehlen) − 2.000 + 20 = 10.280
   ok('Rücklage: Endbestand 10.420,00 (Soll)', /Endbestand 31\.12\.2025\s*10\.420,00 €/.test(vb), vb.match(/Endbestand 31\.12\.2025\s*[\d.,-]+ €/)?.[0]);
-  ok('Rücklage: Zuführung 2.400,00, Entnahme −2.000,00, Zinsen 20,00', /Zuführung 2025 laut Wirtschaftsplan\s*2\.400,00 €/.test(vb) && /Entnahmen 2025 \(Konto 1261\)\s*-2\.000,00 €/.test(vb) && /Zinserträge 2025 \(Konto 1262\)\s*20,00 €/.test(vb));
+  // Die Werte der Rücklage stehen in Eingabefeldern (von Hand überschreibbar)
+  const rlFeld = async (l) => p.locator(`input[aria-label="${l}"]`).first().inputValue();
+  const rlZ = [await rlFeld('Rücklage Zuführung 2025'), await rlFeld('Rücklage Entnahmen 2025'), await rlFeld('Rücklage Zinserträge 2025')];
+  ok('Rücklage: Zuführung 2.400,00, Entnahme −2.000,00, Zinsen 20,00', rlZ[0] === '2.400,00' && rlZ[1] === '-2.000,00' && rlZ[2] === '20,00', rlZ.join(' / '));
   ok('Rücklage: tatsächlich eingezahlt 10.280,00 (getrennte Rücklage im Dezember nicht gezahlt)', /davon tatsächlich eingezahlt \(Ist\)\s*10\.280,00 €/.test(vb), vb.match(/davon tatsächlich eingezahlt \(Ist\)\s*[\d.,-]+ €/)?.[0]);
   ok('Rücklage: noch nicht gezahlt 140,00', /davon von Eigentümern noch nicht gezahlt\s*140,00 €/.test(vb), vb.match(/noch nicht gezahlt\s*[\d.,-]+ €/)?.[0]);
   ok('Vermögensbericht: offene Forderungen 500,00 (Carla 450, Dora 50)', /Offene Forderungen gegen Eigentümer\s*500,00 €/.test(vb), vb.match(/Offene Forderungen gegen Eigentümer\s*[\d.,-]+ €/)?.[0]);

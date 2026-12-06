@@ -1007,4 +1007,11 @@ CREATE TABLE objekt_versorger (
   `
 INSERT INTO einstellungen (schluessel, wert) VALUES ('firma_ust_id', 'DE369458417') ON CONFLICT (schluessel) DO NOTHING;
 `,
+  // 46: Rücklagen – Zuführung, Sonderzuführungen, Entnahmen und Zinsen je Jahr von Hand (laut Kontoauszug), leer = laut Buchungen
+  `
+ALTER TABLE ruecklage_auszug ADD COLUMN zufuehrung REAL;
+ALTER TABLE ruecklage_auszug ADD COLUMN sonder REAL;
+ALTER TABLE ruecklage_auszug ADD COLUMN entnahme REAL;
+ALTER TABLE ruecklage_auszug ADD COLUMN zinsen REAL;
+`,
 ];
