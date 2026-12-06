@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { ArrowRightLeft, ChevronDown, ChevronRight } from 'lucide-react';
 import { datum, eur } from './EntityTable';
+import { DATEN_EVENT } from '../db';
 import { guvUeberleitung, type GuvUeberleitung, type UeTeil } from '../logic/guvUeberleitung';
 
 function Teil({ titel, start, ende, t }: { titel: string; start: string; ende: string; t: UeTeil }) {
@@ -64,10 +65,18 @@ export function GuvUeberleitungAnsicht({ u }: { u: GuvUeberleitung }) {
 export function GuvUeberleitungKarte({ objekt, jahr, stand = 0, daten }: { objekt: number; jahr: number; stand?: number; daten?: GuvUeberleitung | null }) {
   const [u, setU] = useState<GuvUeberleitung | null>(daten ?? null);
   const [fehler, setFehler] = useState('');
+  const [neu, setNeu] = useState(0);
+  useEffect(() => {
+    if (daten !== undefined) return;
+    let t = 0;
+    const neuRechnen = () => { window.clearTimeout(t); t = window.setTimeout(() => setNeu((n) => n + 1), 800); };
+    window.addEventListener(DATEN_EVENT, neuRechnen);
+    return () => { window.removeEventListener(DATEN_EVENT, neuRechnen); window.clearTimeout(t); };
+  }, [daten]);
   useEffect(() => {
     if (daten !== undefined) { setU(daten); return; }
     guvUeberleitung(objekt, jahr).then((x) => { setU(x); setFehler(''); }).catch((e) => setFehler(String(e?.message ?? e)));
-  }, [objekt, jahr, stand, daten]);
+  }, [objekt, jahr, stand, daten, neu]);
   return (
     <section className="card" id="guv-ueberleitung">
       <div className="card-head"><h2 className="title-ico"><ArrowRightLeft size={22} />Überleitung GuV → Abrechnung {jahr}</h2><span className="muted small">GuV immer 01.01.{jahr} – 31.12.{jahr}</span></div>

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ListChecks } from 'lucide-react';
 import { datum } from './EntityTable';
 import { checkliste, hakenSetzen, type Checkliste } from '../logic/jahresabschluss';
+import { DATEN_EVENT } from '../db';
 
 export function JahresabschlussKarte({ objekt, jahr, name, stand = 0, gesperrt, onDaten }: {
   objekt: number; jahr: number; name?: string; stand?: number; gesperrt?: boolean; onDaten?: (c: Checkliste) => void;
@@ -18,6 +19,13 @@ export function JahresabschlussKarte({ objekt, jahr, name, stand = 0, gesperrt, 
     checkliste(objekt, jahr).then((x) => { if (weg) return; setC(x); setFehler(''); melden.current?.(x); }).catch((e) => setFehler(String(e?.message ?? e)));
     return () => { weg = true; };
   }, [objekt, jahr, stand, neu]);
+  // Nach jeder Änderung an den Daten (z. B. Umsatz übernommen, Rechnung gebucht) neu prüfen
+  useEffect(() => {
+    let t = 0;
+    const neuPruefen = () => { window.clearTimeout(t); t = window.setTimeout(() => setNeu((n) => n + 1), 800); };
+    window.addEventListener(DATEN_EVENT, neuPruefen);
+    return () => { window.removeEventListener(DATEN_EVENT, neuPruefen); window.clearTimeout(t); };
+  }, []);
   const gehe = (slug: string) => {
     if (slug === 'ueberleitung') { document.getElementById('guv-ueberleitung')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     nav(`/objekte/${objekt}/${slug}`);
