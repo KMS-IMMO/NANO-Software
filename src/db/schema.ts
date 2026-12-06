@@ -1035,7 +1035,11 @@ CREATE TABLE IF NOT EXISTS vermoegen_hand (
   PRIMARY KEY (objekt_id, jahr, feld)
 );
 `,
-  // 49: Jahresabschluss-Checkliste – von Hand abgehakte Schritte je Liegenschaft und Jahr (mit Datum und Name)
+  // 49: Heizkosten ohne Messdienst (Schlüssel Verbrauch): Anteil nach Verbrauch in % (HeizkostenV 50–70), Rest nach Fläche; leer = 70
+  `
+ALTER TABLE objekte ADD COLUMN heiz_verbrauch_anteil REAL;
+`,
+  // 50: Jahresabschluss-Checkliste – von Hand abgehakte Schritte je Liegenschaft und Jahr (mit Datum und Name)
   `
 CREATE TABLE IF NOT EXISTS jahresabschluss_haken (
   objekt_id INTEGER NOT NULL REFERENCES objekte(id) ON DELETE CASCADE,
