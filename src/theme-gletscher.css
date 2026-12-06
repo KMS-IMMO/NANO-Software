@@ -89,7 +89,6 @@ html[data-theme="gletscher"] table.list th { background:#F1F7FC !important; colo
 html[data-theme="gletscher"] table.list tfoot td,
 html[data-theme="gletscher"] table.list tr.sum td { background:#E0F2FE !important; }
 html[data-theme="gletscher"] a { color:#0369A1; }
-html[data-theme="gletscher"] .ki-fab { background: linear-gradient(135deg,#38BDF8,#0369A1) !important; border:none !important; box-shadow: 0 0 24px rgba(56,189,248,.6) !important; }
 html[data-theme="gletscher"] .leit-stadt { border-radius: 22px !important; box-shadow: 0 12px 30px rgba(14,90,150,.15), 0 0 0 1px #D7E7F3 !important; }
 html[data-theme="gletscher"] .topbar { top: 12px; overflow: visible; }
 html[data-theme="gletscher"] .topbar::after { border-radius: inherit; }

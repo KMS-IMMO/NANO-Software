@@ -1,12 +1,10 @@
 // Agent O.S.A: Vorschlag für den Wirtschaftsplan. Liest die Ist-Kosten der letzten Jahre, rechnet mit
 // Preissteigerungen je Kostengruppe hoch, prüft die Erhaltungsrücklage nach Alter und Fläche des Gebäudes
 // und schaut voraus, wie sich Hausgeld und Rücklage in den nächsten Jahren entwickeln könnten.
-// Alle Annahmen sind sichtbar und änderbar. Mit API-Schlüssel schreibt Claude zusätzlich eine Einschätzung.
-import Anthropic from '@anthropic-ai/sdk';
+// Alle Annahmen sind sichtbar und änderbar. Es wird nur lokal gerechnet, nichts geht ins Internet.
 import { db, type Row } from '../db';
 import { kostenErmitteln } from './verteilung';
 import { ruecklageStand } from './ruecklage';
-import { kiEinstellungen } from './kiAgent';
 
 export const RUECKLAGE_KONTO = '1260';
 
@@ -152,23 +150,4 @@ export async function vorschlagBerechnen(objektId: number, jahr: number, plan: R
 
   return { jahr, alter, flaeche, einheiten: eh.length, zeilen, rlVorschlag, rlBisher, rlRichtwert: r2(rlRichtwertWert), rlBestand, rlGrund,
     kostenBisher, kostenVorschlag, spitzeVorjahr, vorschau, hinweise };
-}
-
-/** Einschätzung in Worten von Claude (nur mit API-Schlüssel). Die Zahlen kommen aus dem Vorschlag, nichts wird erfunden. */
-export async function kiEinschaetzung(v: Vorschlag, objektName: string): Promise<string> {
-  const { schluessel, modell } = await kiEinstellungen();
-  if (!schluessel) throw new Error('KEIN_SCHLUESSEL');
-  const client = new Anthropic({ apiKey: schluessel, dangerouslyAllowBrowser: true, maxRetries: 2 });
-  const daten = {
-    objekt: objektName, planjahr: v.jahr, gebaeudealter: v.alter, wohnflaeche_m2: v.flaeche, einheiten: v.einheiten,
-    kosten: v.zeilen.map((z) => ({ konto: `${z.nummer} ${z.name}`, umlagefaehig: z.umlagefaehig, ist: z.ist, plan_bisher: z.bisher, vorschlag: z.vorschlag, annahme_prozent: z.satz })),
-    ruecklage: { bestand_vorjahr: v.rlBestand, zufuehrung_bisher: v.rlBisher, richtwert: v.rlRichtwert, vorschlag: v.rlVorschlag },
-    abrechnungsspitze_vorjahr: v.spitzeVorjahr, vorschau: v.vorschau,
-  };
-  const r = await client.messages.create({
-    model: modell, max_tokens: 2000,
-    system: 'Du bist Agent O.S.A in NEOSS, der Software von KMS Immobilien (WEG-Verwaltung, Köln). Du bewertest einen Wirtschaftsplan-Vorschlag für den Verwalter. Antworte auf Deutsch in 4 bis 7 kurzen Stichpunkten (je ein Satz, beginnend mit „- “): Einschätzung, Risiken, was der Verwalter vor der Eigentümerversammlung prüfen oder ansprechen sollte. Nutze nur die gelieferten Zahlen, erfinde keine. Beträge im deutschen Format (1.234,56 €).',
-    messages: [{ role: 'user', content: JSON.stringify(daten) }],
-  });
-  return r.content.filter((b) => b.type === 'text').map((b: any) => b.text).join('\n').trim();
 }

@@ -10,7 +10,6 @@ import { OP_SQL } from './logic/soll';
 import { Sperre, SPERREN } from './components/Sperre';
 import { fenster, FENSTER_DATEN } from './lib/fenster';
 import { KopfNetz, Logo } from './components/Logo';
-import { KiAssistent } from './components/KiAssistent';
 import { ModalHelfer } from './components/ModalHelfer';
 import { DashboardPage } from './pages/Dashboard';
 import { autoAbruf, BANK_INFO } from './logic/bankAbruf';
@@ -373,7 +372,6 @@ function Rahmen() {
             {[stand, vor].filter((k): k is number => k !== null).map((k) => k === vor
               ? <div key={k} className="puffer puffer-vor" ref={vorRef} inert aria-hidden>{inhalt}</div>
               : <div key={k} className="puffer">{inhalt}</div>)}
-            <KiAssistent />
             <ModalHelfer />
           </main>
         </div>
