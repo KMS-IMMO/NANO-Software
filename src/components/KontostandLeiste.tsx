@@ -63,8 +63,8 @@ export function KontostandLeiste({ objekt, jahr, monat, version, filter, onFilte
         {k.ignoriert > 0 && <button className="ks-chip grau" onClick={onUmsaetze} title="Ignorierte Kontoumsätze ändern den Kontostand, haben aber keine Buchung">{k.ignoriert} ignoriert · {eur(k.ignoriertSumme)}</button>}
         {k.vorher.length > 0 && <span className="ks-chip grau" title="Gebucht vor dem ersten eingelesenen Kontoumsatz. Zählt im Stand laut Buchungen mit, weil der Stand 01.01. von Hand eingegeben ist.">
           {k.vorher.length} vor Beginn der Kontoumsätze · {eur(k.vorherSumme)}</span>}
-        {k.bar > 0 && chip('bar', 'grau', `${k.bar} bar / ohne Bank · ${eur(k.barSumme)}`, 'Von Hand ohne Kontoumsatz gebucht (bar / ohne Bank). Zählt im Stand laut Buchungen mit. Kommt der Kontoumsatz später, unter Kontoumsätze verbinden, dann zählt sie nur einmal. Klick filtert.')}
-        {stimmt && !k.ohne.length && !k.offen.length && !k.bar && <span className="ks-chip gruen">✓ alles verbunden</span>}
+        {k.bar > 0 && chip('bar', 'grau', `${k.bar} bar / ohne Bank · ${eur(k.barSumme)}`, k.barZaehlt ? 'Von Hand ohne Kontoumsatz gebucht (bar / ohne Bank). Zählt mit, solange für den Zeitraum keine Kontoauszüge eingelesen sind. Klick filtert.' : 'Bar, Umbuchung oder Verrechnung: zählt nicht im Kontostand, weil Kontoauszüge eingelesen sind. Klick filtert.')}
+        {stimmt && !k.ohne.length && !k.offen.length && !(k.bar && k.barZaehlt) && <span className="ks-chip gruen">✓ alles verbunden</span>}
         {auszugDiff !== null && <span className={'ks-chip ' + (Math.abs(auszugDiff) < 0.005 ? 'gruen' : 'rot')} title="Kontostand laut Kontoauszug zum 31.12. aus dem Kontoabgleich der Jahresabrechnung">
           Kontoauszug 31.12.: {eur(k.auszug!)}{Math.abs(auszugDiff) < 0.005 ? ' ✓' : ` · fehlt ${eur(auszugDiff)}`}</span>}
       </div>
