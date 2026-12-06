@@ -192,6 +192,9 @@ export class Brief {
     this.y += 5;
   }
 
+  /** Platz, den der Gruß braucht (mit gedruckter Unterschrift mehr) */
+  get grussHoehe() { const u = this.abs.unterschrift; return u && u.drucken && (u.bild || u.name) ? 40 : 25; }
+
   gruss() {
     const u = this.abs.unterschrift;
     if (!u || !u.drucken || (!u.bild && !u.name)) {

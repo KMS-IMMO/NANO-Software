@@ -227,7 +227,9 @@ export async function kostenErmitteln(objektId: number, jahr: number, nurUmlagef
   const konten = await db.select(`SELECT k.*, COALESCE(sj.schluessel, s.schluessel) AS objekt_schluessel FROM buchungskonten k
     LEFT JOIN objekt_schluessel s ON s.buchungskonto_id = k.id AND s.objekt_id = $1
     LEFT JOIN objekt_schluessel_jahr sj ON sj.buchungskonto_id = k.id AND sj.objekt_id = $1 AND sj.jahr = $2
-    WHERE k.art IN ('Aufwand', 'Ertrag') ${nurUmlagefaehig ? 'AND k.umlagefaehig = 1' : 'AND COALESCE(k.euer, 1) = 1'} ORDER BY k.nummer`, [objektId, jahr]);
+    WHERE (k.art IN ('Aufwand', 'Ertrag') OR (k.nummer = '1011' AND (SELECT verwaltungsart FROM objekte WHERE id = $1) = 'WEG'))
+      ${nurUmlagefaehig ? 'AND k.umlagefaehig = 1' : 'AND COALESCE(k.euer, 1) = 1'} ORDER BY k.nummer`, [objektId, jahr]);
+  // Mahngebühren (1011) sind in der WEG ein Ertrag der Gemeinschaft und werden wie die anderen Erträge verteilt (Standard MEA)
   // § 35a: eingetragener Anteil an der Buchung, sonst Arbeitskosten der zugehörigen Rechnung, sonst der ganze Betrag
   const buch = await db.select(`SELECT b.buchungskonto_id, b.einheit_id, -SUM(b.betrag) AS kosten,
       SUM(COALESCE(b.anteil_35a, CASE WHEN r.anteil_lohn IS NOT NULL AND r.betrag <> 0 THEN r.anteil_lohn * (-b.betrag) / r.betrag END, -b.betrag)) AS k35a
