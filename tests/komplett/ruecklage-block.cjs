@@ -1,6 +1,6 @@
 // WEG-Jahresabrechnung: Block „Erhaltungsrücklage“ mit Anfangsbestand, Zuführung, Entnahmen, Zinsen, Endbestand und Veränderung
 // (grün bei Zunahme, rot bei Abnahme) in der App, in der Gesamtabrechnung und in jeder Einzelabrechnung (mit Anteil nach MEA),
-// dazu der Abgleich mit dem Endbestand laut Kontoauszug.
+// Rücklage ist ein eigener Bereich: Anfang, Entnahmen, Ende von Hand, Zuführung aus dem gezahlten Hausgeld-Anteil, Zinsen als Rest.
 const AUS = process.env.NEOSS_TEST_AUSGABE || require('path').join(__dirname, 'ausgabe'); require('fs').mkdirSync(AUS, { recursive: true });
 const { chromium } = require('playwright');
 (async () => {
@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
     await bu('2025-09-12', '1300', -6000, 'Dachreparatur aus der Rücklage');
     await bu('2025-09-10', '1261', 6000, 'Entnahme Rücklage');
     await bu('2025-12-31', '1262', 38.2, 'Zinsen');
-    await insert('ruecklage_auszug', { objekt_id: o, jahr: 2025, anfang: 45000, anfang_auszug: '12/2024', ende: 42038.2, ende_datum: '2025-12-31', ende_auszug: '12/2025' });
+    await insert('ruecklage_auszug', { objekt_id: o, jahr: 2025, anfang: 45000, anfang_auszug: '12/2024', entnahme: 6000, ende: 42038.2, ende_datum: '2025-12-31', ende_auszug: '12/2025' });
     return o;
   });
   await p.goto('http://localhost:5179/#/weg-abrechnung'); await p.waitForTimeout(1500);
@@ -39,15 +39,13 @@ const { chromium } = require('playwright');
   const sec = p.locator('section:has(h2:has-text("Vermögensbericht"))').first();
   const t = (await sec.innerText()).replace(/[\u00a0\u202f]/g, ' ');
   const fw = async (l) => sec.locator(`input[aria-label="${l}"]`).inputValue();
-  ok('App: Anfangsbestand 45.000,00 und Endbestand 42.038,20', (await fw('Rücklage Anfangsbestand 01.01.2025')) === '45.000,00' && /Endbestand 31\.12\.2025\s*42\.038,20 €/.test(t), t.slice(0, 400));
-  ok('App: Entnahmen −6.000,00 und Zinsen 38,20', (await fw('Rücklage Entnahmen 2025')) === '-6.000,00' && (await fw('Rücklage Zinserträge 2025')) === '38,20');
+  ok('App: Anfangsbestand 45.000,00 und Endbestand 42.038,20', (await fw('Rücklage Anfangsbestand 01.01.2025')) === '45.000,00' && (await fw('Rücklage Endbestand laut Kontoauszug 31.12.2025')) === '42.038,20', t.slice(0, 400));
+  const zins = (await sec.locator('td[aria-label="Rücklage Zinserträge 2025"]').innerText()).replace(/[\u00a0\u202f]/g, ' ');
+  ok('App: Entnahmen 6.000,00 von Hand, Zuführung 3.000,00 gezahlt, Zinsen 38,20 als Rest', (await fw('Rücklage Entnahmen 2025')) === '6.000,00' && zins === '38,20 €'
+    && (await sec.locator('td[aria-label="Rücklage Zuführungen 2025"]').innerText()).includes('3.000,00'), zins);
+  ok('App: Buchungen auf 1261/1262 zählen nicht in die Rücklage', !/Konto 126[012]/.test(t));
   const v = sec.locator('tr:has-text("Veränderung im Jahr") td.num');
   ok('App: Veränderung −2.961,80 rot (Abnahme)', (await v.innerText()).includes('-2.961,80') && (await v.getAttribute('class')).includes('neg') && t.includes('Abnahme'), await v.innerText());
-  ok('App: Endbestand laut Kontoauszug stimmt überein', (await fw('Rücklage Endbestand laut Kontoauszug 31.12.2025')) === '42.038,20' && /✓ stimmt mit dem Endbestand überein/.test(t));
-  const dif = sec.locator('.rl-differenz');
-  ok('App: Kontostände 01.01./31.12. eingetragen, Differenz −2.961,80 rot', (await sec.locator('input[aria-label="Rücklage Kontostand 01.01.2025"]').inputValue()) === '45.000,00'
-    && (await sec.locator('input[aria-label="Rücklage Kontostand 31.12.2025"]').inputValue()) === '42.038,20'
-    && (await dif.innerText()).includes('-2.961,80') && (await dif.getAttribute('class')).includes('neg'), await dif.innerText());
   await sec.screenshot({ path: require('path').join(AUS, 'ruecklage-block.png') });
   // PDF: Gesamt- und Einzelabrechnungen
   for (let i = 0; i < 3; i++) {
@@ -68,7 +66,6 @@ const { chromium } = require('playwright');
       const n = (txt.match(/Veränderung im Jahr \(Abnahme\)/g) ?? []).length;
       ok('PDF: Block in Gesamtabrechnung und allen 3 Einzelabrechnungen', n === 4, `${n}x`);
       ok('PDF: Einzelabrechnung W1 mit Anteil 400/1.000 MEA (Anfang 18.000,00, Entnahme −2.400,00)', /Ihr Anteil \(400 \/ 1\.000 MEA\)/.test(txt) && /18\.000,00 €/.test(txt) && /-2\.400,00 €/.test(txt));
-      ok('PDF: Kontoauszug stimmt überein', /stimmt überein/.test(txt));
       ok('PDF: Kontostand 01.01. und 31.12. laut Kontoauszug in jeder Abrechnung', (txt.match(/Kontostand 01\.01\.2025 laut Kontoauszug/g) ?? []).length === 4 && (txt.match(/Kontostand 31\.12\.2025 laut Kontoauszug/g) ?? []).length === 4);
       ok('PDF: Einzelabrechnung mit Ergebnis vorne, Drei-Zeilen-Rechnung und Schlüssel erklärt', (txt.match(/IHR ERGEBNIS 2025/g) ?? []).length === 3 && /minus Ihre Vorschüsse/.test(txt) && /SONDERBLATT: SO WURDEN IHRE KOSTEN VERTEILT/.test(txt) && /Miteigentumsanteil/.test(txt));
     } else console.log('OK   PDF-Text nicht prüfbar (pdftotext fehlt)');
