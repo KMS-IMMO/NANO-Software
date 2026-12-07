@@ -1039,4 +1039,21 @@ CREATE TABLE IF NOT EXISTS vermoegen_hand (
   `
 ALTER TABLE objekte ADD COLUMN heiz_verbrauch_anteil REAL;
 `,
+  // 50: Schreiben je Liegenschaft auf dem Briefpapier (einzelne Person, Dienstleister, freie Anschrift oder Serienbrief an alle Eigentümer/Mieter)
+  `
+CREATE TABLE IF NOT EXISTS schreiben (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  objekt_id INTEGER NOT NULL REFERENCES objekte(id) ON DELETE CASCADE,
+  datum TEXT NOT NULL,
+  betreff TEXT,
+  text TEXT,
+  empfaenger TEXT NOT NULL DEFAULT 'person',   -- person | firma | eigentuemer | mieter | frei
+  person_id INTEGER REFERENCES personen(id) ON DELETE SET NULL,
+  firma_id INTEGER REFERENCES firmen(id) ON DELETE SET NULL,
+  anschrift TEXT,                               -- freie Anschrift (eine Zeile je Zeile)
+  gruss INTEGER NOT NULL DEFAULT 1,             -- Gruß mit Unterschrift anfügen
+  pfad TEXT,                                    -- zuletzt erstellte PDF in der Ablage
+  erstellt_am TEXT, geaendert_am TEXT
+);
+`,
 ];

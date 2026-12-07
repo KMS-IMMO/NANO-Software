@@ -1744,3 +1744,15 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .ordner-fenster { width: 460px; }
 .ordner-fenster input, .ordner-fenster select { width: 100%; }
 .dateiliste tr[draggable="true"] { cursor: grab; }
+
+/* Schreiben je Liegenschaft: Formular links, Vorschau auf dem Briefpapier rechts */
+.schreiben-editor { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(420px, 1.05fr); gap: 16px; align-items: start; }
+.schreiben-editor .schreiben-form .form { grid-template-columns: 1fr; }
+.schreiben-editor .schreiben-form .form.f2 { grid-template-columns: 1fr 1fr; }
+.schreiben-art { flex-wrap: wrap; }
+.schreiben-serie { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); }
+.schreiben-knoepfe { gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.schreiben-vorschau { position: sticky; top: 12px; }
+.schreiben-vorschau .pdf-seiten { max-height: calc(100vh - 170px); }
+.schreiben-liste tr.klickbar { cursor: pointer; }
+@media (max-width: 1100px) { .schreiben-editor { grid-template-columns: 1fr; } .schreiben-vorschau { position: static; } }
