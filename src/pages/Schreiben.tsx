@@ -10,6 +10,7 @@ import { PdfSeiten, pdfDrucken } from '../components/PdfVorschau';
 import { MailFenster, type MailStart } from '../components/MailFenster';
 import { absender, type Absender } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
+import { fuellen } from '../logic/ms365';
 import {
   EMPFAENGER_ARTEN, SCHREIBEN_FELDER, VORGABE_TEXT, empfaengerLaden, empfaengerText, personenDerLiegenschaft, schreibenListe, schreibenPdf,
   schreibenSpeichern, vorlageAlsBrief, type Empfaenger, type Schreiben,
@@ -135,7 +136,8 @@ function SchreibenEditor({ start, objektName, weg, onZurueck }: { start: Schreib
       const x = await sichern(true); if (!x) return;
       const r = await schreibenPdf(x, { abs: abs ?? undefined });
       const an = empf.length > 1 ? (x.empfaenger === 'mieter' ? 'alle Mieter' : 'alle Eigentümer') : empf[0].name;
-      const pfad = await speichern(r.bytes, `${x.datum} ${x.betreff?.trim() || 'Schreiben'} an ${an}.pdf`, { bezug: 'Objekt', bezugId: x.objekt_id, ordner: [objektName, 'Schreiben'] });
+      const betreff = fuellen(x.betreff?.trim() || 'Schreiben', { Sachbearbeiter: abs?.unterschrift?.name || abs?.name || '', ...empf[0].werte });
+      const pfad = await speichern(r.bytes, `${x.datum} ${betreff} an ${an}.pdf`, { bezug: 'Objekt', bezugId: x.objekt_id, ordner: [objektName, 'Schreiben'] });
       const fertig = { ...x, pfad };
       await schreibenSpeichern(fertig); setS(fertig); setGeaendert(false);
       setInfo(`${r.anzahl > 1 ? `${r.anzahl} Briefe` : 'Brief'} als PDF abgelegt unter Dokumente › Schreiben: ${pfad}`);
