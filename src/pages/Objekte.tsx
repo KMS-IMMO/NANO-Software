@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BJ } from '../logic/buchung';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, BarChart3, CalendarDays, CircleCheck, FileDown, CalendarClock, CalendarRange, BookOpen, Building2, ClipboardList, Coins, DoorOpen, FileSignature, FileText, FolderOpen, Gavel, Home, Landmark, Layers, List, ListChecks, Mail, ChevronDown, Check,
-  KeyRound, Maximize2, PiggyBank, Plus, Scale, Trash2, User, Users, Wallet, Wrench } from 'lucide-react';
+  KeyRound, Maximize2, PenLine, PiggyBank, Plus, Scale, Trash2, User, Users, Wallet, Wrench } from 'lucide-react';
 import { StammdatenPage } from './Stammdaten';
 import { BeschluesseTab, RuecklagenTab, VorgaengeTab, WirtschaftsplanTab } from './Weg';
 import { VersammlungenBereich, VersammlungListe, VollmachtenListe } from './Versammlungen';
@@ -34,6 +34,7 @@ import { stammblattPdf } from '../lib/pdf';
 import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
 import { AKTIV, EINHEIT_TYPEN, einheitLabel, HEIZUNGSARTEN, SCHLUESSEL, WARMWASSER, personLabel, personOptions, widSql } from '../db/labels';
 import { DatumFeld } from '../components/DatumFeld';
+import { SchreibenBereich } from './Schreiben';
 
 const adresse = (o: Row) => [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 const statusPill = (v: any) => <span className={'pill ' + String(v ?? 'Aktiv').toLowerCase()}>{v ?? 'Aktiv'}</span>;
@@ -118,6 +119,7 @@ const ebenen = (weg: boolean): Ebene[] => [
     { slug: 'umlaufbeschluesse', label: 'Umlaufbeschlüsse', icon: Mail },
     { slug: 'vollmachten', label: 'Vollmachten', icon: Gavel }] }] : []),
   { titel: 'Verwaltung', punkte: [
+    { slug: 'schreiben', label: 'Schreiben', icon: PenLine },
     { slug: 'instandhaltung', label: 'Instandhaltung', icon: Wrench },
     { slug: 'aufgaben', label: 'Aufgaben', icon: CircleCheck },
     { slug: 'fristen', label: 'Fristen', icon: CalendarClock },
@@ -248,6 +250,7 @@ function Bereich({ slug, rest, o, sum, weg, reload }: { slug: string; rest: stri
     case 'versammlungen': return <VersammlungenBereich objektId={id} rest={rest} />;
     case 'umlaufbeschluesse': return <VersammlungListe objektId={id} umlauf />;
     case 'vollmachten': return <VollmachtenListe objektId={id} />;
+    case 'schreiben': return <SchreibenBereich objektId={id} objektName={o.name} weg={weg} rest={rest} />;
     case 'instandhaltung': return <VorgaengeTab objektId={id} />;
     case 'beirat': return <BeiratTab objektId={id} />;
     case 'schluessel': return <SchluesselTab objektId={id} weg={weg} />;
