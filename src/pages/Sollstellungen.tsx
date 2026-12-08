@@ -10,7 +10,7 @@ import { db, update, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur } from '../components/EntityTable';
 import { SollstellungNeu } from '../components/SollstellungNeu';
-import { OP_SQL, postenStatus, sollStellen, zahlungBuchen, mahnenAbTage, postenLoeschen } from '../logic/soll';
+import { OP_SQL, postenStatus, sollStellen, zahlungBuchen, mahnenAbTage, postenLoeschen, loseZahlungen, loseZahlungenVerbinden, type LoseZahlung } from '../logic/soll';
 import { sperrText } from '../logic/abschluss';
 import { DatumFeld } from '../components/DatumFeld';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
@@ -34,6 +34,7 @@ export function SollstellungenPage() {
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   const [sicher, setSicher] = useState(false);
   const [pdfMenue, setPdfMenue] = useState(false);
+  const [lose, setLose] = useState<LoseZahlung[]>([]);
 
   useEffect(() => { db.select('SELECT id, name FROM objekte ORDER BY name').then(setObjekte); mahnenAbTage().then(setGrenze); }, []);
   const load = async () => {
@@ -41,6 +42,7 @@ export function SollstellungenPage() {
     if (objekt !== '') w.push(`o.id = ${Number(objekt)}`);
     const r = await db.select(`SELECT * FROM (${OP_SQL} WHERE ${w.join(' AND ')}) ORDER BY monat, objekt, einheit_lfd, einheit, art`, [von, bis]);
     setRows(r);
+    setLose(await loseZahlungen(objekt === '' ? null : Number(objekt)));
     const da = new Set(r.map((x) => Number(x.id)));
     setWahl((alt) => new Set([...alt].filter((id) => da.has(id))));
   };
@@ -49,7 +51,10 @@ export function SollstellungenPage() {
   async function erzeugen() {
     if (von > bis) { setInfo('„Von“ muss vor „bis“ liegen.'); return; }
     const n = await sollStellen(bis, { von, objektId: objekt === '' ? undefined : Number(objekt) });
-    setInfo(n ? `${n} Posten aus den Stammdaten (Mietverträge, Hausgeld) angelegt.` : 'Für diesen Zeitraum ist schon alles angelegt.');
+    // Zahlungen, deren Posten vorher gelöscht wurde, gleich wieder mit dem neuen Posten verbinden
+    const v = await loseZahlungenVerbinden(objekt === '' ? null : Number(objekt));
+    setInfo((n ? `${n} Posten aus den Stammdaten (Mietverträge, Hausgeld) angelegt.` : 'Für diesen Zeitraum ist schon alles angelegt.')
+      + (v.verbunden ? ` ${v.verbunden} vorhandene Zahlungen wurden mit ihren Posten verbunden.` : ''));
     load();
   }
   async function aendern(r: Row, feld: 'betrag' | 'faellig', wert: string) {
@@ -141,6 +146,17 @@ export function SollstellungenPage() {
         <button onClick={() => setNeu({ monat: heute().slice(0, 7), art: 'Kaltmiete' })} disabled={objekt === ''} title={objekt === '' ? 'Bitte zuerst eine Liegenschaft wählen' : ''}><Plus size={16} />Posten hinzufügen</button>
       </section>
       {info && <p className="info">{info}</p>}
+      {lose.length > 0 && <section className="card row lose-zahlungen">
+        <span><b>{lose.length} gebuchte Zahlungen</b> über zusammen {eur(lose.reduce((a, z) => a + z.betrag, 0))} hängen an keinem Posten, obwohl es den Posten gibt
+          (gleiche Einheit, Art und Monat, z. B. {lose[0].einheit} {lose[0].art} {lose[0].monat.slice(5)}/{lose[0].monat.slice(0, 4)}). Deshalb stehen diese Posten noch als offen
+          und fehlen in der Nebenkostenabrechnung als Vorauszahlung.</span>
+        <span className="grow" />
+        <button className="primary" onClick={async () => {
+          const v = await loseZahlungenVerbinden(objekt === '' ? null : Number(objekt));
+          setInfo(`${v.verbunden} Zahlungen mit ihren Posten verbunden.${v.gesperrt ? ` ${v.gesperrt} liegen in einem abgeschlossenen Jahr und bleiben unverändert.` : ''}`);
+          load();
+        }}>Mit Posten verbinden</button>
+      </section>}
       {wahl.size > 0 && (
         <div className="auswahl-leiste">
           <b>{wahl.size} ausgewählt</b>
