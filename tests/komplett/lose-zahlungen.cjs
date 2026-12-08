@@ -100,6 +100,52 @@ const { chromium } = require('playwright');
   await p.goto(`http://localhost:5179/#/objekte/${ids.o}/nebenkosten`); await p.waitForTimeout(3500);
   const vz3 = await p.evaluate(async (x) => { const nk = await import('/src/logic/nebenkosten.ts'); return (await nk.nkBerechnen(x.o, 2025)).erg.reduce((a, r) => a + r.vz, 0); }, ids);
   ok('Nebenkostenabrechnung öffnen: Vorauszahlungen wieder verbunden (430,00 €)', Math.abs(vz3 - 430) < 0.005, vz3);
+
+  // Geld liegt als „Überzahlung / Guthaben“ (Vorauszahlung für einen Monat, dessen Posten erst später entsteht):
+  // „Als bezahlt buchen“ verrechnet es, ohne die Summe in Einnahmen & Ausgaben zu ändern
+  const r4 = await p.evaluate(async () => {
+    const { db, insert } = await import('/src/db/index.ts'); const soll = await import('/src/logic/soll.ts'); const bank = await import('/src/logic/bank.ts');
+    const o = await insert('objekte', { verwaltungsart: 'Mietverwaltung', name: 'Miethaus Guthaben' });
+    const e = await insert('einheiten', { objekt_id: o, nummer: '2.OG', flaeche: 80 });
+    const m = await insert('personen', { rolle: 'Mieter', nachname: 'Spediteur', iban: 'DE12500105170648489890' });
+    await insert('mietvertraege', { einheit_id: e, mieter_id: m, beginn: '2025-01-01', kaltmiete: 1000, nk_vorauszahlung: 100 });
+    await soll.sollStellen('2025-01', { objektId: o });
+    const bk = await insert('bankkonten', { objekt_id: o, name: 'Mietkonto Guthaben' });
+    await bank.importieren(bk, [{ datum: '2025-01-03', betrag: 2200, verwendungszweck: 'Miete Jan und Feb', gegenpartei: 'Spediteur', gegen_iban: 'DE12500105170648489890' }]);
+    for (const u of await db.select('SELECT * FROM bankumsaetze WHERE bankkonto_id = $1', [bk])) await bank.zuordnenPerson(u, m);
+    const guthaben = (await db.select("SELECT COUNT(*) AS n FROM buchungen WHERE objekt_id = $1 AND text LIKE 'Überzahlung%'", [o]))[0].n;
+    await soll.sollStellen('2025-02', { objektId: o });
+    const summe = async () => (await db.select('SELECT SUM(betrag) AS s, COUNT(*) AS n FROM buchungen WHERE objekt_id = $1', [o]))[0];
+    const vorher = await summe();
+    const op = async (art) => (await db.select(`SELECT * FROM (${soll.OP_SQL}) WHERE einheit_id = $1 AND monat = '2025-02' AND art = $2`, [e, art]))[0];
+    const restK = await soll.zahlungBuchen(await op('Kaltmiete'), undefined, { neu: false });
+    const restN = await soll.zahlungBuchen(await op('NK'), undefined, { neu: false });
+    const nachher = await summe();
+    const feb = await db.select(`SELECT art, betrag, bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 AND monat = '2025-02'`, [e]);
+    const umsatz = await db.select('SELECT u.betrag, (SELECT SUM(b.betrag) FROM buchungen b WHERE b.bankumsatz_id = u.id) AS gebucht FROM bankumsaetze u WHERE u.bankkonto_id = $1', [bk]);
+    return { o, guthaben, vorher, nachher, restK, restN, feb, umsatz };
+  });
+  ok('Ausgangslage: 1.100 € als Überzahlung / Guthaben gebucht', r4.guthaben === 1, JSON.stringify(r4));
+  ok('„Als bezahlt buchen“ Februar: aus dem Guthaben verrechnet, nichts mehr offen', r4.restK === 0 && r4.restN === 0 && r4.feb.every((x) => Math.abs(x.bezahlt - x.betrag) < 0.005), JSON.stringify(r4.feb));
+  ok('Summe in Einnahmen & Ausgaben unverändert (2.200,00 €), Kontoumsatz voll gebucht', Math.abs(r4.vorher.s - 2200) < 0.005 && Math.abs(r4.nachher.s - 2200) < 0.005
+    && Math.abs(r4.umsatz[0].gebucht - 2200) < 0.005, JSON.stringify(r4));
+
+  // Kein Geld vorhanden: in der Oberfläche erst Rückfrage; abgelehnt = keine Buchung
+  await p.evaluate(async (o) => { const soll = await import('/src/logic/soll.ts'); await soll.sollStellen('2025-03', { objektId: o }); }, r4.o);
+  await p.goto('http://localhost:5179/#/'); await p.waitForTimeout(800);
+  await p.goto('http://localhost:5179/#/sollstellungen'); await p.waitForTimeout(2000);
+  await p.locator('select').first().selectOption({ label: 'Miethaus Guthaben' }).catch(() => {});
+  await p.locator('label', { hasText: 'Zeitraum von' }).locator('select').nth(1).selectOption('2025').catch(() => {});
+  await p.locator('label', { hasText: 'bis' }).locator('select').nth(1).selectOption('2025').catch(() => {});
+  await p.waitForTimeout(1500);
+  let frage = '';
+  p.once('dialog', (d) => { frage = d.message(); d.dismiss(); });
+  await p.locator('section.card', { hasText: 'März 2025' }).locator('tr', { hasText: 'Kaltmiete' }).getByRole('button', { name: 'Als bezahlt buchen' }).click();
+  await p.waitForTimeout(1500);
+  const n5 = await p.evaluate(async (o) => { const { db } = await import('/src/db/index.ts'); return (await db.select('SELECT COUNT(*) AS n, SUM(betrag) AS s FROM buchungen WHERE objekt_id = $1', [o]))[0]; }, r4.o);
+  const t5 = (await p.locator('main').innerText()).replace(/ /g, ' ');
+  ok('Ohne gebuchtes Geld: Rückfrage nennt die Änderung an den Einnahmen', /keine Zahlung gebucht/.test(frage) && /erhöht die Einnahmen/.test(frage), frage);
+  ok('Rückfrage abgelehnt: keine neue Buchung, Summe bleibt 2.200,00 €', Math.abs(n5.s - 2200) < 0.005 && /Nichts gebucht/.test(t5), JSON.stringify(n5));
   ok('Keine Fehler in der Konsole', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FAIL Abbruch: ' + e.message); process.exit(1); });

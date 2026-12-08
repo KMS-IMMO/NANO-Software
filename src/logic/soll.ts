@@ -192,19 +192,59 @@ export function zahldatumFuer(r: Row, heute = new Date().toISOString().slice(0, 
 }
 
 /** Restbetrag eines offenen Postens als Zahlung buchen (z. B. bar oder ohne Bankumsatz) */
-export async function zahlungBuchen(r: Row, datum = zahldatumFuer(r)) {
+/** Guthaben verrechnen: Geld, das schon in Einnahmen & Ausgaben steht, aber an keinem Posten hängt (z. B. „Überzahlung / Guthaben“
+ *  oder eine Mietzahlung ohne Posten) derselben Einheit oder desselben Zahlers, wird dem Posten zugeordnet. Reicht eine Buchung
+ *  für mehr als den Posten, wird sie aufgeteilt (gleicher Kontoumsatz, gleiche Summe). Die Summen in Einnahmen & Ausgaben bleiben gleich.
+ *  Gibt den Betrag zurück, der danach noch offen ist. */
+export async function guthabenVerrechnen(r: Row): Promise<number> {
+  let rest = await offenVon(Number(r.id));
+  if (rest < 0.005 || !r.einheit_id) return rest;
+  const jahr = String(r.monat).slice(0, 4);
+  const kandidaten = await db.select(`SELECT b.*, k.nummer FROM buchungen b LEFT JOIN buchungskonten k ON k.id = b.buchungskonto_id
+    WHERE b.objekt_id = $1 AND b.betrag > 0.005 AND b.rechnung_id IS NULL AND b.aufteilung IS NULL
+      AND (b.sollstellung_id IS NULL OR NOT EXISTS (SELECT 1 FROM sollstellungen s0 WHERE s0.id = b.sollstellung_id))
+      AND (b.text LIKE 'Überzahlung%' OR k.nummer IN ('1000', '1001', '1002', '1003', '1010'))
+      AND (b.einheit_id = $2 OR (b.bankumsatz_id IS NOT NULL AND $3 IS NOT NULL AND b.bankumsatz_id IN (
+        SELECT b2.bankumsatz_id FROM buchungen b2 JOIN sollstellungen s2 ON s2.id = b2.sollstellung_id WHERE s2.person_id = $3 AND b2.bankumsatz_id IS NOT NULL)))
+      AND substr(b.datum, 1, 4) >= $4
+    ORDER BY CASE WHEN b.einheit_id = $2 THEN 0 ELSE 1 END, CASE WHEN substr(b.datum, 1, 4) = $4 THEN 0 ELSE 1 END, b.datum, b.id`,
+    [r.objekt_id, r.einheit_id, r.person_id ?? null, jahr]);
+  const konto = (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [KONTO_FUER_ART[r.art] ?? '1000']))[0]?.id ?? null;
+  for (const c of kandidaten) {
+    if (rest < 0.005) break;
+    if (await buchungGesperrt(c.objekt_id, c.datum, c.jahr)) continue;
+    const teil = r2(Math.min(Number(c.betrag), rest));
+    const text = `${r.art} ${r.monat}: verrechnet aus ${String(c.text ?? 'Zahlung').replace(/^Überzahlung \/ Guthaben:\s*/, 'Guthaben ')}`.slice(0, 200);
+    if (teil >= Number(c.betrag) - 0.005) {
+      await db.execute('UPDATE buchungen SET sollstellung_id = $1, buchungskonto_id = $2, einheit_id = $3, text = $4 WHERE id = $5', [r.id, konto, r.einheit_id, text, c.id]);
+    } else {
+      await db.execute('UPDATE buchungen SET betrag = $1 WHERE id = $2', [r2(Number(c.betrag) - teil), c.id]);
+      await db.execute(`INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, einheit_id, sollstellung_id, bankumsatz_id, text, jahr, zahlweg)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, [c.datum, teil, konto, c.objekt_id, r.einheit_id, r.id, c.bankumsatz_id ?? null, text, c.jahr ?? null, c.zahlweg ?? null]);
+    }
+    rest = r2(rest - teil);
+  }
+  return rest;
+}
+
+/** „Als bezahlt buchen“. Zuerst wird Geld gesucht, das schon gebucht ist (Zahlung ohne Posten, Guthaben derselben Einheit oder
+ *  desselben Zahlers): es wird verbunden bzw. verrechnet, die Summen in Einnahmen & Ausgaben bleiben gleich.
+ *  Eine neue Buchung (bar / ohne Kontoauszug) entsteht nur mit `neu: true`, für den Rest, der dann noch offen ist.
+ *  Rückgabe: noch offener Betrag (0 = bezahlt). */
+export async function zahlungBuchen(r: Row, datum = zahldatumFuer(r), opt: { neu?: boolean } = { neu: true }): Promise<number> {
   const sp = await gesperrt(r.objekt_id, datum);
   if (sp) throw new Error(sperrText(sp));
-  // Steht die Zahlung schon in der Transaktionsliste (ohne Posten), wird sie verbunden statt ein zweites Mal gebucht
+  let rest = r2(Number(r.betrag) - Number(r.bezahlt ?? 0));
   if (r.einheit_id) {
     await loseZahlungenVerbinden(r.objekt_id);
-    if ((await offenVon(Number(r.id))) < 0.005) return;
-    r = { ...r, bezahlt: r2(Number(r.betrag) - (await offenVon(Number(r.id)))) };
+    rest = await guthabenVerrechnen(r);
   }
+  if (rest < 0.005 || !opt.neu) return rest;
   const konto = (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [KONTO_FUER_ART[r.art] ?? '1000']))[0];
   const jahr = /^\d{4}-\d{2}$/.test(String(r.monat)) ? Number(String(r.monat).slice(0, 4)) : Number(datum.slice(0, 4));
   await db.execute(`INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, einheit_id, sollstellung_id, text, jahr) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [datum, Math.round((r.betrag - r.bezahlt) * 100) / 100, konto?.id ?? null, r.objekt_id, r.einheit_id, r.id, `Zahlung ${r.art} ${r.monat} (manuell)`, jahr]);
+    [datum, rest, konto?.id ?? null, r.objekt_id, r.einheit_id, r.id, `Zahlung ${r.art} ${r.monat} (manuell)`, jahr]);
+  return 0;
 }
 
 /** Von Hand als bezahlt gebuchte Posten eines Jahres, deren Zahldatum erst nach dem 31.12. liegt (früher: Datum des Klicks) */
