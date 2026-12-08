@@ -4,7 +4,7 @@
 // Alle Annahmen sind sichtbar und änderbar. Es wird nur lokal gerechnet, nichts geht ins Internet.
 import { db, type Row } from '../db';
 import { kostenErmitteln } from './verteilung';
-import { ruecklageStand } from './ruecklage';
+import { ruecklageJahr } from './ruecklage';
 
 export const RUECKLAGE_KONTO = '1260';
 
@@ -109,7 +109,7 @@ export async function vorschlagBerechnen(objektId: number, jahr: number, plan: R
   const spitzeVorjahr = Number(hg[0]?.soll ?? 0) > 0 ? r2(istVorjahr - vorschuss) : null;
 
   const rlRichtwertWert = rlRichtwert(a, alter, flaeche);
-  const rlBestand = await ruecklageStand(objektId, `${jahr - 1}-12-31`).catch(() => 0);
+  const rlBestand = await ruecklageJahr(objektId, jahr - 1).then((x) => x.bestand).catch(() => 0);
   const rlVorschlag = auf10(Math.max(rlBisher, rlRichtwertWert));
   const rlGrund = flaeche
     ? `Richtwert ${(rlRichtwertWert / (flaeche || 1)).toFixed(2).replace('.', ',')} €/m² für ${alter ?? '?'} Jahre altes Gebäude × ${flaeche.toLocaleString('de-DE')} m² = ${eur(rlRichtwertWert)}.${rlBisher > rlRichtwertWert ? ' Der bisherige Betrag liegt darüber und bleibt.' : ''}`

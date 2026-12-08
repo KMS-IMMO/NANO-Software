@@ -40,33 +40,57 @@ export async function ruecklageStand(objektId: number, bis: string): Promise<num
   return anfang + b.zufuehrung + b.sonder - b.entnahme + b.zinsen;
 }
 
-/** Entwicklung der Rücklage in einem Kalenderjahr. Von Hand eingegebene Werte (Rücklagen, „laut Kontoauszug“) gehen vor:
- *  Anfangsbestand, Zuführung, Sonderzuführungen, Entnahmen, Zinsen. Leer = laut Buchungen bzw. Hausgeld-Soll.
- *  Hat das Vorjahr Werte von Hand, beginnt das Jahr mit dessen Endbestand. `buchungen` enthält die Werte ohne Eingaben von Hand. */
-export async function ruecklageJahr(objektId: number, jahr: number): Promise<RuecklageJahr> {
-  const { anfang, stichtag } = await basis(objektId);
+/** Erhaltungsrücklage eines Kalenderjahres als eigener Bereich, getrennt von der Buchhaltung (Wunsch 07.12.2026):
+ *  Anfangsbestand 01.01.  von Hand (sonst Endbestand des Vorjahres, im Übernahmejahr der Übernahmebestand)
+ *  + Zuführungen          tatsächlich gezahlter Rücklagen-Anteil der Hausgeld-Buchungen (je Einheit nachvollziehbar)
+ *  + Sonderzuführungen    von Hand
+ *  − Entnahmen            von Hand
+ *  + Zinserträge          errechnet als Rest: Endbestand − Anfangsbestand − Zuführungen − Sonderzuführungen + Entnahmen
+ *  = Endbestand 31.12.    von Hand (vom Kontoauszug); ohne Eingabe rechnerisch, dann ohne Zinsen.
+ *  Buchungen auf 1260/1261/1262 fließen nicht ein. `offen` = Rücklagen-Anteil laut Hausgeld-Soll, der im Jahr nicht gezahlt wurde. */
+export async function ruecklageJahr(objektId: number, jahr: number, ab?: number): Promise<RuecklageJahr> {
+  const { anfang: ueb, stichtag } = await basis(objektId);
   const start = `${jahr - 1}-12-31`, ende = `${jahr}-12-31`;
-  const anfangBuchungen = await ruecklageStand(objektId, start);
-  const uebernahmeB = stichtag > start && stichtag <= ende ? anfang : 0;
-  const b = await bewegungen(objektId, stichtag > start ? stichtag : start, ende);
-  // Ist-Bestand am 31.12.: alle seit der Übernahme tatsächlich gezahlten Zuführungen (auch Nachzahlungen für Vorjahre)
-  const gesamt = ende < stichtag ? null : await bewegungen(objektId, stichtag, ende);
-  const bestandB = anfangBuchungen + uebernahmeB + b.zufuehrung + b.sonder - b.entnahme + b.zinsen;
-  const bestandIstB = gesamt ? anfang + gesamt.zufuehrungIst + gesamt.sonder - gesamt.entnahme + gesamt.zinsen : 0;
-  const offenB = Math.round((bestandB - bestandIstB) * 100) / 100;
-  const buchungen = { anfangsbestand: anfangBuchungen, uebernahme: uebernahmeB, ...b, bestand: bestandB };
   const h = await auszugLesen(objektId, jahr);
-  const vorHand = await hatHandwerte(objektId, jahr - 1);
-  if (!handwerte(h) && !vorHand) {
-    return { anfangsbestand: anfangBuchungen, uebernahme: uebernahmeB, ...b, bestand: bestandB, bestandIst: Math.round(bestandIstB * 100) / 100, offen: offenB, buchungen, hand: h };
-  }
-  const anfangsbestand = h.anfang ?? (vorHand ? (await ruecklageJahr(objektId, jahr - 1)).bestand : anfangBuchungen);
-  const uebernahme = h.anfang !== null ? 0 : uebernahmeB;
-  const zufuehrung = h.zufuehrung ?? b.zufuehrung, sonder = h.sonder ?? b.sonder, entnahme = h.entnahme ?? b.entnahme, zinsen = h.zinsen ?? b.zinsen;
-  const bestand = r2(anfangsbestand + uebernahme + zufuehrung + sonder - entnahme + zinsen);
-  const offen = h.zufuehrung !== null ? 0 : offenB;
-  return { anfangsbestand, uebernahme, zufuehrung, zufuehrungIst: h.zufuehrung ?? b.zufuehrungIst, sonder, entnahme, zinsen,
-    bestand, bestandIst: r2(bestand - offen), offen, buchungen, hand: h };
+  const leer = { zufuehrung: 0, zufuehrungIst: 0, sonder: 0, entnahme: 0, zinsen: 0 };
+  const b = ende < stichtag ? leer : await bewegungen(objektId, stichtag > start ? stichtag : start, ende);
+  // Frühestes Jahr mit Daten (Hausgeld oder Eingaben), damit die Kette der Vorjahre endet
+  const erstes = ab ?? Number((await db.select(`SELECT MIN(j) AS j FROM (
+      SELECT CAST(substr(s.monat, 1, 4) AS INTEGER) AS j FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id WHERE e.objekt_id = $1 AND s.art = 'Hausgeld'
+      UNION ALL SELECT jahr FROM ruecklage_auszug WHERE objekt_id = $1)`, [objektId]))[0]?.j ?? jahr);
+  let anfangsbestand = 0, uebernahme = 0;
+  if (h.anfang !== null) anfangsbestand = h.anfang;
+  else if (stichtag > start && stichtag <= ende) uebernahme = ueb;
+  else if (stichtag <= start && jahr - 1 >= erstes) anfangsbestand = (await ruecklageJahr(objektId, jahr - 1, erstes)).bestand;
+  else if (stichtag <= start && stichtag !== '0000-00-00') anfangsbestand = ueb;
+  const sonder = h.sonder ?? 0, entnahme = h.entnahme ?? 0;
+  const rechnerisch = r2(anfangsbestand + uebernahme + b.zufuehrungIst + sonder - entnahme);
+  const endeHand = h.ende !== null && h.endeDatum === ende ? h.ende : null;
+  const zinsen = endeHand === null ? 0 : r2(endeHand - rechnerisch);
+  const bestand = endeHand ?? rechnerisch;
+  const offen = r2(b.zufuehrung - b.zufuehrungIst);
+  return { anfangsbestand, uebernahme, zufuehrung: b.zufuehrung, zufuehrungIst: b.zufuehrungIst, sonder, entnahme, zinsen,
+    bestand, bestandIst: bestand, offen, rechnerisch, endeHand, hand: h };
+}
+
+/** Rücklagen-Anteil je Einheit im Jahr: laut Hausgeld-Soll und davon gezahlt (wer zahlt, wer nicht) */
+export async function ruecklageJeEinheit(objektId: number, jahr: number) {
+  const r = await db.select(`SELECT e.id, e.nummer, e.lfd_nr,
+        TRIM(COALESCE(p.firma, '') || CASE WHEN p.firma IS NOT NULL AND p.nachname IS NOT NULL THEN ', ' ELSE '' END ||
+          COALESCE(p.nachname, '') || CASE WHEN p.vorname IS NOT NULL THEN ', ' || p.vorname ELSE '' END) AS name,
+        SUM(h.davon_ruecklage) AS soll,
+        SUM(CASE WHEN r.id IS NOT NULL
+          THEN MIN(r.betrag, MAX(0.0, COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = r.id AND b.datum <= $3), 0)))
+          ELSE h.davon_ruecklage * MIN(1.0, MAX(0.0, COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id AND b.datum <= $3), 0)) / s.betrag) END) AS ist
+      FROM sollstellungen s
+      JOIN hausgeld h ON h.id = (SELECT h2.id FROM hausgeld h2 WHERE h2.einheit_id = s.einheit_id AND h2.gueltig_ab <= s.monat || '-01' ORDER BY h2.gueltig_ab DESC LIMIT 1)
+      JOIN einheiten e ON e.id = s.einheit_id LEFT JOIN personen p ON p.id = s.person_id
+      LEFT JOIN sollstellungen r ON r.id = (SELECT r2.id FROM sollstellungen r2 WHERE r2.einheit_id = s.einheit_id AND COALESCE(r2.person_id, 0) = COALESCE(s.person_id, 0)
+        AND r2.monat = s.monat AND r2.art = 'Rücklage' AND r2.vertrag_id IS NULL AND r2.betrag > 0 LIMIT 1)
+      WHERE s.art = 'Hausgeld' AND s.betrag > 0 AND e.objekt_id = $1 AND substr(s.monat, 1, 4) = $2
+      GROUP BY e.id, s.person_id ORDER BY e.lfd_nr, e.nummer`, [objektId, String(jahr), `${jahr}-12-31`]);
+  return r.map((x) => ({ einheit: String(x.nummer ?? ''), name: String(x.name || 'ohne Eigentümer'), soll: r2(Number(x.soll) || 0), ist: r2(Number(x.ist) || 0),
+    offen: r2((Number(x.soll) || 0) - (Number(x.ist) || 0)) })).filter((x) => x.soll > 0.004 || x.ist > 0.004);
 }
 
 /** Rücklagenzuführung je Monat (1–12) eines Kalenderjahres laut Hausgeld-Soll */
@@ -105,17 +129,13 @@ export interface RuecklageAuszug {
 }
 export interface RuecklageJahr extends Bewegung {
   anfangsbestand: number; uebernahme: number; bestand: number; bestandIst: number; offen: number;
-  buchungen: Bewegung & { anfangsbestand: number; uebernahme: number; bestand: number };
+  rechnerisch: number;      // Anfang + Zuführungen + Sonder − Entnahmen (ohne Zinsen)
+  endeHand: number | null;  // Endbestand 31.12. von Hand (Kontoauszug)
   hand: RuecklageAuszug;
 }
 /** Felder der Rücklage, die von Hand eingegeben werden können */
 export type RlFeld = 'anfang' | 'zufuehrung' | 'sonder' | 'entnahme' | 'zinsen' | 'ende';
 const BEWEGUNG: RlFeld[] = ['zufuehrung', 'sonder', 'entnahme', 'zinsen'];
-const handwerte = (a: RuecklageAuszug) => a.anfang !== null || BEWEGUNG.some((f) => a[f as 'zufuehrung'] != null);
-async function hatHandwerte(objektId: number, jahr: number) {
-  const r = (await db.select('SELECT anfang, zufuehrung, sonder, entnahme, zinsen FROM ruecklage_auszug WHERE objekt_id = $1 AND jahr = $2', [objektId, jahr]))[0];
-  return !!r && ['anfang', 'zufuehrung', 'sonder', 'entnahme', 'zinsen'].some((f) => r[f] != null);
-}
 const zahlOderNull = (x: unknown) => (x == null ? null : r2(Number(x)));
 
 export async function auszugLesen(objektId: number, jahr: number): Promise<RuecklageAuszug> {
@@ -174,55 +194,13 @@ export async function ruecklagenBankkonto(objektId: number) {
   return k.find((x) => /r(ü|ue)cklage|erhaltungsr/i.test(`${x.name ?? ''}`)) ?? null;
 }
 
-/** Abgleich eines Jahres: Buchungen gegen Kontoauszug */
-export async function ruecklageAbgleich(objektId: number, jahr: number) {
-  const a = await auszugLesen(objektId, jahr);
-  const { anfang: ueb, stichtag } = await basis(objektId);
-  const start = `${jahr - 1}-12-31`;
-  const bis = a.ende !== null && a.endeDatum ? a.endeDatum : `${jahr}-12-31`;
-  const anfangBuchungen = await ruecklageIstStand(objektId, start);   // Endstand Vorjahr laut Buchungen
-  const uebernahme = a.anfang === null && stichtag > start && stichtag <= bis ? ueb : 0;
-  const ab = a.anfang === null && stichtag > start ? stichtag : start;
-  const b = bis < stichtag ? { zufuehrung: 0, zufuehrungIst: 0, sonder: 0, entnahme: 0, zinsen: 0 } : await bewegungen(objektId, ab, bis);
-  const startWert = a.anfang ?? anfangBuchungen;
-  const endeBuchungen = r2(startWert + uebernahme + b.zufuehrungIst + b.sonder - b.entnahme + b.zinsen);
-  const bank = await ruecklagenBankkonto(objektId);
-  let offen = 0, offenSumme = 0;
-  if (bank) {
-    const r = (await db.select(`SELECT COUNT(*) AS n, COALESCE(SUM(betrag), 0) AS s FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen' AND datum >= $2 AND datum <= $3`,
-      [bank.id, `${jahr}-01-01`, bis]))[0];
-    offen = Number(r?.n) || 0; offenSumme = r2(Number(r?.s) || 0);
-  }
-  return {
-    auszug: a, bis, anfangBuchungen, startWert, uebernahme, ...b, endeBuchungen,
-    anfangDiff: a.anfang === null ? null : r2(a.anfang - anfangBuchungen),
-    endeDiff: a.ende === null ? null : r2(a.ende - endeBuchungen),
-    bank, offen, offenSumme,
-  };
-}
-
-/** Übersicht je Jahr: Anfang und Ende laut Kontoauszug, Differenz zu den Buchungen */
+/** Übersicht je Jahr: Anfangs- und Endbestand, Zinsen (errechnet) und ob der Endbestand vom Kontoauszug stammt */
 export async function ruecklageJahre(objektId: number, bisJahr: number, anzahl = 5) {
   const r = [];
   for (let y = bisJahr - anzahl + 1; y <= bisJahr; y++) {
-    const g = await ruecklageAbgleich(objektId, y);
-    r.push({ jahr: y, anfang: g.auszug.anfang, ende: g.auszug.ende, endeDatum: g.auszug.endeDatum, endeDiff: g.endeDiff, buchungen: g.endeBuchungen });
+    const g = await ruecklageJahr(objektId, y);
+    r.push({ jahr: y, anfang: r2(g.anfangsbestand + g.uebernahme), ende: g.bestand, auszug: g.endeHand !== null, zinsen: g.zinsen });
   }
   return r;
 }
 
-/** Differenz am Endbestand nachbuchen: fehlt Geld auf den Buchungen → Entnahme/Kosten (1261), ist mehr auf dem Konto → Zinsen/Zugang (1262) */
-export async function differenzBuchen(objektId: number, jahr: number, text?: string) {
-  const g = await ruecklageAbgleich(objektId, jahr);
-  if (g.endeDiff === null || Math.abs(g.endeDiff) < 0.005) throw new Error('Es gibt keine Differenz zum Nachbuchen.');
-  const { gesperrt, sperrText } = await import('./abschluss');
-  const sp = await gesperrt(objektId, g.bis);
-  if (sp) throw new Error(sperrText(sp));
-  const nr = g.endeDiff < 0 ? '1261' : '1262';
-  const k = (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [nr]))[0];
-  if (!k) throw new Error(`Das Buchungskonto ${nr} fehlt im Kontenplan.`);
-  const { insert } = await import('../db');
-  await insert('buchungen', { datum: g.bis, betrag: g.endeDiff, buchungskonto_id: k.id, objekt_id: objektId, zahlweg: 'bar',
-    text: text || `Ausgleich Rücklagenkonto laut Kontoauszug${g.auszug.endeAuszug ? ' Nr. ' + g.auszug.endeAuszug : ''}` });
-  return { konto: nr, betrag: g.endeDiff };
-}

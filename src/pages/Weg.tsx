@@ -4,7 +4,7 @@ import { BetragFeld, MengeFeld } from '../components/BetragFeld';
 import { betragZahl } from '../lib/betrag';
 import { einheitLabel } from '../db/labels';
 import { useEffect, useState } from 'react';
-import { BarChart3, CalendarDays, ClipboardList, Gavel, Pencil, PiggyBank, Wrench } from 'lucide-react';
+import { BarChart3, CalendarDays, ClipboardList, Gavel, PiggyBank, ScanLine, Wrench } from 'lucide-react';
 import { EntityTable, datum, eur, num } from '../components/EntityTable';
 import { db, type Row } from '../db';
 import { kostenErmitteln, tageImJahr, verteilen, zeileTeile, type Ergebnis, type Nutzer, type Position } from '../logic/verteilung';
@@ -13,11 +13,11 @@ import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
 import { personLabel } from '../db/labels';
 import { Eye, FileDown, Percent } from 'lucide-react';
 import { OsaPlanVorschlag } from '../components/OsaPlanVorschlag';
-import { differenzBuchen, feldSpeichern, ruecklageAbgleich, ruecklageJahr, ruecklageJahre, type RlFeld } from '../logic/ruecklage';
+import { feldSpeichern, ruecklageJahr, ruecklageJahre, ruecklageJeEinheit, ruecklagenBankkonto, type RlFeld } from '../logic/ruecklage';
 import { RlEingabe } from '../components/RlEingabe';
-import { RuecklageAuszugDialog } from '../components/RuecklageAuszugDialog';
+import { RuecklageScanDialog } from '../components/RuecklageScanDialog';
 import { useNavigate } from 'react-router-dom';
-import { DatumFeld, JahrWahl } from '../components/DatumFeld';
+import { JahrWahl } from '../components/DatumFeld';
 
 const pill = (v: any, map: Record<string, string>) => v ? <span className={'pill ' + (map[v] ?? '')}>{v}</span> : '';
 const STATUS_B: Record<string, string> = { 'Geplant': 'künftig', 'In Umsetzung': 'teil', 'Erledigt': 'bezahlt' };
@@ -27,6 +27,7 @@ const PRIO: Record<string, string> = { 'Hoch': 'offen', 'Mittel': 'teil', 'Niedr
 const STATUS_M: Record<string, string> = { 'Vorgesehen': 'teil', 'Geplant': 'künftig', 'Beschlossen': 'künftig', 'Umgesetzt': 'bezahlt' };
 const objektOptions = 'SELECT id AS value, name AS label FROM objekte ORDER BY name';
 const zahl = (s: string) => betragZahl(s) ?? 0;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /* =================== Beschlüsse und Versammlungen =================== */
 
@@ -162,169 +163,131 @@ export function BeschluessePage() {
 export function RuecklagenTab({ objektId }: { objektId: number }) {
   const nav = useNavigate();
   const [jahr, setJahr] = useState(new Date().getFullYear());
-  const [j, setJ] = useState<Row>({});
-  const [g, setG] = useState<Awaited<ReturnType<typeof ruecklageAbgleich>> | null>(null);
+  const [j, setJ] = useState<Awaited<ReturnType<typeof ruecklageJahr>> | null>(null);
+  const [einheiten, setEinheiten] = useState<Awaited<ReturnType<typeof ruecklageJeEinheit>>>([]);
   const [jahre, setJahre] = useState<Awaited<ReturnType<typeof ruecklageJahre>>>([]);
-  const [basis, setBasis] = useState({ anfang: '', stichtag: '' });
+  const [bank, setBank] = useState<Row | null>(null);
   const [meaGes, setMeaGes] = useState(0);
   const [info, setInfo] = useState('');
   const [fehler, setFehler] = useState('');
-  const [offen, setOffen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [scan, setScan] = useState(false);
 
   const load = async () => {
     setJ(await ruecklageJahr(objektId, jahr));
-    setG(await ruecklageAbgleich(objektId, jahr));
-    setJahre(await ruecklageJahre(objektId, jahr, 4));
-    const o = (await db.select('SELECT ruecklage_anfang, ruecklage_stichtag, gesamt_mea FROM objekte WHERE id = $1', [objektId]))[0] ?? {};
-    setBasis({ anfang: o.ruecklage_anfang ? String(o.ruecklage_anfang).replace('.', ',') : '', stichtag: o.ruecklage_stichtag ?? '' });
+    setEinheiten(await ruecklageJeEinheit(objektId, jahr));
+    setJahre((await ruecklageJahre(objektId, jahr, 4)).filter((x) => x.jahr === jahr || x.auszug || Math.abs(x.anfang) > 0.004 || Math.abs(x.ende) > 0.004));
+    setBank(await ruecklagenBankkonto(objektId));
+    const o = (await db.select('SELECT gesamt_mea FROM objekte WHERE id = $1', [objektId]))[0] ?? {};
     const m = (await db.select('SELECT SUM(mea) AS m FROM einheiten WHERE objekt_id = $1', [objektId]))[0]?.m;
     setMeaGes(Number(o.gesamt_mea) || Number(m) || 0);
   };
   useEffect(() => { setInfo(''); setFehler(''); load(); }, [objektId, jahr]);
 
-  async function basisSpeichern() {
-    await db.execute('UPDATE objekte SET ruecklage_anfang = $1, ruecklage_stichtag = $2 WHERE id = $3', [zahl(basis.anfang), basis.stichtag || null, objektId]);
-    setInfo('Übernahmebestand gespeichert.');
-    load();
-  }
-  async function nachbuchen() {
-    setBusy(true); setFehler(''); setInfo('');
-    try {
-      const r = await differenzBuchen(objektId, jahr);
-      setInfo(`Gebucht: ${eur(r.betrag)} auf Konto ${r.konto} (${r.konto === '1261' ? 'Entnahme / Kosten' : 'Zinsen / Zugang'}) zum ${datum(g!.bis)}, ohne Bank. Die Buchung findest du unter Einnahmen & Ausgaben.`);
-      await load();
-    } catch (e: any) { setFehler(String(e?.message ?? e)); }
-    setBusy(false);
-  }
-
-  const a = g?.auszug;
-  /** Wert in der Spalte „laut Kontoauszug“ von Hand speichern (null = wieder leer, also nur laut Buchungen) */
+  /** Eingabe speichern (null = Eingabe löschen) */
   const sichern = (f: RlFeld) => async (n: number | null) => {
     setFehler('');
-    try { await feldSpeichern(objektId, jahr, f, n); setInfo(n === null ? 'Eingabe gelöscht, es gilt wieder der Wert laut Buchungen.' : 'Von Hand gespeichert. Der Wert gilt so auch in der Jahresabrechnung.'); await load(); }
+    try { await feldSpeichern(objektId, jahr, f, n); setInfo(n === null ? 'Eingabe gelöscht.' : 'Gespeichert. Der Wert gilt so auch in der Jahresabrechnung.'); await load(); }
     catch (e: any) { setFehler(String(e?.message ?? e)); }
   };
-  const handZelle = (f: 'zufuehrung' | 'sonder' | 'entnahme' | 'zinsen', text: string, buchungen: number) => {
-    const w = a?.[f] ?? null, anzeige = w === null ? null : f === 'entnahme' ? -w : w;
-    return <>
-      <td className="num"><RlEingabe wert={anzeige} hand={w !== null} leer="–" label={`${text} laut Kontoauszug ${jahr}`} onSave={sichern(f)} /></td>
-      <td className={'num ' + (anzeige === null ? '' : Math.abs(anzeige - buchungen) < 0.005 ? 'pos' : 'neg')}>{anzeige === null ? '' : eur(Math.round((anzeige - buchungen) * 100) / 100)}</td>
-    </>;
-  };
-  const stimmt = g?.endeDiff !== null && g?.endeDiff !== undefined && Math.abs(g.endeDiff) < 0.005;
-  const diffKlasse = (d: number | null | undefined) => (d === null || d === undefined ? '' : Math.abs(d) < 0.005 ? 'pos' : 'neg');
-  const vorjahrEnde = jahre.find((x) => x.jahr === jahr - 1);
-  const balken = jahre.map((x) => ({ jahr: x.jahr, wert: x.ende ?? x.buchungen, auszug: x.ende !== null, datum: x.endeDatum }));
+  const h = j?.hand;
+  const vorjahr = jahre.find((x) => x.jahr === jahr - 1);
+  const anfangText = !j ? '' : h?.anfang != null ? 'von dir eingetragen' : j.uebernahme ? 'Übernahmebestand' : vorjahr ? `Endbestand ${jahr - 1}` : 'noch nicht eingetragen';
+  const balken = jahre.map((x) => ({ jahr: x.jahr, wert: x.ende, auszug: x.auszug }));
   const max = Math.max(1, ...balken.map((v) => v.wert));
-  const bisText = g ? (g.bis.endsWith('-12-31') ? `31.12.${jahr}` : datum(g.bis)) : '';
+  const sumSoll = einheiten.reduce((s, x) => s + x.soll, 0), sumIst = einheiten.reduce((s, x) => s + x.ist, 0);
   return (
     <>
       <div className="card row rl-kopf">
         <h2 className="title-ico" style={{ margin: 0 }}><PiggyBank size={22} />Rücklagen</h2>
         <label className="inline">Jahr <JahrWahl value={jahr} onChange={setJahr} /></label>
-        {g?.bank ? <span className="muted small">{g.bank.name}{g.bank.iban ? ' · ' + String(g.bank.iban).replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim() : ''}</span> : null}
+        {bank ? <span className="muted small">{bank.name}{bank.iban ? ' · ' + String(bank.iban).replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim() : ''}</span> : null}
         <span className="grow" />
-        <button className="primary" onClick={() => setOffen(true)}><Pencil size={15} />Bestände laut Kontoauszug</button>
+        <button className="primary" onClick={() => setScan(true)}><ScanLine size={15} />Kontoauszug scannen</button>
       </div>
 
-      {g && <div className="ks-leiste rl-leiste" aria-live="polite">
-        <div className="ks-wert"><span>Anfangsbestand 01.01.{jahr} laut Auszug</span><b>{a?.anfang !== null && a ? eur(a.anfang) : '–'}</b><small>
-          <button className="ks-start-knopf" onClick={() => setOffen(true)}>{a?.anfang !== null && a ? `${a.anfangAuszug ? 'Auszug Nr. ' + a.anfangAuszug + ' ' : ''}(von Hand)` : 'noch nicht eingegeben'}<Pencil size={11} /></button></small></div>
-        <div className="ks-wert"><span>Endbestand laut Kontoauszug</span><b>{a?.ende !== null && a ? eur(a.ende) : '–'}</b><small>
-          <button className="ks-start-knopf" onClick={() => setOffen(true)}>{a?.ende !== null && a ? `${a.endeAuszug ? 'Auszug Nr. ' + a.endeAuszug + ' ' : ''}vom ${datum(a.endeDatum)} (von Hand)` : 'noch nicht eingegeben'}<Pencil size={11} /></button></small></div>
-        <div className="ks-wert"><span>Stand laut Buchungen {bisText}</span><b>{eur(g.endeBuchungen)}</b>
-          <small>{a?.anfang !== null && a ? 'Anfangsbestand laut Auszug' : 'Endstand Vorjahr'} + Buchungen auf 1260–1262</small></div>
-        <div className={'ks-wert ks-diff ' + (g.endeDiff === null ? '' : stimmt ? 'ok' : 'nein')}><span>Differenz</span>
-          <b>{g.endeDiff === null ? '–' : stimmt ? 'stimmt' : eur(g.endeDiff)}</b>
-          <small>{g.endeDiff === null ? 'Endbestand eingeben, dann wird verglichen' : stimmt ? 'Auszug und Buchungen passen zusammen' : g.endeDiff < 0 ? 'Auszug liegt unter den Buchungen' : 'Auszug liegt über den Buchungen'}</small></div>
-        <div className="ks-gruende">
-          {!g.bank && <span className="ks-chip grau" title="Kein Bankkonto mit „Rücklage“ im Namen angelegt">Rücklagenkonto ohne Kontoumsätze</span>}
-          {g.offen > 0 && <button className="ks-chip gelb" onClick={() => nav(`/objekte/${objektId}/bank`)} title="Kontoumsätze des Rücklagenkontos, die noch keiner Buchung zugeordnet sind">● {g.offen} Umsätze ohne Buchung · {eur(g.offenSumme)}</button>}
-          {stimmt && <span className="ks-chip gruen">✓ alles gebucht</span>}
-        </div>
+      {j && <div className="ks-leiste rl-leiste" aria-live="polite">
+        <div className="ks-wert"><span>Anfangsbestand 01.01.{jahr}</span><b>{eur(j.anfangsbestand + j.uebernahme)}</b><small>{anfangText}</small></div>
+        <div className="ks-wert"><span>Zuführungen gezahlt</span><b>{eur(j.zufuehrungIst)}</b><small>{j.offen > 0.005 ? `${eur(j.offen)} noch offen` : 'alles gezahlt'}</small></div>
+        <div className="ks-wert"><span>Endbestand 31.12.{jahr}</span><b>{eur(j.bestand)}</b><small>{j.endeHand !== null ? 'laut Kontoauszug' : 'rechnerisch, Kontoauszug fehlt'}</small></div>
+        <div className={'ks-wert ks-diff ' + (j.endeHand === null ? '' : 'ok')}><span>Zinserträge {jahr}</span><b>{j.endeHand === null ? '–' : eur(j.zinsen)}</b>
+          <small>{j.endeHand === null ? 'errechnet sich, sobald der Endbestand eingetragen ist' : 'Rest aus Endbestand minus Bewegungen'}</small></div>
       </div>}
 
       <div className="grid2 rl-grid">
         <section className="card">
           <div className="card-head"><h2 className="title-ico"><PiggyBank size={22} />Rücklagenkonto {jahr}</h2></div>
-          {g && <table className="list rl-tabelle">
-            <thead><tr><th>Position</th><th className="num">laut Buchungen</th><th className="num">laut Kontoauszug</th><th className="num">Differenz</th></tr></thead>
+          <p className="muted small" style={{ marginTop: -6 }}>Getrennt von der Buchhaltung. Du trägst Anfangsbestand, Sonderzuführungen, Entnahmen und Endbestand ein (oder scannst den Kontoauszug).
+            Zuführungen kommen aus dem Rücklagen-Anteil der gezahlten Hausgelder, die Zinserträge rechnet NEOSS als Rest.</p>
+          {j && <table className="list rl-tabelle">
+            <thead><tr><th>Position</th><th className="num">Betrag</th><th>Herkunft</th></tr></thead>
             <tbody>
-              <tr className="rl-auszug-zeile"><td>Anfangsbestand 01.01.{jahr}</td><td className="num">{eur(g.anfangBuchungen)}</td>
-                <td className="num"><RlEingabe wert={a?.anfang ?? null} hand={a?.anfang != null} leer="–" label={`Anfangsbestand 01.01.${jahr} laut Kontoauszug`} onSave={sichern('anfang')} /></td>
-                <td className={'num ' + diffKlasse(g.anfangDiff)}>{g.anfangDiff === null ? '' : eur(g.anfangDiff)}</td></tr>
-              {g.uebernahme ? <tr><td>+ Übernahmebestand ({datum(basis.stichtag)})</td><td className="num">{eur(g.uebernahme)}</td><td /><td /></tr> : null}
-              <tr><td>+ Zuführungen gezahlt (Hausgeld-Anteil)<div className="muted small">Soll {eur(g.zufuehrung)}{Math.abs(g.zufuehrung - g.zufuehrungIst) > 0.005 ? `, offen ${eur(g.zufuehrung - g.zufuehrungIst)}` : ''}</div></td>
-                <td className="num">{eur(g.zufuehrungIst)}</td>{handZelle('zufuehrung', 'Zuführungen', g.zufuehrungIst)}</tr>
-              <tr><td>+ Sonderzuführungen (Konto 1260)</td><td className="num">{eur(g.sonder)}</td>{handZelle('sonder', 'Sonderzuführungen', g.sonder)}</tr>
-              <tr><td>+ Zinsen (Konto 1262)</td><td className="num">{eur(g.zinsen)}</td>{handZelle('zinsen', 'Zinsen', g.zinsen)}</tr>
-              <tr><td>− Entnahmen (Konto 1261)</td><td className={'num' + (g.entnahme ? ' neg' : '')}>{eur(-g.entnahme)}</td>{handZelle('entnahme', 'Entnahmen', -g.entnahme)}</tr>
-              <tr className="sum"><td>= Endbestand {bisText}</td><td className="num">{eur(g.endeBuchungen)}</td>
-                <td className="num">{a?.ende != null && a.endeDatum && !a.endeDatum.endsWith('-12-31')
-                  ? <>{eur(a.ende)}<div className="muted small">Auszug vom {datum(a.endeDatum)}</div></>
-                  : <RlEingabe wert={a?.ende ?? null} hand={a?.ende != null} leer="–" label={`Endbestand 31.12.${jahr} laut Kontoauszug`} onSave={sichern('ende')} />}</td>
-                <td className={'num ' + diffKlasse(g.endeDiff)}>{g.endeDiff === null ? '' : eur(g.endeDiff)}</td></tr>
-              <tr><td className="muted">Rücklage je MEA{meaGes ? ` (${num(meaGes, 0)} MEA)` : ''}</td><td className="num muted">{meaGes ? eur(g.endeBuchungen / meaGes) : '–'}</td>
-                <td className="num muted">{meaGes && a?.ende !== null && a ? eur(a.ende / meaGes) : ''}</td><td /></tr>
+              <tr><td>Anfangsbestand 01.01.{jahr}</td>
+                <td className="num"><RlEingabe wert={h?.anfang ?? r2(j.anfangsbestand + j.uebernahme)} hand={h?.anfang != null} label={`Anfangsbestand 01.01.${jahr}`} onSave={sichern('anfang')} /></td>
+                <td className="muted small">{anfangText}</td></tr>
+              <tr><td>+ Zuführungen (Rücklagen-Anteil Hausgeld, gezahlt)</td><td className="num" aria-label={`Zuführungen ${jahr}`}>{eur(j.zufuehrungIst)}</td>
+                <td className="muted small">aus den Hausgeld-Zahlungen{j.offen > 0.005 ? `, Soll ${eur(j.zufuehrung)}, offen ${eur(j.offen)}` : ''}</td></tr>
+              <tr><td>+ Sonderzuführungen</td>
+                <td className="num"><RlEingabe wert={h?.sonder ?? 0} hand={h?.sonder != null} label={`Sonderzuführungen ${jahr}`} onSave={sichern('sonder')} /></td>
+                <td className="muted small">von dir, falls es welche gibt</td></tr>
+              <tr><td>− Entnahmen</td>
+                <td className="num"><RlEingabe wert={h?.entnahme ?? 0} hand={h?.entnahme != null} label={`Entnahmen ${jahr}`} onSave={sichern('entnahme')} /></td>
+                <td className="muted small">von dir</td></tr>
+              <tr><td>+ Zinserträge</td><td className="num" aria-label={`Zinserträge ${jahr}`}>{j.endeHand === null ? <span className="muted">–</span> : eur(j.zinsen)}</td>
+                <td className="muted small">Rest: Endbestand − Anfang − Zuführungen − Sonder + Entnahmen</td></tr>
+              <tr className="sum"><td>= Endbestand 31.12.{jahr}</td>
+                <td className="num"><RlEingabe wert={j.endeHand} hand={j.endeHand !== null} leer="–" label={`Endbestand 31.12.${jahr}`} onSave={sichern('ende')} /></td>
+                <td className="muted small">{j.endeHand !== null ? 'laut Kontoauszug' : `fehlt noch, rechnerisch ${eur(j.rechnerisch)}`}</td></tr>
+              <tr><td className="muted">Rücklage je MEA{meaGes ? ` (${num(meaGes, 0)} MEA)` : ''}</td><td className="num muted">{meaGes ? eur(j.bestand / meaGes) : '–'}</td><td /></tr>
             </tbody>
           </table>}
-          {g && g.endeDiff !== null && !stimmt && <div className="ks-hinweis rl-hinweis">
-            <span><b>{eur(Math.abs(g.endeDiff))} {g.endeDiff < 0 ? 'fehlen in den Buchungen' : 'mehr auf dem Konto als gebucht'}.</b> {g.endeDiff < 0
-              ? 'Auf dem Kontoauszug steht weniger als laut Buchungen, z. B. Kontoführungsentgelt oder eine Entnahme, die noch nicht gebucht ist.'
-              : 'Auf dem Kontoauszug steht mehr als laut Buchungen, z. B. Zinsen oder eine Zuführung, die noch nicht gebucht ist.'} Bitte prüfen und buchen, dann stimmt die Rücklage.</span>
-            <span className="row" style={{ gap: 8 }}>
-              <button className="primary small" disabled={busy} onClick={nachbuchen}>{eur(g.endeDiff)} jetzt buchen ({g.endeDiff < 0 ? '1261' : '1262'})</button>
-              <button className="small" onClick={() => nav(`/objekte/${objektId}/buchungen`)}>Zu Einnahmen &amp; Ausgaben</button>
-            </span>
-          </div>}
-          {g && stimmt && <p className="rl-ok">✓ Rücklage stimmt mit dem Kontoauszug vom {datum(g.bis)} überein.</p>}
-          {Math.abs((j.offen ?? 0)) > 0.005 && <p className="muted small">Laut Hausgeld-Soll wäre die Rücklage am 31.12.{jahr} {eur(j.bestand ?? 0)}; {eur(j.offen)} davon haben Eigentümer noch nicht gezahlt.</p>}
+          {j && j.endeHand !== null && j.zinsen < -0.005 && <p className="ks-hinweis small">Die Zinserträge sind negativ ({eur(j.zinsen)}). Meist fehlt eine Entnahme oder Gebühr, oder der Anfangsbestand stimmt nicht.</p>}
           {info && <p className="info">{info}</p>}
           {fehler && <p className="error">{fehler}</p>}
-          <details className="rl-uebernahme">
-            <summary className="muted small">Bestand bei Übernahme der Verwaltung</summary>
-            <div className="row" style={{ marginTop: 10 }}>
-              <label className="inline small">Bestand <input className="cell" value={basis.anfang} onChange={(e) => setBasis({ ...basis, anfang: e.target.value })} /> €</label>
-              <label className="inline small">am <DatumFeld style={{ width: 150 }} value={basis.stichtag} onChange={(e) => setBasis({ ...basis, stichtag: e.target.value })} /></label>
-              <button onClick={basisSpeichern}>Speichern</button>
-            </div>
-          </details>
         </section>
         <section className="card">
           <div className="card-head"><h2 className="title-ico"><BarChart3 size={22} />Jahre im Überblick</h2></div>
-          <p className="muted small" style={{ marginTop: -6 }}>Anfangs- und Endbestand laut Kontoauszug</p>
           <table className="list">
-            <thead><tr><th>Jahr</th><th className="num">Anfang 01.01.</th><th className="num">Ende laut Auszug</th><th className="num">Differenz</th></tr></thead>
+            <thead><tr><th>Jahr</th><th className="num">Anfang 01.01.</th><th className="num">Ende 31.12.</th><th className="num">Zinserträge</th></tr></thead>
             <tbody>{jahre.map((x) => (
               <tr key={x.jahr} className={x.jahr === jahr ? 'rl-aktiv' : ''} onClick={() => setJahr(x.jahr)} style={{ cursor: 'pointer' }}>
-                <td>{x.jahr === jahr ? <b>{x.jahr}</b> : x.jahr}{x.ende !== null && x.endeDatum && !x.endeDatum.endsWith('-12-31') ? <div className="muted small">Stand {datum(x.endeDatum)}</div> : null}</td>
-                <td className="num">{x.anfang !== null ? eur(x.anfang) : <span className="muted">–</span>}</td>
-                <td className="num">{x.ende !== null ? eur(x.ende) : <span className="muted">–</span>}</td>
-                <td className="num">{x.endeDiff === null ? <span className="muted">–</span> : Math.abs(x.endeDiff) < 0.005 ? <span className="pill bezahlt">stimmt</span> : <span className="pill offen">{eur(x.endeDiff)}</span>}</td>
+                <td>{x.jahr === jahr ? <b>{x.jahr}</b> : x.jahr}</td>
+                <td className="num">{eur(x.anfang)}</td>
+                <td className="num">{x.auszug ? eur(x.ende) : <span className="muted" title="Endbestand noch nicht eingetragen, rechnerisch">{eur(x.ende)}*</span>}</td>
+                <td className="num">{x.auszug ? eur(x.zinsen) : <span className="muted">–</span>}</td>
               </tr>))}
             </tbody>
           </table>
-          {vorjahrEnde && vorjahrEnde.ende !== null && a?.anfang !== null && a && Math.abs(vorjahrEnde.ende - a.anfang) > 0.005 && <p className="ks-hinweis small" style={{ marginTop: 10 }}>
-            Endbestand {jahr - 1} laut Auszug ({eur(vorjahrEnde.ende)}) und Anfangsbestand {jahr} ({eur(a.anfang)}) passen nicht zusammen.</p>}
           <svg viewBox="0 0 500 200" width="100%" role="img" aria-label="Entwicklung der Rücklage" style={{ marginTop: 10 }}>
             <defs><linearGradient id="rlGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#B08A4A" /><stop offset="1" stopColor="#E2C48D" /></linearGradient>
               <pattern id="rlStreifen" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#EFDDBA" /><rect width="5" height="10" fill="#E2C48D" /></pattern></defs>
             {balken.map((v, i) => {
-              const h = Math.max(0, (v.wert / max) * 140), x = 40 + i * (440 / Math.max(1, balken.length));
+              const hh = Math.max(0, (v.wert / max) * 140), x = 40 + i * (440 / Math.max(1, balken.length));
               return (
                 <g key={v.jahr}>
-                  <rect x={x} y={165 - h} width={60} height={h} rx={6} fill={v.auszug ? 'url(#rlGold)' : 'url(#rlStreifen)'} />
-                  <text x={x + 30} y={185} textAnchor="middle" fontSize="12" fill="#6b6f76">{v.jahr}{v.auszug && v.datum && !v.datum.endsWith('-12-31') ? ` (${datum(v.datum).slice(0, 6)})` : ''}</text>
-                  <text x={x + 30} y={158 - h} textAnchor="middle" fontSize="11" fill="currentColor">{eur(v.wert)}</text>
+                  <rect x={x} y={165 - hh} width={60} height={hh} rx={6} fill={v.auszug ? 'url(#rlGold)' : 'url(#rlStreifen)'} />
+                  <text x={x + 30} y={185} textAnchor="middle" fontSize="12" fill="#6b6f76">{v.jahr}</text>
+                  <text x={x + 30} y={158 - hh} textAnchor="middle" fontSize="11" fill="currentColor">{eur(v.wert)}</text>
                 </g>);
             })}
           </svg>
-          <p className="muted small">Gold: Endbestand laut Kontoauszug. Gestreift: noch kein Auszug eingegeben, Stand laut Buchungen. Klick auf ein Jahr wählt es aus.</p>
+          <p className="muted small">Gold: Endbestand laut Kontoauszug. Gestreift (*): noch nicht eingetragen, rechnerisch. Klick auf ein Jahr wählt es aus.</p>
         </section>
       </div>
-      {offen && g && <RuecklageAuszugDialog objektId={objektId} jahr={jahr} g={g} endeAbschluss={vorjahrEnde?.ende ?? null}
-        onClose={() => setOffen(false)} onDone={() => { setOffen(false); setInfo('Bestände laut Kontoauszug gespeichert.'); load(); }} />}
+
+      <section className="card rl-einheiten">
+        <div className="card-head"><h2 className="title-ico"><ClipboardList size={22} />Zuführungen {jahr} je Einheit</h2></div>
+        <p className="muted small" style={{ marginTop: -6 }}>Rücklagen-Anteil im Hausgeld: was laut Wirtschaftsplan fällig war und was davon gezahlt ist.</p>
+        {einheiten.length === 0 ? <p className="muted">Für {jahr} gibt es keine Hausgeld-Sollstellungen mit Rücklagen-Anteil. Den Anteil trägst du im Wirtschaftsplan unter „davon Erhaltungsrücklage“ ein.</p>
+          : <table className="list rl-einheiten-tabelle">
+            <thead><tr><th>Einheit</th><th>Eigentümer</th><th className="num">Soll</th><th className="num">gezahlt</th><th className="num">offen</th><th /></tr></thead>
+            <tbody>{einheiten.map((x, i) => <tr key={i}><td>{x.einheit}</td><td>{x.name}</td><td className="num">{eur(x.soll)}</td><td className="num">{eur(x.ist)}</td>
+              <td className={'num ' + (x.offen > 0.005 ? 'neg' : '')}>{eur(x.offen)}</td>
+              <td>{x.offen > 0.005 ? <span className="pill offen">zahlt nicht voll</span> : <span className="pill bezahlt">gezahlt</span>}</td></tr>)}</tbody>
+            <tfoot><tr className="sum"><td colSpan={2}>Summe</td><td className="num">{eur(sumSoll)}</td><td className="num">{eur(sumIst)}</td><td className="num">{eur(sumSoll - sumIst)}</td><td /></tr></tfoot>
+          </table>}
+        {einheiten.some((x) => x.offen > 0.005) && <button className="small" onClick={() => nav('/offene-posten')}>Zu den offenen Posten</button>}
+      </section>
+      {scan && <RuecklageScanDialog objektId={objektId} jahr={jahr} onClose={() => setScan(false)} onDone={(t) => { setScan(false); setInfo(t); load(); }} />}
       <EntityTable
         title="Geplante Maßnahmen aus der Rücklage"
         icon={<ClipboardList size={22} />}

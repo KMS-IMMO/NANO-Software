@@ -50,6 +50,8 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
     await bu('2025-08-01', '1261', 2000, 'Entnahme Rücklage Dachrinne');
     await bu('2025-09-30', '1030', 500, 'Miete Funkanlage');
     await bu('2025-12-31', '1262', 20, 'Zinsen Rücklagenkonto');
+    // Rücklage ist ein eigener Bereich: Entnahme und Endbestand laut Kontoauszug von Hand, Zinsen errechnet NEOSS als Rest
+    await insert('ruecklage_auszug', { objekt_id: o, jahr: 2025, entnahme: 2000, ende: 10280, ende_datum: '2025-12-31' });
     await insert('rechnungen', { objekt_id: o, datum: '2025-12-15', betrag: 400, buchungskonto_id: await k('1245'), rechnungsnr: 'R-77' });
     return { o, neu, n: posten.length, e1, e2, e3 };
   });
@@ -83,12 +85,14 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
   }
   ok('WEG: Summe der Kostenanteile = Kosten gesamt 7.100,00', nah(summe, 7100, 0.005), summe.toFixed(2));
   const vb = (await p.locator('section:has(h2:has-text("Vermögensbericht"))').first().innerText()).replace(/[  ]/g, ' ');
-  // Rücklage: 10.000 + Zuführung 2.400 (Soll) − 2.000 + 20 = 10.420; Ist 10.000 + 2.260 (Dora Dez. 50 und Carla Dez. 90 fehlen) − 2.000 + 20 = 10.280
-  ok('Rücklage: Endbestand 10.420,00 (Soll)', /Endbestand 31\.12\.2025\s*10\.420,00 €/.test(vb), vb.match(/Endbestand 31\.12\.2025\s*[\d.,-]+ €/)?.[0]);
-  // Die Werte der Rücklage stehen in Eingabefeldern (von Hand überschreibbar)
+  // Rücklage: Ist 10.000 + 2.260 gezahlt (Dora Dez. 50 und Carla Dez. 90 fehlen) − 2.000 Entnahme = 10.260; Endbestand laut Auszug 10.280 → Zinsen 20
+  // Soll 10.280 + 140 noch nicht gezahlt = 10.420
   const rlFeld = async (l) => p.locator(`input[aria-label="${l}"]`).first().inputValue();
-  const rlZ = [await rlFeld('Rücklage Zuführung 2025'), await rlFeld('Rücklage Entnahmen 2025'), await rlFeld('Rücklage Zinserträge 2025')];
-  ok('Rücklage: Zuführung 2.400,00, Entnahme −2.000,00, Zinsen 20,00', rlZ[0] === '2.400,00' && rlZ[1] === '-2.000,00' && rlZ[2] === '20,00', rlZ.join(' / '));
+  const rlTd = async (l) => (await p.locator(`td[aria-label="${l}"]`).first().innerText()).replace(/[\u00a0\u202f]/g, ' ');
+  ok('Rücklage: Endbestand 10.280,00 laut Auszug, Soll 10.420,00', (await rlFeld('Rücklage Endbestand laut Kontoauszug 31.12.2025')) === '10.280,00'
+    && (await rlFeld('Vermögensbericht Rücklage Soll')) === '10.420,00', await rlFeld('Vermögensbericht Rücklage Soll'));
+  const rlZ = [await rlTd('Rücklage Zuführungen 2025'), await rlFeld('Rücklage Entnahmen 2025'), await rlTd('Rücklage Zinserträge 2025')];
+  ok('Rücklage: Zuführung gezahlt 2.260,00 (Soll 2.400), Entnahme 2.000,00, Zinsen 20,00 als Rest', rlZ[0] === '2.260,00 €' && /Soll 2\.400,00/.test(vb) && rlZ[1] === '2.000,00' && rlZ[2] === '20,00 €', rlZ.join(' / '));
   ok('Rücklage: tatsächlich eingezahlt 10.280,00 (getrennte Rücklage im Dezember nicht gezahlt)', (await rlFeld('Vermögensbericht Rücklage Ist')) === '10.280,00', await rlFeld('Vermögensbericht Rücklage Ist'));
   ok('Rücklage: noch nicht gezahlt 140,00', (await rlFeld('Vermögensbericht Rücklage noch nicht gezahlt')) === '140,00', await rlFeld('Vermögensbericht Rücklage noch nicht gezahlt'));
   ok('Vermögensbericht: offene Forderungen 500,00 (Carla 450, Dora 50)', (await rlFeld('Vermögensbericht offene Forderungen')) === '500,00', await rlFeld('Vermögensbericht offene Forderungen'));
@@ -109,7 +113,7 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
     try { txt = require('child_process').execFileSync('pdftotext', ['-layout', datei, '-'], { encoding: 'utf8' }); } catch { txt = ''; }
     if (txt) {
       ok('PDF: Rücklage-Anteil W1 mit 300 / 1.000 MEA (Gesamt-MEA leer → Summe der Einheiten)', /Ihr Anteil \(300 \/ 1\.000 MEA\)/.test(txt), (txt.match(/Ihr Anteil \([^)]*\)/) ?? [])[0]);
-      ok('PDF: Rücklage-Anteil W1: Anfang 3.000,00, Ende 3.126,00 (30 % von 10.000 / Entnahme −600, Zinsen 6, Zuführung 720)', /3\.000,00 €/.test(txt) && /3\.126,00 €/.test(txt));
+      ok('PDF: Rücklage-Anteil W1: Anfang 3.000,00, Ende 3.084,00 (30 % von 10.000 / 10.280 laut Auszug)', /3\.000,00 €/.test(txt) && /3\.084,00 €/.test(txt));
       ok('PDF: Gesamtabrechnung mit Summenzeile der Einheiten (Kostenanteile 7.100,00)', /Summe\s+3\.600,00 €\s+3\.500,00 €\s+7\.100,00 €/.test(txt));
       ok('PDF: Erstattung W1 50,00 und W3 875,00', /Erstattung \(Abrechnungsspitze\)\s+50,00 €/.test(txt) && /Erstattung \(Abrechnungsspitze\)\s+875,00 €/.test(txt));
       ok('PDF: Reparatur W1 mit direktem Anteil 1.000,00 in eigener Zeile', /direkt Ihrer(\s+Einheit)?\s+1\.000,00 €\s+direkt\s+1\.000,00 €/.test(txt));

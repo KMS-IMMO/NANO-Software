@@ -88,7 +88,7 @@ export async function abrechnungPruefen(objekt: number, jahr: number): Promise<{
   // 7. Rücklage (WEG)
   if (weg) {
     const rl = await ruecklageJahr(objekt, jahr);
-    b(Math.abs(rl.offen) > 0.005 ? 'gelb' : 'gruen', `Erhaltungsrücklage 31.12.${jahr}: Soll ${eurT(rl.bestand)}, tatsächlich eingezahlt ${eurT(rl.bestandIst)}` + (Math.abs(rl.offen) > 0.005 ? `, offen ${eurT(rl.offen)}.` : '.'));
+    b(Math.abs(rl.offen) > 0.005 ? 'gelb' : 'gruen', `Erhaltungsrücklage 31.12.${jahr}: ${eurT(rl.bestand)}${rl.endeHand === null ? ' (rechnerisch, Endbestand laut Kontoauszug fehlt)' : ''}` + (Math.abs(rl.offen) > 0.005 ? `, Rücklagen-Anteil ${jahr} noch nicht gezahlt ${eurT(rl.offen)}.` : '.'));
   }
 
   // 8. Kontoabgleich (Anfangs- und Endbestand, alles gebucht?)

@@ -1,5 +1,5 @@
-// Sonderzuführung zur Erhaltungsrücklage: eine Buchung auf Konto 1260 (z. B. Antennenmiete laut Beschluss) erhöht den Bestand
-// und steht im Vermögensbericht, erscheint aber nicht als Kosten in der Hausgeldabrechnung. Nur Demodaten.
+// Sonderzuführung zur Erhaltungsrücklage: von Hand eingetragen (die Rücklage ist ein eigener Bereich, Buchungen auf 1260 zählen nicht),
+// erhöht den Bestand, steht im Vermögensbericht und das Folgejahr beginnt damit. Dazu das EÜR-Häkchen. Nur Demodaten.
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch();
@@ -13,10 +13,13 @@ const { chromium } = require('playwright');
     const k = (await db.select(`SELECT id FROM buchungskonten WHERE nummer = '1260'`))[0].id;
     const vor = await rl.ruecklageJahr(o, 2025);
     await insert('buchungen', { datum: '2025-01-07', objekt_id: o, buchungskonto_id: k, betrag: -7529.10, text: 'Umbuchung Antennenmiete 2025 auf Rücklagenkonto' });
+    const gebucht = (await rl.ruecklageJahr(o, 2025)).bestand;
+    await rl.feldSpeichern(o, 2025, 'sonder', 7529.10);
     const nach = await rl.ruecklageJahr(o, 2025);
-    return { o, vor: vor.bestand, nach: nach.bestand, sonder: nach.sonder, ist: nach.bestandIst, stand26: await rl.ruecklageStand(o, '2026-06-30') };
+    return { o, vor: vor.bestand, gebucht, nach: nach.bestand, sonder: nach.sonder, ist: nach.bestandIst, stand26: (await rl.ruecklageJahr(o, 2026)).anfangsbestand };
   });
-  ok('Sonderzuführung 7.529,10 erkannt', Math.abs(r.sonder - 7529.10) < 0.001, r.sonder);
+  ok('Buchung auf 1260 ändert die Rücklage nicht (eigener Bereich)', Math.abs(r.gebucht - 10000) < 0.001, r.gebucht);
+  ok('Sonderzuführung 7.529,10 von Hand übernommen', Math.abs(r.sonder - 7529.10) < 0.001, r.sonder);
   ok('Bestand 31.12.2025 steigt von 10.000 auf 17.529,10', Math.abs(r.vor - 10000) < 0.001 && Math.abs(r.nach - 17529.10) < 0.001, `${r.vor} → ${r.nach}`);
   ok('Auch im Ist-Bestand enthalten', Math.abs(r.ist - 17529.10) < 0.001, r.ist);
   ok('Bestand im Folgejahr übernommen', Math.abs(r.stand26 - 17529.10) < 0.001, r.stand26);
@@ -39,7 +42,7 @@ const { chromium } = require('playwright');
   await sel.selectOption({ label: 'Rücklage Testhaus' }); await p.waitForTimeout(500);
   const jahr = p.locator('label:has-text("Jahr") select').first(); if (await jahr.count()) { await jahr.selectOption('2025'); await p.waitForTimeout(1500); }
   const t = await p.locator('main').innerText();
-  ok('Vermögensbericht zeigt Sonderzuführung', /Sonderzuführungen 2025/.test(t) && (await p.locator('input[aria-label="Vermögensbericht Sonderzuführungen 2025"]').first().inputValue()) === '7.529,10');
+  ok('Vermögensbericht zeigt Sonderzuführung', /Sonderzuführungen 2025/.test(t) && (await p.locator('input[aria-label="Rücklage Sonderzuführungen 2025"]').first().inputValue()) === '7.529,10' && /Sonderzuführungen 2025\s*7\.529,10/.test(t.replace(/[\u00a0\u202f]/g, ' ')));
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 2).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + e.message.split('\n')[0]); process.exit(1); });
