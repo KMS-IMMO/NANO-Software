@@ -1,7 +1,7 @@
 // Bankabruf per FinTS: gemeinsamer Ablauf für den manuellen Abruf und den automatischen Abruf beim Start
 import { db, type Row } from '../db';
 import { eur, datum } from '../components/EntityTable';
-import { automatischZuordnen, importieren, type Umsatz } from './bank';
+import { importieren, type Umsatz } from './bank';
 
 // zur Laufzeit prüfen (nicht beim Laden), damit Tests die App-Schnittstelle nachträglich bereitstellen können
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -41,10 +41,11 @@ export async function abholen(k: Row, tage: number, abbruch: () => boolean, wart
     // Vorgemerkte Umsätze zeigt die Bank schon an, gebucht sind sie aber erst später: sie kommen beim nächsten Abruf dazu
     const vorgemerkt = r.umsaetze.filter((u) => u.vorgemerkt && u.betrag !== 0).length;
     const imp = await importieren(k.id, gebucht.map(({ vorgemerkt: _v, ...u }) => u));
-    const a = await automatischZuordnen();
+    // Nichts automatisch buchen: die Umsätze stehen danach unter „Aus dem Kontoauszug“ zum Buchen bereit
+    const offen = Number((await db.select(`SELECT COUNT(*) AS n FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen'`, [k.id]))[0]?.n ?? 0);
     await db.execute(`UPDATE bankkonten SET letzter_abruf = datetime('now', 'localtime'), abruf_hinweis = NULL, fints_system_id = COALESCE($1, fints_system_id) WHERE id = $2`, [r.system_id, k.id]);
     const saldo = r.saldo != null ? ` Kontostand laut Bank: ${eur(r.saldo)}${r.saldo_datum ? ` (${datum(r.saldo_datum)})` : ''}.` : '';
-    return `${imp.neu} ${imp.neu === 1 ? 'neuer Umsatz' : 'neue Umsätze'} abgerufen${imp.doppelt ? `, ${imp.doppelt} waren schon vorhanden` : ''}. ${a.zugeordnet} automatisch zugeordnet, ${a.pruefen} zum Prüfen.${vorgemerkt ? ` ${vorgemerkt} ${vorgemerkt === 1 ? 'Umsatz ist' : 'Umsätze sind'} bei der Bank erst vorgemerkt und ${vorgemerkt === 1 ? 'kommt' : 'kommen'} nach der Buchung beim nächsten Abruf dazu.` : ''}${saldo}`;
+    return `${imp.neu} ${imp.neu === 1 ? 'neuer Umsatz' : 'neue Umsätze'} abgerufen${imp.doppelt ? `, ${imp.doppelt} waren schon vorhanden` : ''}. ${offen} zum Buchen bereit (es wird nichts automatisch gebucht).${vorgemerkt ? ` ${vorgemerkt} ${vorgemerkt === 1 ? 'Umsatz ist' : 'Umsätze sind'} bei der Bank erst vorgemerkt und ${vorgemerkt === 1 ? 'kommt' : 'kommen'} nach der Buchung beim nächsten Abruf dazu.` : ''}${saldo}`;
   }
   invoke('bank_abbrechen').catch(() => {});
   return null;
