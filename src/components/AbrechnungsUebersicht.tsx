@@ -245,9 +245,14 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
   };
   const umschalten = (k: string) => { const n = new Set(offen); if (n.has(k)) n.delete(k); else n.add(k); setOffen(n); };
   const einErlaubt = (id: number) => !einnahmeKonten || einnahmeKonten.includes(String(konten.find((x) => x.id === id)?.nummer ?? ''));
-  const einnahmen = [...new Set(belege.ein.map((b) => b.buchungskonto_id))].filter(einErlaubt).filter((id) => !pos.some((p) => p.konto_id === id)).map((id) => {
+  // Nebenkostenabrechnung (einnahmeKonten): ein Guthaben aus Überzahlung ist noch keine Vorauszahlung. Es zählt erst, wenn es
+  // mit einem Posten verrechnet ist, genau wie im Ergebnis je Mieter. So stimmen Summe oben und Mieter-Ergebnisse überein.
+  const istGuthaben = (b: Row) => !!einnahmeKonten && !b.sollstellung_id && /^Überzahlung/.test(String(b.text ?? ''));
+  const guthaben = belege.ein.filter((b) => istGuthaben(b) && einErlaubt(b.buchungskonto_id));
+  const einBelege = belege.ein.filter((b) => !istGuthaben(b));
+  const einnahmen = [...new Set(einBelege.map((b) => b.buchungskonto_id))].filter(einErlaubt).filter((id) => !pos.some((p) => p.konto_id === id)).map((id) => {
     const k = konten.find((x) => x.id === id) ?? { nummer: '', name: 'ohne Konto' };
-    const liste = belege.ein.filter((b) => b.buchungskonto_id === id);
+    const liste = einBelege.filter((b) => b.buchungskonto_id === id);
     return { id, nummer: k.nummer, name: k.name, liste, betrag: liste.reduce((a, b) => a + b.betrag, 0) };
   }).sort((a, b) => String(a.nummer).localeCompare(String(b.nummer)));
   const alleSchluessel = [...pos.map((p) => 'a' + p.konto_id), ...einnahmen.map((e) => 'e' + e.id)];
@@ -401,6 +406,8 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
             })}</tbody>
             <tfoot><tr><td /><td colSpan={3}>Summe Einnahmen</td><td className="num">{eur(summeEin)}</td></tr></tfoot>
           </table>)}
+        {guthaben.length > 0 && <p className="muted small">Nicht als Vorauszahlung gezählt: {guthaben.length === 1 ? 'Guthaben aus Überzahlung' : `${guthaben.length} Guthaben aus Überzahlungen`} über {eur(guthaben.reduce((a, b) => a + b.betrag, 0))} ({guthaben.map((b) => `${b.einheit ? b.einheit + ' ' : ''}${datum(b.datum)} ${eur(b.betrag)}`).join(', ')}).
+          Es zählt erst, wenn es unter „Offene Posten“ mit einem Nebenkosten-Posten verrechnet ist. Die Buchung bleibt in Einnahmen &amp; Ausgaben.</p>}
       </>}
       <p className="muted small">Den Verteilerschlüssel wählst du je Buchungskonto. Er gilt nur für diese Liegenschaft und nur für {jahr}. Andere Jahre behalten ihren eigenen Schlüssel.
         Ohne eigene Wahl gilt der Standard unter „Umlageschlüssel“. Bei „Manuell“ trägst du den Betrag je Einheit selbst ein.
