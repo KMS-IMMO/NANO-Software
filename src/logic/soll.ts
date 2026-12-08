@@ -2,7 +2,7 @@
 // für Mietverträge (inkl. Staffel-/Index-/Erhöhungen und USt) und für Hausgeld (WEG).
 import { db, type Row } from '../db';
 import { buchungGesperrt, gesperrt, sperrText } from './abschluss';
-import { ablegen, artVon, bezeichnungVon, erfassen } from '../db/papierkorb';
+import { ablegen, artVon, bezeichnungVon, erfassen, loeschen as papierkorbLoeschen } from '../db/papierkorb';
 
 export function monate(von: string, bis: string): string[] {
   const out: string[] = [];
@@ -195,6 +195,12 @@ export function zahldatumFuer(r: Row, heute = new Date().toISOString().slice(0, 
 export async function zahlungBuchen(r: Row, datum = zahldatumFuer(r)) {
   const sp = await gesperrt(r.objekt_id, datum);
   if (sp) throw new Error(sperrText(sp));
+  // Steht die Zahlung schon in der Transaktionsliste (ohne Posten), wird sie verbunden statt ein zweites Mal gebucht
+  if (r.einheit_id) {
+    await loseZahlungenVerbinden(r.objekt_id);
+    if ((await offenVon(Number(r.id))) < 0.005) return;
+    r = { ...r, bezahlt: r2(Number(r.betrag) - (await offenVon(Number(r.id)))) };
+  }
   const konto = (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [KONTO_FUER_ART[r.art] ?? '1000']))[0];
   const jahr = /^\d{4}-\d{2}$/.test(String(r.monat)) ? Number(String(r.monat).slice(0, 4)) : Number(datum.slice(0, 4));
   await db.execute(`INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, einheit_id, sollstellung_id, text, jahr) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -264,49 +270,99 @@ export async function postenLoeschen(ids: number[]): Promise<{ geloescht: number
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Miet- und Hausgeldzahlungen, die ihren Posten verloren haben (z. B. Posten gelöscht und „Aus Stammdaten erzeugen“ neu
-// angelegt, oder Mieter am Vertrag getauscht). Die Buchung nennt im Text noch Art und Monat („Kaltmiete 2025-01: …“,
-// „Zahlung NK 2025-03 (manuell)“). Gibt es zu Einheit, Art und Monat genau diesen Posten, wird die Zahlung wieder mit ihm verbunden.
-// Dann zählt sie wieder als bezahlt (Sollstellungen) und als Vorauszahlung (Nebenkostenabrechnung).
+// Zahlungen aus der Transaktionsliste und Sollstellungen gehören zusammen (Wunsch 08.12.2026: „einfach übernehmen“).
+// Eine Miet- oder Hausgeldzahlung ohne (gültigen) Posten wird automatisch mit dem passenden Posten verbunden:
+//   1. Der Buchungstext nennt Art und Monat („Kaltmiete 2025-01: …“, „Zahlung NK 2025-03 (manuell)“) → Posten gleicher Einheit, Art, Monat.
+//   2. Sonst: Konto (1000 Kaltmiete, 1001 NK, 1002 HK, 1003 USt, 1010 Hausgeld) und Monat des Zahldatums → Posten gleicher Einheit,
+//      Art und Monat, der noch mindestens den Betrag offen hat.
+// „Als bezahlt buchen“ legt keine zweite Buchung an, wenn die Zahlung schon gebucht ist, sondern verbindet sie.
+// Doppelt erfasste Zahlungen (von Hand „als bezahlt“ gebucht und zusätzlich die echte Zahlung) werden aufgeräumt:
+// die Handbuchung wandert in den Papierkorb. Abgeschlossene Jahre bleiben unverändert.
 
 const ART_TEXT = /^(?:Zahlung\s+)?(Kaltmiete|NK|HK|USt|Hausgeld|Rücklage)\s+(\d{4}-\d{2})\b/;
+const ART_KONTO: Record<string, string> = { '1000': 'Kaltmiete', '1001': 'NK', '1002': 'HK', '1003': 'USt', '1010': 'Hausgeld' };
+const HAND = (b: Row) => !b.bankumsatz_id && /^Zahlung .+ \(manuell\)$/.test(String(b.text ?? ''));
 
 export interface LoseZahlung { buchungId: number; sollId: number; einheit: string; art: string; monat: string; betrag: number; datum: string; objekt_id: number }
 
-/** Zahlungen ohne (gültigen) Posten, deren Text Art und Monat eines vorhandenen Postens derselben Einheit nennt */
-export async function loseZahlungen(objektId?: number | null): Promise<LoseZahlung[]> {
-  const b = await db.select(`SELECT b.id, b.einheit_id, b.text, b.datum, b.jahr, b.betrag, b.objekt_id, k.nummer, e.nummer AS einheit
-    FROM buchungen b JOIN einheiten e ON e.id = b.einheit_id LEFT JOIN buchungskonten k ON k.id = b.buchungskonto_id
-    WHERE b.betrag > 0 AND b.rechnung_id IS NULL
-      AND (b.sollstellung_id IS NULL OR NOT EXISTS (SELECT 1 FROM sollstellungen s0 WHERE s0.id = b.sollstellung_id))
-      ${objektId ? 'AND e.objekt_id = ' + Number(objektId) : ''}
-    ORDER BY b.datum, b.id`);
-  const out: LoseZahlung[] = [];
-  for (const x of b) {
-    const m = ART_TEXT.exec(String(x.text ?? '').trim());
-    if (!m) continue;
+const offenVon = async (sollId: number) => r2(Number((await db.select(`SELECT s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0) AS o
+  FROM sollstellungen s WHERE s.id = $1`, [sollId]))[0]?.o ?? 0));
+
+/** Passender Posten für eine Zahlung ohne Posten, sonst null */
+async function postenFuer(x: Row): Promise<{ id: number; art: string; monat: string } | null> {
+  const posten = (art: string, monat: string) => db.select(`SELECT s.id FROM sollstellungen s LEFT JOIN mietvertraege v ON v.id = s.vertrag_id
+      WHERE s.einheit_id = $1 AND s.art = $2 AND s.monat = $3
+      ORDER BY CASE WHEN v.id IS NULL OR (v.beginn <= $4 AND (v.ende IS NULL OR v.ende >= $4)) THEN 0 ELSE 1 END, s.id`, [x.einheit_id, art, monat, x.datum]);
+  const m = ART_TEXT.exec(String(x.text ?? '').trim());
+  if (m) {
     const [, art, monat] = m;
     // Das Konto muss zur Art passen (z. B. NK auf 1001), sonst ist es eine andere Buchung mit ähnlichem Text
-    if (x.nummer && x.nummer !== (KONTO_FUER_ART[art] ?? '1000')) continue;
-    // Mehrere Posten (z. B. Mieterwechsel im Monat): zuerst der Vertrag, der am Zahltag lief
-    const s = (await db.select(`SELECT s.id FROM sollstellungen s LEFT JOIN mietvertraege v ON v.id = s.vertrag_id
-      WHERE s.einheit_id = $1 AND s.art = $2 AND s.monat = $3
-      ORDER BY CASE WHEN v.id IS NULL OR (v.beginn <= $4 AND (v.ende IS NULL OR v.ende >= $4)) THEN 0 ELSE 1 END, s.id LIMIT 1`,
-      [x.einheit_id, art, monat, x.datum]))[0];
-    if (!s) continue;
-    out.push({ buchungId: Number(x.id), sollId: Number(s.id), einheit: String(x.einheit ?? ''), art, monat, betrag: Number(x.betrag), datum: String(x.datum), objekt_id: Number(x.objekt_id) });
+    if (x.nummer && x.nummer !== (KONTO_FUER_ART[art] ?? '1000')) return null;
+    const s = (await posten(art, monat))[0];
+    return s ? { id: Number(s.id), art, monat } : null;
+  }
+  if (/^Überzahlung/.test(String(x.text ?? ''))) return null;
+  const art = ART_KONTO[String(x.nummer ?? '')];
+  if (!art) return null;
+  const monat = String(x.datum).slice(0, 7);
+  for (const s of await posten(art, monat)) if ((await offenVon(Number(s.id))) >= Number(x.betrag) - 0.005) return { id: Number(s.id), art, monat };
+  return null;
+}
+
+const LOSE_SQL = (objektId?: number | null) => `SELECT b.id, b.einheit_id, b.text, b.datum, b.jahr, b.betrag, b.objekt_id, b.bankumsatz_id, k.nummer, e.nummer AS einheit
+    FROM buchungen b JOIN einheiten e ON e.id = b.einheit_id LEFT JOIN buchungskonten k ON k.id = b.buchungskonto_id
+    WHERE b.betrag > 0 AND b.rechnung_id IS NULL AND b.aufteilung IS NULL
+      AND (b.sollstellung_id IS NULL OR NOT EXISTS (SELECT 1 FROM sollstellungen s0 WHERE s0.id = b.sollstellung_id))
+      ${objektId ? 'AND e.objekt_id = ' + Number(objektId) : ''}
+    ORDER BY b.datum, b.id`;
+
+/** Zahlungen ohne (gültigen) Posten, zu denen es einen passenden Posten gibt */
+export async function loseZahlungen(objektId?: number | null): Promise<LoseZahlung[]> {
+  const out: LoseZahlung[] = [];
+  for (const x of await db.select(LOSE_SQL(objektId))) {
+    const s = await postenFuer(x);
+    if (s) out.push({ buchungId: Number(x.id), sollId: s.id, einheit: String(x.einheit ?? ''), art: s.art, monat: s.monat, betrag: Number(x.betrag), datum: String(x.datum), objekt_id: Number(x.objekt_id) });
   }
   return out;
 }
 
-/** Lose Zahlungen wieder mit ihrem Posten verbinden. Abgeschlossene Jahre bleiben unverändert. */
-export async function loseZahlungenVerbinden(objektId?: number | null): Promise<{ verbunden: number; gesperrt: number }> {
+/** Doppelt bezahlte Posten aufräumen: hängt an einem Posten neben echten Zahlungen noch eine Handbuchung „Zahlung … (manuell)“
+ *  ohne Kontoumsatz, und ist der Posten auch ohne sie bezahlt, wandert die Handbuchung in den Papierkorb. */
+async function doppelteHandzahlungen(objektId?: number | null): Promise<{ entfernt: number; gesperrt: number }> {
+  let entfernt = 0, gesperrtN = 0;
+  const ps = await db.select(`SELECT s.id, s.betrag, SUM(b.betrag) AS bezahlt FROM sollstellungen s JOIN buchungen b ON b.sollstellung_id = s.id JOIN einheiten e ON e.id = s.einheit_id
+    WHERE 1 = 1 ${objektId ? 'AND e.objekt_id = ' + Number(objektId) : ''} GROUP BY s.id HAVING SUM(b.betrag) > s.betrag + 0.005`);
+  for (const p of ps) {
+    const bs = await db.select('SELECT * FROM buchungen WHERE sollstellung_id = $1 ORDER BY id', [p.id]);
+    let bezahlt = r2(Number(p.bezahlt));
+    for (const h of bs.filter(HAND).reverse()) {
+      if (r2(bezahlt - Number(h.betrag)) < Number(p.betrag) - 0.005) continue;
+      if (await buchungGesperrt(h.objekt_id, h.datum, h.jahr)) { gesperrtN++; continue; }
+      await papierkorbLoeschen('buchungen', Number(h.id), 'Buchung (doppelt: schon über die Bank bezahlt)');
+      bezahlt = r2(bezahlt - Number(h.betrag)); entfernt++;
+    }
+  }
+  return { entfernt, gesperrt: gesperrtN };
+}
+
+/** Zahlungen ohne Posten mit ihrem Posten verbinden und doppelte Handzahlungen entfernen. Abgeschlossene Jahre bleiben unverändert. */
+export async function loseZahlungenVerbinden(objektId?: number | null): Promise<{ verbunden: number; gesperrt: number; doppelt: number }> {
   let verbunden = 0, gesperrtN = 0;
-  for (const z of await loseZahlungen(objektId)) {
-    const b = (await db.select('SELECT objekt_id, datum, jahr FROM buchungen WHERE id = $1', [z.buchungId]))[0];
-    if (!b || (await buchungGesperrt(b.objekt_id, b.datum, b.jahr))) { gesperrtN++; continue; }
-    await db.execute('UPDATE buchungen SET sollstellung_id = $1 WHERE id = $2', [z.sollId, z.buchungId]);
+  // Erst die Bankzahlungen, dann Handbuchungen: so hängt am Posten zuerst das echte Geld
+  const rows = (await db.select(LOSE_SQL(objektId))).sort((a, b) => (a.bankumsatz_id ? 0 : 1) - (b.bankumsatz_id ? 0 : 1));
+  for (const x of rows) {
+    const s = await postenFuer(x);
+    if (!s) continue;
+    if (await buchungGesperrt(x.objekt_id, x.datum, x.jahr)) { gesperrtN++; continue; }
+    await db.execute('UPDATE buchungen SET sollstellung_id = $1 WHERE id = $2', [s.id, x.id]);
     verbunden++;
   }
-  return { verbunden, gesperrt: gesperrtN };
+  const d = await doppelteHandzahlungen(objektId);
+  return { verbunden, gesperrt: gesperrtN + d.gesperrt, doppelt: d.entfernt };
+}
+
+/** Text für die Meldung nach dem automatischen Verbinden (leer, wenn nichts passiert ist) */
+export function verbindenText(v: { verbunden: number; doppelt: number }): string {
+  return [v.verbunden ? `${v.verbunden} gebuchte ${v.verbunden === 1 ? 'Zahlung wurde' : 'Zahlungen wurden'} mit ${v.verbunden === 1 ? 'ihrem' : 'ihren'} Posten verbunden.` : '',
+    v.doppelt ? `${v.doppelt} doppelte ${v.doppelt === 1 ? 'Handbuchung' : 'Handbuchungen'} „als bezahlt“ (schon über die Bank bezahlt) in den Papierkorb gelegt.` : ''].filter(Boolean).join(' ');
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { db, insert, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
 import { datum, eur } from '../components/EntityTable';
-import { OP_SQL } from '../logic/soll';
+import { OP_SQL, loseZahlungenVerbinden } from '../logic/soll';
 import { Brief, absender, dDatum, geld } from '../lib/pdf';
 import { lesen, oeffnen, speichern } from '../lib/dateien';
 import { Mail } from 'lucide-react';
@@ -47,6 +47,7 @@ export function MahnungenPage() {
     if (!p.an) setInfo(`Für ${v.schuldner} ist keine E-Mail-Adresse hinterlegt. Bitte im Fenster eintragen oder in den Stammdaten ergänzen.`);
   }
   const load = async () => {
+    await loseZahlungenVerbinden(fix?.id ?? null).catch(() => null);
     // Alle erstellten Mahnungen; beglichen, sobald alle gemahnten Posten bezahlt sind
     const mv = await db.select(`SELECT m.*, o.name AS objekt, e.nummer AS einheit FROM mahnungen m LEFT JOIN objekte o ON o.id = m.objekt_id LEFT JOIN einheiten e ON e.id = m.einheit_id
       ${fix ? `WHERE m.objekt_id = ${fix.id}` : ''} ORDER BY m.datum DESC, m.id DESC`);

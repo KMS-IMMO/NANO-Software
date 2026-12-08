@@ -10,7 +10,7 @@ import { db, update, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur } from '../components/EntityTable';
 import { SollstellungNeu } from '../components/SollstellungNeu';
-import { OP_SQL, postenStatus, sollStellen, zahlungBuchen, mahnenAbTage, postenLoeschen, loseZahlungen, loseZahlungenVerbinden, type LoseZahlung } from '../logic/soll';
+import { OP_SQL, postenStatus, sollStellen, zahlungBuchen, mahnenAbTage, postenLoeschen, loseZahlungenVerbinden, verbindenText } from '../logic/soll';
 import { sperrText } from '../logic/abschluss';
 import { DatumFeld } from '../components/DatumFeld';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
@@ -18,6 +18,10 @@ import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
 const heute = () => new Date().toISOString().slice(0, 10);
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const monatName = (m: string) => /^\d{4}-\d{2}$/.test(m) ? new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) : m;
+/** Rückfrage vor „Als bezahlt buchen“: es entsteht eine Buchung ohne Kontoumsatz (erscheint in Einnahmen & Ausgaben) */
+export const handzahlungOk = (r: Row) => window.confirm(`${eur(Math.round((Number(r.betrag) - Number(r.bezahlt)) * 100) / 100)} für ${r.art} ${String(r.monat).slice(5)}/${String(r.monat).slice(0, 4)} als bezahlt buchen?\n\n`
+  + 'Ist die Zahlung schon in der Transaktionsliste gebucht, wird sie nur verbunden. Sonst entsteht eine neue Buchung ohne Kontoumsatz in Einnahmen & Ausgaben. '
+  + 'Das nur verwenden, wenn das Geld wirklich bar oder ohne Kontoauszug eingegangen ist.');
 export const STATUS_KLASSE: Record<string, string> = { bezahlt: 'aktiv', erwartet: 'erwartet', 'fällig': 'faellig', mahnen: 'mahnen', gemahnt: 'gemahnt' };
 
 export function SollstellungenPage() {
@@ -34,15 +38,16 @@ export function SollstellungenPage() {
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   const [sicher, setSicher] = useState(false);
   const [pdfMenue, setPdfMenue] = useState(false);
-  const [lose, setLose] = useState<LoseZahlung[]>([]);
 
   useEffect(() => { db.select('SELECT id, name FROM objekte ORDER BY name').then(setObjekte); mahnenAbTage().then(setGrenze); }, []);
   const load = async () => {
+    // Zahlungen aus der Transaktionsliste automatisch mit ihren Posten verbinden (und doppelte Handbuchungen entfernen)
+    const v = await loseZahlungenVerbinden(objekt === '' ? null : Number(objekt)).catch(() => null);
+    if (v && (v.verbunden || v.doppelt)) setInfo(verbindenText(v));
     const w = [`substr(s.monat, 1, 7) BETWEEN $1 AND $2`];
     if (objekt !== '') w.push(`o.id = ${Number(objekt)}`);
     const r = await db.select(`SELECT * FROM (${OP_SQL} WHERE ${w.join(' AND ')}) ORDER BY monat, objekt, einheit_lfd, einheit, art`, [von, bis]);
     setRows(r);
-    setLose(await loseZahlungen(objekt === '' ? null : Number(objekt)));
     const da = new Set(r.map((x) => Number(x.id)));
     setWahl((alt) => new Set([...alt].filter((id) => da.has(id))));
   };
@@ -53,8 +58,7 @@ export function SollstellungenPage() {
     const n = await sollStellen(bis, { von, objektId: objekt === '' ? undefined : Number(objekt) });
     // Zahlungen, deren Posten vorher gelöscht wurde, gleich wieder mit dem neuen Posten verbinden
     const v = await loseZahlungenVerbinden(objekt === '' ? null : Number(objekt));
-    setInfo((n ? `${n} Posten aus den Stammdaten (Mietverträge, Hausgeld) angelegt.` : 'Für diesen Zeitraum ist schon alles angelegt.')
-      + (v.verbunden ? ` ${v.verbunden} vorhandene Zahlungen wurden mit ihren Posten verbunden.` : ''));
+    setInfo([n ? `${n} Posten aus den Stammdaten (Mietverträge, Hausgeld) angelegt.` : 'Für diesen Zeitraum ist schon alles angelegt.', verbindenText(v)].filter(Boolean).join(' '));
     load();
   }
   async function aendern(r: Row, feld: 'betrag' | 'faellig', wert: string) {
@@ -146,17 +150,6 @@ export function SollstellungenPage() {
         <button onClick={() => setNeu({ monat: heute().slice(0, 7), art: 'Kaltmiete' })} disabled={objekt === ''} title={objekt === '' ? 'Bitte zuerst eine Liegenschaft wählen' : ''}><Plus size={16} />Posten hinzufügen</button>
       </section>
       {info && <p className="info">{info}</p>}
-      {lose.length > 0 && <section className="card row lose-zahlungen">
-        <span><b>{lose.length} gebuchte Zahlungen</b> über zusammen {eur(lose.reduce((a, z) => a + z.betrag, 0))} hängen an keinem Posten, obwohl es den Posten gibt
-          (gleiche Einheit, Art und Monat, z. B. {lose[0].einheit} {lose[0].art} {lose[0].monat.slice(5)}/{lose[0].monat.slice(0, 4)}). Deshalb stehen diese Posten noch als offen
-          und fehlen in der Nebenkostenabrechnung als Vorauszahlung.</span>
-        <span className="grow" />
-        <button className="primary" onClick={async () => {
-          const v = await loseZahlungenVerbinden(objekt === '' ? null : Number(objekt));
-          setInfo(`${v.verbunden} Zahlungen mit ihren Posten verbunden.${v.gesperrt ? ` ${v.gesperrt} liegen in einem abgeschlossenen Jahr und bleiben unverändert.` : ''}`);
-          load();
-        }}>Mit Posten verbinden</button>
-      </section>}
       {wahl.size > 0 && (
         <div className="auswahl-leiste">
           <b>{wahl.size} ausgewählt</b>
@@ -194,7 +187,7 @@ export function SollstellungenPage() {
                     <td className="num">{eur(r.bezahlt)}</td>
                     <td><span className={'pill st-' + STATUS_KLASSE[st]}>{st}</span></td>
                     <td className="actions">
-                      {st !== 'bezahlt' && <button className="link" onClick={async () => { try { await zahlungBuchen(r); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Als bezahlt buchen</button>}
+                      {st !== 'bezahlt' && <button className="link" onClick={async () => { if (!handzahlungOk(r)) return; try { await zahlungBuchen(r); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Als bezahlt buchen</button>}
                       <button className="icon-btn" title="Posten löschen" onClick={() => loeschen(r)}><Trash2 size={15} /></button>
                     </td>
                   </tr>);

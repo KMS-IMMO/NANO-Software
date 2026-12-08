@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { db, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
 import { datum, eur } from '../components/EntityTable';
-import { OP_SQL, mahnenAbTage, postenStatus, zahlungBuchen } from '../logic/soll';
+import { handzahlungOk } from './Sollstellungen';
+import { OP_SQL, mahnenAbTage, postenStatus, zahlungBuchen, loseZahlungenVerbinden } from '../logic/soll';
 import { STATUS_KLASSE } from './Sollstellungen';
 
 const heute = () => new Date().toISOString().slice(0, 10);
@@ -21,10 +22,10 @@ export function OffenePostenPage() {
   const [objekt, setObjekt] = useState(fix ? String(fix.id) : '');
   const [gruppe, setGruppe] = useState<Gruppierung>(fix ? 'Schuldner' : 'Objekt');
 
-  const load = async () => setRows(await db.select(`${OP_SQL} ORDER BY s.faellig DESC, o.name, e.lfd_nr, e.nummer`));
+  const load = async () => { await loseZahlungenVerbinden().catch(() => null); setRows(await db.select(`${OP_SQL} ORDER BY s.faellig DESC, o.name, e.lfd_nr, e.nummer`)); };
   useEffect(() => { load(); }, []);
 
-  async function zahlung(r: Row) { try { await zahlungBuchen(r); } catch (e) { window.alert(String((e as Error)?.message ?? e)); } load(); }
+  async function zahlung(r: Row) { if (!handzahlungOk(r)) return; try { await zahlungBuchen(r); } catch (e) { window.alert(String((e as Error)?.message ?? e)); } load(); }
   const basisPfad = fix ? `/objekte/${fix.id}` : '';
 
   const objekte = useMemo(() => [...new Map(rows.map((r) => [r.objekt_id, r.objekt])).entries()], [rows]);
