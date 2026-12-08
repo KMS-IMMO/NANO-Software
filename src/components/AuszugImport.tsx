@@ -1,5 +1,5 @@
-// Kontoauszug per Drag & Drop (CSV, CAMT-XML oder PDF): Vorschau, Bankkonto wählen, importieren und automatisch zuordnen.
-// Aus den zugeordneten Umsätzen entstehen die Buchungen unter „Einnahmen & Ausgaben“.
+// Kontoauszug per Drag & Drop (CSV, CAMT-XML oder PDF): Vorschau, Bankkonto wählen, importieren. Gebucht wird nichts automatisch:
+// die Umsätze stehen danach unter „Einnahmen & Ausgaben“ › „Aus dem Kontoauszug“ und werden von Hand gebucht.
 import { BetragFeld } from './BetragFeld';
 import { betragZahl } from '../lib/betrag';
 import { useEffect, useRef, useState } from 'react';
@@ -80,7 +80,7 @@ export function AuszugImport({ objektId, onDone, kompakt, kontoId }: { objektId:
       const r = await importieren(Number(kid), vorschau.umsaetze);
       // Nichts automatisch buchen (Wunsch 08.12.2026): alle Umsätze erscheinen unter „Aus dem Kontoauszug“ und werden von Hand gebucht
       const offen = Number((await db.select(`SELECT COUNT(*) AS n FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen'`, [kid]))[0]?.n ?? 0);
-      setInfo({ text: `${r.neu} Umsätze übernommen${r.doppelt ? `, ${r.doppelt} waren schon vorhanden und wurden nicht doppelt angelegt (${r.schonDa.slice(0, 5).map(umsatzKurz).join('; ')}${r.doppelt > 5 ? ' …' : ''})` : ''}. Gebucht wurde noch nichts: bitte unter „Aus dem Kontoauszug“ selbst buchen.${start ? ` Startsaldo ${eur(vorschau.anfang!)} aus dem Auszug übernommen.` : ''}`, offen });
+      setInfo({ text: `${r.neu} Umsätze übernommen${r.doppelt ? `, ${r.doppelt} waren schon vorhanden und wurden nicht doppelt angelegt (${r.schonDa.slice(0, 5).map(umsatzKurz).join('; ')}${r.doppelt > 5 ? ' …' : ''})` : ''}. Gebucht wurde noch nichts.${start ? ` Startsaldo ${eur(vorschau.anfang!)} aus dem Auszug übernommen.` : ''}`, offen });
       setVorschau(null); kontenLaden(); onDone();
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
     finally { setBusy(false); }
@@ -99,7 +99,7 @@ export function AuszugImport({ objektId, onDone, kompakt, kontoId }: { objektId:
             <div className="muted small">CSV, PDF oder CAMT-XML aus dem Online-Banking, auch eingescannte PDFs und Fotos (JPG). Die Umsätze erscheinen danach unter „Aus dem Kontoauszug“ und werden von dir gebucht, automatisch wird nichts gebucht.</div></div></div>
         <input ref={ref} type="file" accept=".xml,.csv,.txt,.pdf,.jpg,.jpeg,.png,.heic" multiple hidden onChange={(e) => { if (e.target.files?.length) lesen(Array.from(e.target.files)); e.target.value = ''; }} />
         {fehler && <p className="error">{fehler}</p>}
-        {info && <p className="info">{info.text} {info.offen ? <>{info.offen} Umsätze brauchen noch eine Zuordnung: <Link to={objektId ? `/objekte/${objektId}/bank` : '/bank'}>Bank & Zuordnung öffnen</Link></> : 'Alles zugeordnet.'}</p>}
+        {info && <p className="info">{info.text} {info.offen ? <>{info.offen === 1 ? '1 Umsatz wartet' : `${info.offen} Umsätze warten`} noch aufs Buchen{kompakt ? ' (oben unter „Aus dem Kontoauszug“)' : <>: <Link to={objektId ? `/objekte/${objektId}/buchungen` : '/journal'}>Einnahmen & Ausgaben öffnen</Link></>}.</> : 'Alle Umsätze sind schon gebucht.'}</p>}
       </section>
 
       {vorschau && (
@@ -145,7 +145,7 @@ export function AuszugImport({ objektId, onDone, kompakt, kontoId }: { objektId:
               {fehler && <p className="error">{fehler}</p>}
             </div>
             <div className="row end erin-fuss"><button disabled={busy} onClick={() => setVorschau(null)}>Abbrechen</button>
-              <button className="primary" disabled={busy || (!konten.length && !objektId)} onClick={uebernehmen}><FileUp size={16} />{busy ? 'Übernehme …' : `${vorschau.umsaetze.length} Umsätze übernehmen und buchen`}</button></div>
+              <button className="primary" disabled={busy || (!konten.length && !objektId)} onClick={uebernehmen}><FileUp size={16} />{busy ? 'Übernehme …' : `${vorschau.umsaetze.length} Umsätze übernehmen (noch nicht buchen)`}</button></div>
           </div>
         </div>)}
     </>
