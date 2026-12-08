@@ -19,9 +19,19 @@ const heute = () => new Date().toISOString().slice(0, 10);
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const monatName = (m: string) => /^\d{4}-\d{2}$/.test(m) ? new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) : m;
 /** Rückfrage vor „Als bezahlt buchen“: es entsteht eine Buchung ohne Kontoumsatz (erscheint in Einnahmen & Ausgaben) */
-export const handzahlungOk = (r: Row) => window.confirm(`${eur(Math.round((Number(r.betrag) - Number(r.bezahlt)) * 100) / 100)} für ${r.art} ${String(r.monat).slice(5)}/${String(r.monat).slice(0, 4)} als bezahlt buchen?\n\n`
-  + 'Ist die Zahlung schon in der Transaktionsliste gebucht, wird sie nur verbunden. Sonst entsteht eine neue Buchung ohne Kontoumsatz in Einnahmen & Ausgaben. '
-  + 'Das nur verwenden, wenn das Geld wirklich bar oder ohne Kontoauszug eingegangen ist.');
+/** „Als bezahlt buchen“: zuerst schon gebuchtes Geld verbinden bzw. verrechnen (Summen in Einnahmen & Ausgaben bleiben gleich).
+ *  Nur wenn danach noch etwas offen ist, nach ausdrücklicher Rückfrage eine neue Buchung (bar / ohne Kontoauszug). Gibt eine Meldung zurück. */
+export async function alsBezahlt(r: Row): Promise<string> {
+  const name = `${r.art} ${String(r.monat).slice(5)}/${String(r.monat).slice(0, 4)}`;
+  const rest = await zahlungBuchen(r, undefined, { neu: false });
+  if (rest < 0.005) return `${name} ist bezahlt: mit dem schon gebuchten Geld verbunden. Einnahmen & Ausgaben bleiben unverändert.`;
+  const teil = Math.round((Number(r.betrag) - Number(r.bezahlt ?? 0) - rest) * 100) / 100;
+  if (!window.confirm(`${teil > 0.005 ? `${eur(teil)} wurden mit schon gebuchtem Geld verrechnet. ` : ''}Für ${eur(rest)} (${name}) ist in Einnahmen & Ausgaben keine Zahlung gebucht.\n\n`
+    + `Nur wenn das Geld wirklich bar oder ohne Kontoauszug eingegangen ist: neue Buchung über ${eur(rest)} anlegen? Das erhöht die Einnahmen und den Stand laut Buchungen.`))
+    return teil > 0.005 ? `${eur(teil)} verrechnet, ${eur(rest)} bleiben offen.` : `Nichts gebucht. ${name} bleibt offen.`;
+  await zahlungBuchen(r);
+  return `${name}: ${eur(rest)} bar / ohne Kontoauszug gebucht.`;
+}
 export const STATUS_KLASSE: Record<string, string> = { bezahlt: 'aktiv', erwartet: 'erwartet', 'fällig': 'faellig', mahnen: 'mahnen', gemahnt: 'gemahnt' };
 
 export function SollstellungenPage() {
@@ -187,7 +197,7 @@ export function SollstellungenPage() {
                     <td className="num">{eur(r.bezahlt)}</td>
                     <td><span className={'pill st-' + STATUS_KLASSE[st]}>{st}</span></td>
                     <td className="actions">
-                      {st !== 'bezahlt' && <button className="link" onClick={async () => { if (!handzahlungOk(r)) return; try { await zahlungBuchen(r); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Als bezahlt buchen</button>}
+                      {st !== 'bezahlt' && <button className="link" onClick={async () => { try { setInfo(await alsBezahlt(r)); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Als bezahlt buchen</button>}
                       <button className="icon-btn" title="Posten löschen" onClick={() => loeschen(r)}><Trash2 size={15} /></button>
                     </td>
                   </tr>);
