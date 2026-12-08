@@ -100,7 +100,7 @@ export async function versammlungSpeichern(objektId: number, werte: Row, tops: T
   }
   // Tagesordnung: bestehende TOPs ohne Beschluss ersetzen
   const alt = await db.select('SELECT id FROM versammlung_tops WHERE versammlung_id = $1 AND beschluss_id IS NULL', [id]);
-  const behalten = new Set(tops.filter((t) => t.id).map((t) => t.id));
+  const behalten = new Set(tops.filter((t) => t.id && t.aktiv).map((t) => t.id));
   for (const a of alt) if (!behalten.has(a.id)) await db.execute('DELETE FROM versammlung_tops WHERE id = $1', [a.id]);
   for (const t of nummerieren(tops).filter((x) => x.aktiv)) {
     if (t.id) await db.execute('UPDATE versammlung_tops SET nr = $1, titel = $2, antrag = $3, beschluss = $4, mehrheit = $6 WHERE id = $5', [t.nr, t.titel, t.antrag || null, t.beschluss ? 1 : 0, t.id, t.mehrheit ?? 'einfach']);

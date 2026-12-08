@@ -4,7 +4,7 @@ import './versammlung.css';
 import { loeschen as inPapierkorb } from '../db/papierkorb';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Check, Eye, FileDown, Mail, Pencil, PenLine, Play, Plus, Printer, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Check, Eye, FileDown, Mail, Pencil, PenLine, Play, Plus, Printer, Save, Trash2, X } from 'lucide-react';
 import { db, type Row } from '../db';
 import { EntityTable, datum as fDatum } from '../components/EntityTable';
 import { dDatum } from '../lib/pdf';
@@ -26,6 +26,17 @@ const zahl = (n: number, s = 0) => n.toLocaleString('de-DE', { minimumFractionDi
 const STATUS_PILL: Record<string, string> = { Geplant: 'künftig', Eingeladen: 'teil', 'Läuft': 'offen', 'Durchgeführt': 'bezahlt' };
 
 const pdfUrl = (bytes: Uint8Array) => ({ bytes });
+
+/* Lokaler Entwurf des Einberufen-Assistenten (übersteht Neuladen und App-Neustart) */
+interface Entwurf { w: Row; tops: Top[]; vorlageArt?: string; schritt?: number; vid?: number; zeit?: string }
+const entwurfSchluessel = (objektId: number, id: number | undefined, art: string) => `nano-versammlung-entwurf:${objektId}:${id ?? (art === 'Umlaufbeschluss' ? 'neu-umlauf' : 'neu')}`;
+const standVon = (w: Row, tops: Top[]) => JSON.stringify([w, tops]);
+function entwurfLesen(k: string): Entwurf | null {
+  try { const e = JSON.parse(localStorage.getItem(k) ?? 'null'); return e && e.w && Array.isArray(e.tops) ? e : null; } catch { return null; }
+}
+function entwurfSchreiben(k: string, e: Entwurf) { try { localStorage.setItem(k, JSON.stringify(e)); } catch { /* ohne Speicher: nur Knopf */ } }
+function entwurfLoeschen(k: string) { try { localStorage.removeItem(k); } catch { /* egal */ } }
+const entwurfZeit = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : `${d.toLocaleDateString('de-DE')}, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`; };
 
 /* ===================== Einstieg je Menüpunkt ===================== */
 export function VersammlungenBereich({ objektId, rest }: { objektId: number; rest: string[] }) {
@@ -105,23 +116,90 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
   const [busy, setBusy] = useState(false);
   const [vorlageArt, setVorlageArt] = useState('');
   const [dateien, setDateien] = useState<Record<number, { einladung: string; vollmacht?: string }>>({});
+  // Entwurf: wird bei jeder Änderung lokal gesichert, damit beim Neuladen nichts verloren geht
+  const [bereit, setBereit] = useState(false);
+  const [entwurfVon, setEntwurfVon] = useState('');
+  const [gespeichertUm, setGespeichertUm] = useState('');
+  const [gespeichertStand, setGespeichertStand] = useState('');
+  const [neuLaden, setNeuLaden] = useState(0);
+  const eigeneId = useRef<number | undefined>(undefined);
+  const entwurfKey = entwurfSchluessel(objektId, id, startArt);
 
   useEffect(() => {
+    // Nach dem ersten Zwischenspeichern wechselt die Adresse auf „bearbeiten“: dann nicht neu aus der Datenbank laden
+    if (id && id === eigeneId.current) return;
+    // Andere Versammlung (oder „neu“) im selben Fenster: Assistent von vorn
+    setBereit(false); setSchritt(1); setVid(id); setVs(null); setInfo(''); setDateien({}); setEntwurfVon(''); setGespeichertUm(''); eigeneId.current = undefined;
+    if (!id) { setTops([]); setVorlageArt(''); }
     (async () => {
       const u = (await db.select("SELECT wert FROM einstellungen WHERE schluessel = 'unterschrift_name'"))[0]?.wert;
       const firma = (await db.select("SELECT wert FROM einstellungen WHERE schluessel = 'firma_name'"))[0]?.wert;
-      if (!id) setW((x) => ({ ...x, leitung: x.leitung || [firma, u].filter(Boolean).join(', ') }));
+      let stand = '';
+      if (!id) {
+        const w0 = { art: startArt, datum: plusMonate(heute(), 1), uhrzeit: '18:00', ort: '', online: false, leitung: [firma, u].filter(Boolean).join(', ') };
+        setW(w0); stand = standVon(w0, []);
+      }
       if (id) {
         const l = await versammlungLaden(id);
         if (l) {
-          setW({ art: l.v.art, datum: l.v.datum, uhrzeit: l.v.uhrzeit ?? '', ort: l.v.ort ?? '', online: !!l.v.online, leitung: l.v.leitung ?? '' });
-          setTops(nummerieren(l.tops.map((t) => ({ id: t.id, nr: t.nr, titel: t.titel, antrag: t.antrag ?? '', beschluss: !!t.beschluss, aktiv: true, herkunft: 'eigen' as const, mehrheit: (t.mehrheit ?? 'einfach') as Mehrheit }))));
-          setVorlageArt(l.v.art);
+          const w0 = { art: l.v.art, datum: l.v.datum, uhrzeit: l.v.uhrzeit ?? '', ort: l.v.ort ?? '', online: !!l.v.online, leitung: l.v.leitung ?? '' };
+          const t0 = nummerieren(l.tops.map((t) => ({ id: t.id, nr: t.nr, titel: t.titel, antrag: t.antrag ?? '', beschluss: !!t.beschluss, aktiv: true, herkunft: 'eigen' as const, mehrheit: (t.mehrheit ?? 'einfach') as Mehrheit })));
+          setW(w0); setTops(t0); setVorlageArt(l.v.art);
+          stand = standVon(w0, t0);
         }
         setGeladen(true);
       }
+      setGespeichertStand(stand);
+      const e = entwurfLesen(entwurfKey);
+      if (e) {
+        setW(e.w); setTops(e.tops); setVorlageArt(e.vorlageArt ?? '');
+        if (e.schritt === 1 || e.schritt === 2) setSchritt(e.schritt);
+        if (!id && e.vid) { setVid(e.vid); eigeneId.current = e.vid; }
+        setEntwurfVon(e.zeit ?? '');
+      }
+      setBereit(true);
     })();
-  }, [id]);
+  }, [id, neuLaden]);
+
+  // Entwurf bei jeder Änderung lokal sichern (nur Termin und Tagesordnung, die Einladung liegt schon in der Datenbank)
+  const stand = standVon(w, tops);
+  const ungespeichert = bereit && stand !== gespeichertStand;
+  useEffect(() => {
+    if (!bereit || schritt > 2) return;
+    if (!ungespeichert) { entwurfLoeschen(entwurfKey); return; }
+    const t = setTimeout(() => entwurfSchreiben(entwurfKey, { w, tops, vorlageArt, schritt, vid, zeit: new Date().toISOString() }), 400);
+    return () => clearTimeout(t);
+  }, [stand, vorlageArt, schritt, bereit, ungespeichert]);
+
+  function verwerfen() {
+    entwurfLoeschen(entwurfKey); eigeneId.current = undefined;
+    setNeuLaden((n) => n + 1);
+  }
+
+  /** In der Datenbank sichern, ohne den Assistenten zu verlassen */
+  async function zwischenspeichern(): Promise<number | undefined> {
+    if (!w.datum) { setInfo('Bitte zuerst ein Datum eintragen.'); return; }
+    setBusy(true);
+    try {
+      const neu = await versammlungSpeichern(objektId, w, tops, vid);
+      setVid(neu); eigeneId.current = neu;
+      setGespeichertStand(stand); setGespeichertUm(jetztZeit()); setEntwurfVon(''); setInfo('');
+      entwurfLoeschen(entwurfKey);
+      if (!id) nav(`/objekte/${objektId}/versammlungen/${neu}/bearbeiten`, { replace: true });
+      return neu;
+    } catch (e: any) { setInfo('Fehler: ' + (e?.message ?? e)); }
+    finally { setBusy(false); }
+  }
+  // Tastenkürzel ⌘S / Strg+S
+  const speichernRef = useRef(zwischenspeichern); speichernRef.current = zwischenspeichern;
+  const schrittRef = useRef(schritt); schrittRef.current = schritt;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && schrittRef.current <= 2) { e.preventDefault(); speichernRef.current(); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
   // Tagesordnung aus der Vorlage, sobald Schritt 2 zum ersten Mal (oder mit anderer Art) geöffnet wird
   useEffect(() => {
     if (schritt === 2 && geladen && vorlageArt !== w.art) {
@@ -136,12 +214,9 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
   const schieben = (i: number, r: -1 | 1) => setTops((l) => { const n = [...l]; const j = i + r; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return nummerieren(n); });
 
   async function zurEinladung() {
-    setBusy(true);
-    try {
-      const neu = await versammlungSpeichern(objektId, w, tops, vid);
-      setVid(neu); setVs(await versammlungLaden(neu)); setSchritt(3);
-    } catch (e: any) { setInfo('Fehler: ' + (e?.message ?? e)); }
-    setBusy(false);
+    const neu = await zwischenspeichern();
+    if (!neu) return;
+    setVs(await versammlungLaden(neu)); setSchritt(3);
   }
   async function vorschau() { if (vs) setPdf(pdfUrl(await einladungPdf(vs))); }
   async function vollmachtVorschau(pid?: number) { if (vs) setPdf(pdfUrl(await vollmachtPdf(vs, pid))); }
@@ -175,7 +250,12 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
   return (
     <div className="ev ev-anim">
       <div className="ev-kopf"><div><h1>{id ? 'Versammlung bearbeiten' : umlauf ? 'Umlaufbeschluss starten' : 'Versammlung einberufen'}</h1><div className="ev-sub">Schritt {schritt} von 3</div></div>
-        <button className="ev-ghost" onClick={() => nav(vid ? `/objekte/${objektId}/versammlungen/${vid}` : `/objekte/${objektId}/versammlungen`)}><X size={16} />Schließen</button></div>
+        <span className="ev-speicher">
+          {schritt <= 2 && <small className={ungespeichert ? 'offen' : ''}>{ungespeichert ? 'Nicht gespeicherte Änderungen' : gespeichertUm ? `Zwischengespeichert um ${gespeichertUm} Uhr` : vid ? 'Gespeichert' : ''}</small>}
+          {schritt <= 2 && <button className="ev-ghost" disabled={busy || !w.datum} title="Termin und Tagesordnung sichern (⌘S)" onClick={zwischenspeichern}><Save size={16} />Zwischenspeichern</button>}
+          <button className="ev-ghost" onClick={() => nav(vid ? `/objekte/${objektId}/versammlungen/${vid}` : `/objekte/${objektId}/versammlungen`)}><X size={16} />Schließen</button></span></div>
+      {entwurfVon && <div className="ev-hinweis" style={{ marginBottom: 12 }}>Nicht gespeicherter Entwurf vom {entwurfZeit(entwurfVon)} wiederhergestellt.{' '}
+        <button className="link" onClick={zwischenspeichern}>Jetzt speichern</button> · <button className="link" onClick={verwerfen}>Verwerfen</button></div>}
       <div className="ev-stepper" style={{ ['--n' as any]: 3 }}>
         {steps.map((s, i) => <button key={s} className={'ev-st' + (schritt === i + 1 ? ' on' : schritt > i + 1 ? ' ok' : '')} onClick={() => i + 1 < schritt && setSchritt(i + 1)}>
           <span className="n">{schritt > i + 1 ? <Check size={15} /> : i + 1}</span><div><b>{s}</b><small>{['Datum, Uhrzeit, Ort', 'Standard-TOPs und eigene Punkte', umlauf ? 'PDF an die Eigentümer' : 'PDF auf Briefpapier, Versand'][i]}</small></div></button>)}
@@ -218,6 +298,7 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
           <div className="ev-fuss">
             <button className="ev-ghost" onClick={() => { const v = tops.findIndex((t) => /^Verschiedenes/i.test(t.titel)); const n = [...tops]; n.splice(v < 0 ? n.length : v, 0, { nr: 0, titel: 'Neuer Tagesordnungspunkt', antrag: '', beschluss: true, aktiv: true, herkunft: 'eigen' }); setTops(nummerieren(n)); }}><Plus size={15} />Eigenen TOP hinzufügen</button>
             <span style={{ display: 'flex', gap: 10 }}><button className="ev-ghost" onClick={() => setSchritt(1)}>← Termin</button>
+              <button className="ev-ghost" disabled={busy || !w.datum} title="Termin und Tagesordnung sichern (⌘S)" onClick={zwischenspeichern}><Save size={15} />Zwischenspeichern</button>
               <button className="ev-cta" disabled={busy || !tops.some((t) => t.aktiv)} onClick={zurEinladung}>{umlauf ? 'Weiter zum Anschreiben →' : 'Weiter zur Einladung →'}</button></span>
           </div>
           {info && <p className="muted">{info}</p>}
