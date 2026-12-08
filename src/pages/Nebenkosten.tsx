@@ -13,6 +13,7 @@ import { AbschlussListe } from '../components/AbschlussListe';
 import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
 import { direktHinweis, eigeneSchluessel, nichtVerteilteKosten, tageImJahr, zeileTeile, type Position, type Schluessel } from '../logic/verteilung';
+import { loseZahlungen, loseZahlungenVerbinden } from '../logic/soll';
 import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, heizVerbrauchAnteil, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
@@ -38,6 +39,7 @@ export function NebenkostenPage() {
   const [zu, setZu] = useState<Row | null>(null);
   const [stand, setStand] = useState(0);
   const [eigene, setEigene] = useState<Set<number>>(new Set());
+  const [lose, setLose] = useState(0);
 
   useEffect(() => {
     db.select(`SELECT * FROM objekte ORDER BY verwaltungsart, name`).then((o) => { setObjekte(o); if (o.length && !fix) setObjekt(o[0].id); });
@@ -60,6 +62,7 @@ export function NebenkostenPage() {
     const r = await nkBerechnen(Number(objekt), jahr);
     setEigene(await eigeneSchluessel(Number(objekt), jahr));
     setEinheiten(r.einheiten); setPos(r.positionen); setErg(r.erg);
+    setLose((await loseZahlungen(Number(objekt))).filter((z) => z.monat.startsWith(String(jahr))).length);
   }
 
   async function eingabenSpeichern() {
@@ -223,6 +226,9 @@ export function NebenkostenPage() {
 
       <section className="card">
         <div className="card-head"><h2>Ergebnis je Mieter</h2></div>
+        {lose > 0 && !zu && <p className="warn row">{lose} gebuchte Mietzahlungen {jahr} hängen an keinem Posten und zählen deshalb nicht als Vorauszahlung.
+          <span className="grow" /><button className="primary" onClick={async () => { const v = await loseZahlungenVerbinden(Number(objekt));
+            setInfo(`${v.verbunden} Zahlungen mit ihren Posten verbunden.${v.gesperrt ? ` ${v.gesperrt} liegen in einem abgeschlossenen Jahr.` : ''}`); await rechnen(); }}>Mit Posten verbinden</button></p>}
         {erg.length === 0 ? <p className="muted">Keine Nutzer im Jahr.</p> : (
           <table className="list">
             <thead><tr><th>Einheit</th><th>Nutzer</th><th>Zeitraum</th><th className="num">Kostenanteil</th><th className="num">Vorauszahlung</th><th className="num">Ergebnis</th><th className="num">§35a HDL / HWL</th></tr></thead>

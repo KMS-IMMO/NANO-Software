@@ -262,3 +262,51 @@ export async function postenLoeschen(ids: number[]): Promise<{ geloescht: number
   res.geloescht = frei.length;
   return res;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Miet- und Hausgeldzahlungen, die ihren Posten verloren haben (z. B. Posten gelöscht und „Aus Stammdaten erzeugen“ neu
+// angelegt, oder Mieter am Vertrag getauscht). Die Buchung nennt im Text noch Art und Monat („Kaltmiete 2025-01: …“,
+// „Zahlung NK 2025-03 (manuell)“). Gibt es zu Einheit, Art und Monat genau diesen Posten, wird die Zahlung wieder mit ihm verbunden.
+// Dann zählt sie wieder als bezahlt (Sollstellungen) und als Vorauszahlung (Nebenkostenabrechnung).
+
+const ART_TEXT = /^(?:Zahlung\s+)?(Kaltmiete|NK|HK|USt|Hausgeld|Rücklage)\s+(\d{4}-\d{2})\b/;
+
+export interface LoseZahlung { buchungId: number; sollId: number; einheit: string; art: string; monat: string; betrag: number; datum: string; objekt_id: number }
+
+/** Zahlungen ohne (gültigen) Posten, deren Text Art und Monat eines vorhandenen Postens derselben Einheit nennt */
+export async function loseZahlungen(objektId?: number | null): Promise<LoseZahlung[]> {
+  const b = await db.select(`SELECT b.id, b.einheit_id, b.text, b.datum, b.jahr, b.betrag, b.objekt_id, k.nummer, e.nummer AS einheit
+    FROM buchungen b JOIN einheiten e ON e.id = b.einheit_id LEFT JOIN buchungskonten k ON k.id = b.buchungskonto_id
+    WHERE b.betrag > 0 AND b.rechnung_id IS NULL
+      AND (b.sollstellung_id IS NULL OR NOT EXISTS (SELECT 1 FROM sollstellungen s0 WHERE s0.id = b.sollstellung_id))
+      ${objektId ? 'AND e.objekt_id = ' + Number(objektId) : ''}
+    ORDER BY b.datum, b.id`);
+  const out: LoseZahlung[] = [];
+  for (const x of b) {
+    const m = ART_TEXT.exec(String(x.text ?? '').trim());
+    if (!m) continue;
+    const [, art, monat] = m;
+    // Das Konto muss zur Art passen (z. B. NK auf 1001), sonst ist es eine andere Buchung mit ähnlichem Text
+    if (x.nummer && x.nummer !== (KONTO_FUER_ART[art] ?? '1000')) continue;
+    // Mehrere Posten (z. B. Mieterwechsel im Monat): zuerst der Vertrag, der am Zahltag lief
+    const s = (await db.select(`SELECT s.id FROM sollstellungen s LEFT JOIN mietvertraege v ON v.id = s.vertrag_id
+      WHERE s.einheit_id = $1 AND s.art = $2 AND s.monat = $3
+      ORDER BY CASE WHEN v.id IS NULL OR (v.beginn <= $4 AND (v.ende IS NULL OR v.ende >= $4)) THEN 0 ELSE 1 END, s.id LIMIT 1`,
+      [x.einheit_id, art, monat, x.datum]))[0];
+    if (!s) continue;
+    out.push({ buchungId: Number(x.id), sollId: Number(s.id), einheit: String(x.einheit ?? ''), art, monat, betrag: Number(x.betrag), datum: String(x.datum), objekt_id: Number(x.objekt_id) });
+  }
+  return out;
+}
+
+/** Lose Zahlungen wieder mit ihrem Posten verbinden. Abgeschlossene Jahre bleiben unverändert. */
+export async function loseZahlungenVerbinden(objektId?: number | null): Promise<{ verbunden: number; gesperrt: number }> {
+  let verbunden = 0, gesperrtN = 0;
+  for (const z of await loseZahlungen(objektId)) {
+    const b = (await db.select('SELECT objekt_id, datum, jahr FROM buchungen WHERE id = $1', [z.buchungId]))[0];
+    if (!b || (await buchungGesperrt(b.objekt_id, b.datum, b.jahr))) { gesperrtN++; continue; }
+    await db.execute('UPDATE buchungen SET sollstellung_id = $1 WHERE id = $2', [z.sollId, z.buchungId]);
+    verbunden++;
+  }
+  return { verbunden, gesperrt: gesperrtN };
+}
