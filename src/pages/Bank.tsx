@@ -11,7 +11,7 @@ import { AuszugImport } from '../components/AuszugImport';
 import { Zuordnen } from '../components/OffeneUmsaetze';
 import { Paperclip, Trash2 } from 'lucide-react';
 import {
-  automatischZuordnen, umsaetzeLoeschen, vorschlag, zuordnungLoesen, type Vorschlag,
+  umsaetzeLoeschen, vorschlag, zuordnungLoesen, type Vorschlag,
 } from '../logic/bank';
 
 
@@ -82,11 +82,6 @@ export function BankPage() {
     setInfo(`${ids.length} Umsatz/Umsätze gelöscht.`); setWahl(new Set()); load();
   }
 
-  async function auto() {
-    const a = await automatischZuordnen();
-    setInfo(`${a.zugeordnet} automatisch zugeordnet, ${a.pruefen} zum Prüfen.`);
-    load();
-  }
 
   const list = rows.filter((r) => filter === 'alle' || r.status === filter);
   const anzahl = (s: string) => rows.filter((r) => r.status === s).length;
@@ -129,7 +124,6 @@ export function BankPage() {
         <div className="card-head">
           <div className="seg">{(['offen', 'zugeordnet', 'ignoriert', 'alle'] as const).map((f) =>
             <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'offen' ? 'Zum Prüfen' : f[0].toUpperCase() + f.slice(1)}</button>)}</div>
-          <button onClick={auto}>Automatisch zuordnen</button>
         </div>
         {wahl.size > 0 && (
           <div className="auswahl-leiste">

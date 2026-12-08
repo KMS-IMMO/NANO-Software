@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileUp, Landmark } from 'lucide-react';
 import { db, insert, type Row } from '../db';
-import { auszugLesen, automatischZuordnen, bilderLesen, importieren, saldoHinweis, umsatzKurz, startsaldoUebernehmen, type Umsatz } from '../logic/bank';
+import { auszugLesen, bilderLesen, importieren, saldoHinweis, umsatzKurz, startsaldoUebernehmen, type Umsatz } from '../logic/bank';
 import { istBild } from '../logic/ocr';
 import { datum, eur } from './EntityTable';
 import { DatumFeld } from './DatumFeld';
@@ -78,9 +78,9 @@ export function AuszugImport({ objektId, onDone, kompakt, kontoId }: { objektId:
           anfangssaldo: zahl(neu.saldo), saldo_datum: neu.datum || null });
       }
       const r = await importieren(Number(kid), vorschau.umsaetze);
-      const a = await automatischZuordnen();
+      // Nichts automatisch buchen (Wunsch 08.12.2026): alle Umsätze erscheinen unter „Aus dem Kontoauszug“ und werden von Hand gebucht
       const offen = Number((await db.select(`SELECT COUNT(*) AS n FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen'`, [kid]))[0]?.n ?? 0);
-      setInfo({ text: `${r.neu} Umsätze übernommen${r.doppelt ? `, ${r.doppelt} waren schon vorhanden und wurden nicht doppelt angelegt (${r.schonDa.slice(0, 5).map(umsatzKurz).join('; ')}${r.doppelt > 5 ? ' …' : ''})` : ''}. ${a.zugeordnet} automatisch gebucht.${start ? ` Startsaldo ${eur(vorschau.anfang!)} aus dem Auszug übernommen.` : ''}`, offen });
+      setInfo({ text: `${r.neu} Umsätze übernommen${r.doppelt ? `, ${r.doppelt} waren schon vorhanden und wurden nicht doppelt angelegt (${r.schonDa.slice(0, 5).map(umsatzKurz).join('; ')}${r.doppelt > 5 ? ' …' : ''})` : ''}. Gebucht wurde noch nichts: bitte unter „Aus dem Kontoauszug“ selbst buchen.${start ? ` Startsaldo ${eur(vorschau.anfang!)} aus dem Auszug übernommen.` : ''}`, offen });
       setVorschau(null); kontenLaden(); onDone();
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
     finally { setBusy(false); }
@@ -96,7 +96,7 @@ export function AuszugImport({ objektId, onDone, kompakt, kontoId }: { objektId:
         onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) lesen(e.dataTransfer.files); }}>
         <div className="auszug-zeile"><span className="auszug-ico"><FileUp size={22} /></span>
           <div className="grow"><b>{busy ? (stand || 'Lese Kontoauszug …') : 'Kontoauszug hierher ziehen'}</b> oder <button className="link" onClick={() => ref.current?.click()}>Datei auswählen</button>
-            <div className="muted small">CSV, PDF oder CAMT-XML aus dem Online-Banking, auch eingescannte PDFs und Fotos (JPG). Daraus entstehen die Einnahmen und Ausgaben, bekannte Zahlungen werden automatisch gebucht.</div></div></div>
+            <div className="muted small">CSV, PDF oder CAMT-XML aus dem Online-Banking, auch eingescannte PDFs und Fotos (JPG). Die Umsätze erscheinen danach unter „Aus dem Kontoauszug“ und werden von dir gebucht, automatisch wird nichts gebucht.</div></div></div>
         <input ref={ref} type="file" accept=".xml,.csv,.txt,.pdf,.jpg,.jpeg,.png,.heic" multiple hidden onChange={(e) => { if (e.target.files?.length) lesen(Array.from(e.target.files)); e.target.value = ''; }} />
         {fehler && <p className="error">{fehler}</p>}
         {info && <p className="info">{info.text} {info.offen ? <>{info.offen} Umsätze brauchen noch eine Zuordnung: <Link to={objektId ? `/objekte/${objektId}/bank` : '/bank'}>Bank & Zuordnung öffnen</Link></> : 'Alles zugeordnet.'}</p>}
