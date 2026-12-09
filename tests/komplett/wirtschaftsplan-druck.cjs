@@ -1,5 +1,5 @@
 // Wirtschaftsplan druckfertig (Serkan, 08.12.2026): PDF ohne „ENTWURF“, nach dem Drucken automatisch in den Dokumenten
-// der Liegenschaft unter Wirtschaftsplan/<Jahr> abgelegt; erneutes Drucken ersetzt die Fassung statt sie doppelt einzutragen.
+// der Liegenschaft unter 09 - Beschluss - EGT/Wirtschaftsplan <Jahr> abgelegt; erneutes Drucken ersetzt die Fassung statt sie doppelt einzutragen.
 const AUS = process.env.NEOSS_TEST_AUSGABE || require('path').join(__dirname, 'ausgabe'); require('fs').mkdirSync(AUS, { recursive: true });
 const { chromium } = require('playwright');
 (async () => {
@@ -30,20 +30,21 @@ const { chromium } = require('playwright');
   const titel = await p.locator('.pdf-vorschau h3').innerText();
   ok('Vorschau ohne „Entwurf“ im Titel', !/entwurf/i.test(titel), titel);
   ok('PDF ohne ENTWURF-Stempel', await p.evaluate(() => window.__entwurf) === 0, await p.evaluate(() => window.__entwurf));
-  ok('Hinweis auf die automatische Ablage', (await p.locator('.pdf-vorschau .pdf-hinweis').innerText()).includes('Wirtschaftsplan › 2027'));
+  ok('Hinweis auf die automatische Ablage', (await p.locator('.pdf-vorschau .pdf-hinweis').innerText()).includes('09 - Beschluss - EGT › Wirtschaftsplan 2027'));
   await p.screenshot({ path: `${AUS}/wirtschaftsplan-druck-vorschau.png` });
   const docs = () => p.evaluate(async (o) => (await import('/src/db/index.ts')).db.select(`SELECT ordner, dateiname FROM dokumente WHERE bezug = 'Objekt' AND bezug_id = $1`, [o]), ids.o);
   ok('vor dem Drucken nichts abgelegt', (await docs()).length === 0, JSON.stringify(await docs()));
   await p.locator('.pdf-vorschau button:has-text("Drucken")').click(); await p.waitForTimeout(3000);
   let d = await docs();
-  ok('nach dem Drucken abgelegt unter Wirtschaftsplan/2027', d.length === 1 && d[0].ordner === 'Wirtschaftsplan/2027' && d[0].dateiname === 'Wirtschaftsplan 2027 WEG Drucktest.pdf', JSON.stringify(d));
+  ok('nach dem Drucken abgelegt unter 09 - Beschluss - EGT/Wirtschaftsplan 2027', d.length === 1 && d[0].ordner === '09 - Beschluss - EGT/Wirtschaftsplan 2027' && d[0].dateiname === 'Wirtschaftsplan 2027 WEG Drucktest.pdf', JSON.stringify(d));
   await p.locator('.pdf-vorschau button:has-text("Drucken")').click(); await p.waitForTimeout(3000);
   d = await docs();
   ok('zweites Drucken ersetzt die Fassung (ein Eintrag)', d.length === 1, d.length);
   await p.locator('.pdf-vorschau button[title="Schließen"]').click(); await p.waitForTimeout(300);
   ok('Meldung nach dem Drucken', (await p.locator('.wp-plan ~ * .info, section .info').allInnerTexts()).join(' ').includes('Gedruckt und abgelegt'));
   await p.goto(`http://localhost:5179/#/objekte/${ids.o}/dokumente`); await p.waitForTimeout(2500);
-  ok('Ordner „Wirtschaftsplan“ in den Dokumenten sichtbar', (await p.locator('body').innerText()).includes('Wirtschaftsplan'));
+  await p.locator('text=Beschluss - EGT').first().click(); await p.waitForTimeout(800);
+  ok('Unterordner „Wirtschaftsplan 2027“ in 09 - Beschluss - EGT sichtbar', (await p.locator('body').innerText()).includes('Wirtschaftsplan 2027'));
   await p.screenshot({ path: `${AUS}/wirtschaftsplan-druck-dokumente.png` });
   ok('keine Fehler in der Konsole', errs.length === 0, errs.join(' | ').slice(0, 300));
   await b.close();

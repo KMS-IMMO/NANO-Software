@@ -467,13 +467,13 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
     setBusy('');
   }
 
-  /** Ablage des Wirtschaftsplans: Dokumente der Liegenschaft, Ordner „Wirtschaftsplan/<Jahr>“. Eine ältere Fassung gleichen Namens wird ersetzt. */
+  /** Ablage des Wirtschaftsplans: Dokumente der Liegenschaft, Ordner „09 - Beschluss - EGT/Wirtschaftsplan <Jahr>“ (Ordnervorlage KMS). Eine ältere Fassung gleichen Namens wird ersetzt. */
   async function planAblegen(bytes: Uint8Array): Promise<{ pfad: string; ort: string }> {
     const o = (await db.select('SELECT name FROM objekte WHERE id = $1', [objektId]))[0];
-    const name = sicher(`Wirtschaftsplan ${jahr} ${o.name}.pdf`), ordner = `Wirtschaftsplan/${jahr}`;
+    const name = sicher(`Wirtschaftsplan ${jahr} ${o.name}.pdf`), unter = ['09 - Beschluss - EGT', `Wirtschaftsplan ${jahr}`], ordner = unter.join('/');
     await db.execute(`DELETE FROM dokumente WHERE bezug = 'Objekt' AND bezug_id = $1 AND ordner = $2 AND dateiname = $3`, [objektId, ordner, name]);
-    const pfad = await dateiSpeichern(bytes, name, { bezug: 'Objekt', bezugId: objektId, ordner: [o.name, 'Wirtschaftsplan', String(jahr)] });
-    return { pfad, ort: `Dokumente › Wirtschaftsplan › ${jahr}` };
+    const pfad = await dateiSpeichern(bytes, name, { bezug: 'Objekt', bezugId: objektId, ordner: [o.name, ...unter] });
+    return { pfad, ort: `Dokumente › ${unter.join(' › ')}` };
   }
 
   async function ablegen() {
@@ -584,7 +584,7 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
         {info && <p className="info">{info}</p>}
       </section>
       <PdfVorschau bytes={pdf?.bytes ?? null} titel={`Wirtschaftsplan ${jahr}`} onClose={() => setPdf(null)} nachDruck={nachDruck}
-        hinweis={`Beim Drucken wird die PDF automatisch unter Dokumente › Wirtschaftsplan › ${jahr} abgelegt.`}
+        hinweis={`Beim Drucken wird die PDF automatisch unter Dokumente › 09 - Beschluss - EGT › Wirtschaftsplan ${jahr} abgelegt.`}
         aktionen={<button onClick={ablegen}><FileDown size={16} />Nur ablegen</button>} />
     </div>
     </>
