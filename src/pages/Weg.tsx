@@ -9,7 +9,7 @@ import { EntityTable, datum, eur, num } from '../components/EntityTable';
 import { db, type Row } from '../db';
 import { kostenErmitteln, tageImJahr, verteilen, zeileTeile, type Ergebnis, type Nutzer, type Position } from '../logic/verteilung';
 import { Brief, absender, geld } from '../lib/pdf';
-import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
+import { oeffnen, sicher, speichern as dateiSpeichern } from '../lib/dateien';
 import { personLabel } from '../db/labels';
 import { Eye, FileDown, Percent } from 'lucide-react';
 import { OsaPlanVorschlag } from '../components/OsaPlanVorschlag';
@@ -401,7 +401,7 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
   }
 
   /** Gesamtwirtschaftsplan an die Gemeinschaft und Einzelwirtschaftsplan je Eigentümer und Einheit */
-  async function planPdf(entwurf: boolean): Promise<Uint8Array> {
+  async function planPdf(): Promise<Uint8Array> {
     const o = (await db.select('SELECT * FROM objekte WHERE id = $1', [objektId]))[0];
     const abs = await absender();
     const b = new Brief(abs);
@@ -457,24 +457,38 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
         b.gruss();
       }
     }
-    return (entwurf ? b.entwurf() : b).bytes();
+    return b.bytes();
   }
 
   async function vorschau() {
     setBusy('vorschau');
-    try { await speichern(); const bytes = await planPdf(true); setPdf({ bytes }); }
+    try { await speichern(); const bytes = await planPdf(); setPdf({ bytes }); }
     catch (e: any) { setInfo('Fehler: ' + (e?.message ?? e)); }
     setBusy('');
+  }
+
+  /** Ablage des Wirtschaftsplans: Dokumente der Liegenschaft, Ordner „09 - Beschluss - EGT/Wirtschaftsplan <Jahr>“ (Ordnervorlage KMS). Eine ältere Fassung gleichen Namens wird ersetzt. */
+  async function planAblegen(bytes: Uint8Array): Promise<{ pfad: string; ort: string }> {
+    const o = (await db.select('SELECT name FROM objekte WHERE id = $1', [objektId]))[0];
+    const name = sicher(`Wirtschaftsplan ${jahr} ${o.name}.pdf`), unter = ['09 - Beschluss - EGT', `Wirtschaftsplan ${jahr}`], ordner = unter.join('/');
+    await db.execute(`DELETE FROM dokumente WHERE bezug = 'Objekt' AND bezug_id = $1 AND ordner = $2 AND dateiname = $3`, [objektId, ordner, name]);
+    const pfad = await dateiSpeichern(bytes, name, { bezug: 'Objekt', bezugId: objektId, ordner: [o.name, ...unter] });
+    return { pfad, ort: `Dokumente › ${unter.join(' › ')}` };
   }
 
   async function ablegen() {
     setBusy('ablegen');
     try {
-      const o = (await db.select('SELECT name FROM objekte WHERE id = $1', [objektId]))[0];
-      const pfad = await dateiSpeichern(await planPdf(false), `Wirtschaftsplan ${jahr} ${o.name}.pdf`, { bezug: 'Objekt', bezugId: objektId, ordner: [o.name, 'Wirtschaftsplan', String(jahr)] });
-      setInfo(`Wirtschaftsplan ${jahr} als PDF abgelegt unter ${o.name}/Wirtschaftsplan/${jahr}.`); oeffnen(pfad);
+      const { pfad, ort } = await planAblegen(pdf?.bytes ?? await planPdf());
+      setInfo(`Wirtschaftsplan ${jahr} als PDF abgelegt unter ${ort}.`); oeffnen(pfad);
     } catch (e: any) { setInfo('Fehler: ' + (e?.message ?? e)); }
     setBusy('');
+  }
+
+  /** Nach dem Drucken: die gedruckte Fassung automatisch in den Dokumenten der Liegenschaft ablegen */
+  async function nachDruck(bytes: Uint8Array) {
+    try { const { ort } = await planAblegen(bytes); setInfo(`Gedruckt und abgelegt unter ${ort}.`); }
+    catch (e: any) { setInfo('Gedruckt, aber Ablegen fehlgeschlagen: ' + (e?.message ?? e)); }
   }
 
   /** Basis für die Prozentprognose: einmal gemerkt, damit mehrfaches Ändern des Prozentsatzes nicht aufaddiert */
@@ -569,8 +583,9 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
         <p className="muted small">Die PDF enthält den Gesamtwirtschaftsplan und für jeden Eigentümer einen Einzelwirtschaftsplan mit seinem Anteil je Kostenart und dem neuen Hausgeld.</p>
         {info && <p className="info">{info}</p>}
       </section>
-      <PdfVorschau bytes={pdf?.bytes ?? null} titel={`Entwurf: Wirtschaftsplan ${jahr}`} onClose={() => setPdf(null)}
-        aktionen={<button onClick={ablegen}><FileDown size={16} />PDFs ablegen</button>} />
+      <PdfVorschau bytes={pdf?.bytes ?? null} titel={`Wirtschaftsplan ${jahr}`} onClose={() => setPdf(null)} nachDruck={nachDruck}
+        hinweis={`Beim Drucken wird die PDF automatisch unter Dokumente › 09 - Beschluss - EGT › Wirtschaftsplan ${jahr} abgelegt.`}
+        aktionen={<button onClick={ablegen}><FileDown size={16} />Nur ablegen</button>} />
     </div>
     </>
   );

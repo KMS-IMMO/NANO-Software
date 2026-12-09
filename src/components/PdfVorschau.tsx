@@ -66,8 +66,10 @@ export async function pdfExtern(bytes: Uint8Array, dateiname: string) {
 }
 
 /** Vorschau-Fenster mit Drucken und Öffnen im PDF-Programm */
-export function PdfVorschau({ bytes, titel, dateiname, onClose, extern, aktionen }: {
+export function PdfVorschau({ bytes, titel, dateiname, onClose, extern, aktionen, nachDruck, hinweis }: {
   bytes: Uint8Array | null; titel: string; dateiname?: string; onClose: () => void; extern?: () => void; aktionen?: ReactNode;
+  /** wird nach dem Drucken mit der gedruckten PDF aufgerufen, z. B. um sie abzulegen */
+  nachDruck?: (bytes: Uint8Array) => Promise<void> | void; hinweis?: string;
 }) {
   const [druckt, setDruckt] = useState(false);
   useEffect(() => {
@@ -78,7 +80,7 @@ export function PdfVorschau({ bytes, titel, dateiname, onClose, extern, aktionen
   }, [bytes, onClose]);
   if (!bytes) return null;
   const name = dateiname ?? `${titel}.pdf`;
-  async function drucken() { setDruckt(true); try { await pdfDrucken(bytes!, name); } finally { setDruckt(false); } }
+  async function drucken() { setDruckt(true); try { await pdfDrucken(bytes!, name); if (nachDruck) await nachDruck(bytes!); } finally { setDruckt(false); } }
   return createPortal(
     <div className="modal-bg pdf-bg" onClick={onClose}>
       <div className="modal pdf-vorschau" onClick={(e) => e.stopPropagation()}>
@@ -88,6 +90,7 @@ export function PdfVorschau({ bytes, titel, dateiname, onClose, extern, aktionen
             <button onClick={drucken} disabled={druckt}><Printer size={16} />{druckt ? 'Wird vorbereitet …' : 'Drucken'}</button>
             <button onClick={() => (extern ? extern() : pdfExtern(bytes, name))}><ExternalLink size={16} />Im PDF-Programm öffnen</button>
             <button className="icon-btn" title="Schließen" onClick={onClose}><X size={18} /></button></div></div>
+        {hinweis && <p className="muted small pdf-hinweis">{hinweis}</p>}
         <PdfSeiten bytes={bytes} />
       </div>
     </div>,
