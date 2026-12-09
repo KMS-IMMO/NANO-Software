@@ -1,0 +1,27 @@
+/* Icons statt Text-Knöpfe, Stil A: runde Knöpfe, Gold-Icon, dunkler Info-Block (siehe src/lib/knopfInfo.ts) */
+button.ik { width: 38px !important; height: 38px !important; min-width: 38px !important; max-width: 38px; padding: 0 !important; gap: 0 !important;
+  flex: none !important; justify-content: center !important; align-items: center !important; border-radius: 50% !important;
+  font-size: 0 !important; line-height: 0 !important; color: var(--accent-dark); overflow: hidden; vertical-align: middle; }
+button.ik * { font-size: 0 !important; }
+button.ik svg { display: none !important; }
+button.ik::before { content: ''; display: block; width: 18px; height: 18px; flex: none; background: currentColor;
+  -webkit-mask: var(--ik) center / contain no-repeat; mask: var(--ik) center / contain no-repeat; transition: transform .2s; }
+button.ik:hover:not(:disabled)::before { transform: scale(1.12); }
+button.ik.primary, button.ik.danger-voll, button.ik.ev-cta { color: #fff; }
+button.ik.ik-gefahr, button.ik.danger, button.ik.danger-link { color: var(--neg); }
+button.ik.link, button.ik.danger-link, button.ik.small-btn, button.ik.small { width: 30px !important; height: 30px !important; min-width: 30px !important; max-width: 30px; }
+button.ik.link::before, button.ik.danger-link::before, button.ik.small-btn::before, button.ik.small::before { width: 16px; height: 16px; }
+button.ik.link:hover:not(:disabled) { background: var(--accent-soft); }
+
+.knopf-info { position: fixed; z-index: 100000; left: 0; top: 0; max-width: 280px; padding: 9px 12px; border-radius: 10px;
+  background: #2B2E33; color: #BFC1C5; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 8px 24px rgba(0,0,0,.22);
+  font-size: 13px; line-height: 1.4; font-weight: 400; pointer-events: none; opacity: 0; transform: translateY(-2px);
+  transition: opacity .12s, transform .12s; text-align: left; white-space: normal; }
+.knopf-info.an { opacity: 1; transform: none; }
+.knopf-info b { display: block; color: #fff; font-weight: 600; }
+.knopf-info b + span { display: block; margin-top: 2px; }
+.knopf-info::before { content: ''; position: absolute; top: -6px; left: var(--pfeil, 50%); width: 11px; height: 11px; background: #2B2E33;
+  border-left: 1px solid rgba(255,255,255,.08); border-top: 1px solid rgba(255,255,255,.08); transform: translateX(-50%) rotate(45deg); border-radius: 2px 0 0 0; }
+.knopf-info.oben::before { top: auto; bottom: -6px; transform: translateX(-50%) rotate(225deg); }
+@media (prefers-reduced-motion: reduce) { .knopf-info, button.ik::before { transition: none; } }
+@media print { .knopf-info { display: none; } }
