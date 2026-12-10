@@ -10,6 +10,7 @@ import { eur } from './EntityTable';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { DatumFeld } from './DatumFeld';
 import { handzahlungAufPosten, handzahlungText } from '../logic/handzahlung';
+import { loseZahlungenVerbinden } from '../logic/soll';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -281,6 +282,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
     setLaeuft(true);
     try {
       const vz = u ? Math.sign(u.betrag) || -1 : richtung === 'Einnahme' ? 1 : -1;
+      // Vorher gebuchte Zahlungen ohne Posten erst mit ihren Monaten verbinden, sonst würde die neue Zahlung schon bezahlte Monate füllen
+      if (vz > 0) await loseZahlungenVerbinden(Number(objekt)).catch(() => null);
       const basis = { datum, objekt_id: Number(objekt), buchungskonto_id: konto, text: text.trim() || null, jahr: jahr === jahrNr ? null : jahr,
         rechnungsnr: rechnungsnr.trim() || null, notiz: notiz.trim() || null, bankumsatz_id: u?.id ?? null, zahlweg: !u && bar ? 'bar' : null };
       if (split) {
