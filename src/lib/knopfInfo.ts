@@ -15,10 +15,6 @@ const iconUrl = (n: string) => {
 const beschriftung = (b: HTMLElement) => (b.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 function knopfPruefen(b: HTMLButtonElement) {
-  // „title“ wird zum Info-Block (bei gesperrten Knöpfen bleibt er, weil die keine Mausereignisse bekommen)
-  const t = b.getAttribute('title');
-  if (t && !b.disabled) { b.dataset.ikTitle = t; b.removeAttribute('title'); }
-  else if (!t && b.disabled && b.dataset.ikTitle) b.setAttribute('title', b.dataset.ikTitle);
   if (b.dataset.ohneIcon !== undefined || b.closest('[data-ohne-icon]')) return;
   const k = NACH_TEXT.get(beschriftung(b));
   if (k && ICON_SVG[k[1]]) {
@@ -39,7 +35,7 @@ let timer = 0;
 
 function inhalt(b: HTMLButtonElement): [string, string] | null {
   const k = b.dataset.ik ? NACH_TEXT.get(b.dataset.ik) : undefined;
-  const eigen = b.dataset.ikTitle ?? '';
+  const eigen = b.dataset.ikTitle ?? b.getAttribute('title') ?? '';
   if (k) return [k[2], eigen && eigen !== k[2] ? eigen : k[3]];
   if (eigen) return eigen.length <= 40 ? [eigen, ''] : ['', eigen];
   return null;
@@ -66,12 +62,20 @@ function zeigen(b: HTMLButtonElement) {
   tip.style.setProperty('--pfeil', `${(mitte - x) / f}px`);
   b.setAttribute('aria-describedby', 'knopf-info'); tip.id = 'knopf-info';
 }
+// Der „title“ bleibt am Knopf (Bedienung, Tests). Nur solange die Maus darauf steht, wird er weggenommen,
+// damit nicht zusätzlich die graue Browser-Notiz erscheint.
+function titelWeg(b: HTMLButtonElement) {
+  const t = b.getAttribute('title'); if (t) { b.dataset.ikTitle = t; b.removeAttribute('title'); }
+}
+function titelZurueck(b: HTMLButtonElement | null) {
+  if (b?.dataset.ikTitle !== undefined) { if (!b.hasAttribute('title')) b.setAttribute('title', b.dataset.ikTitle); delete b.dataset.ikTitle; }
+}
 function verstecken() {
-  clearTimeout(timer); aktiv?.removeAttribute('aria-describedby'); aktiv = null; tip?.classList.remove('an');
+  clearTimeout(timer); aktiv?.removeAttribute('aria-describedby'); titelZurueck(aktiv); aktiv = null; tip?.classList.remove('an');
 }
 function ziel(e: Event) {
   const b = (e.target as Element | null)?.closest?.('button');
-  return b && !b.disabled && (b.dataset.ik || b.dataset.ikTitle) ? (b as HTMLButtonElement) : null;
+  return b && !b.disabled && (b.dataset.ik || b.hasAttribute('title') || b.dataset.ikTitle !== undefined) ? (b as HTMLButtonElement) : null;
 }
 
 let gestartet = false;
@@ -88,17 +92,22 @@ export function knopfIconsStarten() {
   new MutationObserver((liste) => {
     for (const m of liste) { merken(m.target); m.addedNodes.forEach(merken); }
     if (!geplant && offen.size) { geplant = true; queueMicrotask(abarbeiten); }
-  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'disabled'] });
+  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   document.querySelectorAll('button').forEach((b) => knopfPruefen(b));
 
+  // Nur echte Mausbewegungen zählen: rutscht der Inhalt unter der ruhenden Maus weg (z. B. nach Löschen einer Zeile),
+  // erscheint kein Info-Block und der Knopf behält seinen „title“.
+  let mx = -1, my = -1;
+  document.addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; }, true);
   document.addEventListener('pointerover', (e) => {
+    if (e.clientX === mx && e.clientY === my) return;
     const b = ziel(e); if (b === aktiv) return;
     verstecken(); if (!b) return;
-    aktiv = b; timer = window.setTimeout(() => aktiv === b && zeigen(b), 280);
+    aktiv = b; titelWeg(b); timer = window.setTimeout(() => aktiv === b && zeigen(b), 280);
   });
   document.addEventListener('focusin', (e) => {
     const b = ziel(e); verstecken();
-    if (b && b.matches(':focus-visible')) { aktiv = b; zeigen(b); }
+    if (b && b.matches(':focus-visible')) { aktiv = b; titelWeg(b); zeigen(b); }
   });
   document.addEventListener('focusout', verstecken);
   document.addEventListener('pointerdown', verstecken, true);
