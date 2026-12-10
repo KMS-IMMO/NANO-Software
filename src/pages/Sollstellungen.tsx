@@ -13,6 +13,7 @@ import { SollstellungNeu } from '../components/SollstellungNeu';
 import { OP_SQL, postenStatus, sollStellen, zahlungBuchen, mahnenAbTage, postenLoeschen, loseZahlungenVerbinden, verbindenText } from '../logic/soll';
 import { sperrText } from '../logic/abschluss';
 import { DatumFeld } from '../components/DatumFeld';
+import { abweichungen, handzahlungAufPosten, handzahlungText, type Abweichung } from '../logic/handzahlung';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
 
 const heute = () => new Date().toISOString().slice(0, 10);
@@ -48,6 +49,7 @@ export function SollstellungenPage() {
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   const [sicher, setSicher] = useState(false);
   const [pdfMenue, setPdfMenue] = useState(false);
+  const [abw, setAbw] = useState<Abweichung[]>([]);
 
   useEffect(() => { db.select('SELECT id, name FROM objekte ORDER BY name').then(setObjekte); mahnenAbTage().then(setGrenze); }, []);
   const load = async () => {
@@ -58,6 +60,7 @@ export function SollstellungenPage() {
     if (objekt !== '') w.push(`o.id = ${Number(objekt)}`);
     const r = await db.select(`SELECT * FROM (${OP_SQL} WHERE ${w.join(' AND ')}) ORDER BY monat, objekt, einheit_lfd, einheit, art`, [von, bis]);
     setRows(r);
+    setAbw(await abweichungen(objekt === '' ? null : Number(objekt), von, bis).catch(() => []));
     const da = new Set(r.map((x) => Number(x.id)));
     setWahl((alt) => new Set([...alt].filter((id) => da.has(id))));
   };
@@ -95,6 +98,21 @@ export function SollstellungenPage() {
       setWahl(new Set(x.gesperrt.map((g) => g.id)));
     } catch (e) { setInfo(String((e as Error)?.message ?? e)); }
     setSicher(false); load();
+  }
+
+  /** Zahlungen ohne Posten auf die offenen Posten ihrer Einheit verteilen */
+  async function abwVerteilen(ids: number[]) {
+    const texte: string[] = [];
+    let n = 0;
+    for (const id of ids) {
+      try {
+        const v = await handzahlungAufPosten(id);
+        if (v && !v.keinPosten) { n++; if (ids.length === 1) texte.push(handzahlungText(v)); }
+      } catch (e) { texte.push(String((e as Error)?.message ?? e)); }
+    }
+    setInfo(ids.length === 1 ? (texte.join(' ') || 'Für diese Zahlung gibt es keinen offenen Posten, oder das Jahr ist abgeschlossen.')
+      : `${n} von ${ids.length} Zahlungen mit den Sollstellungen verbunden.${n < ids.length ? ' Der Rest hat keinen offenen Posten oder liegt in einem abgeschlossenen Jahr.' : ''}`);
+    load();
   }
 
   // Einheiten im angezeigten Zeitraum (für die Zahlungsliste als PDF)
@@ -174,6 +192,25 @@ export function SollstellungenPage() {
         <div className="kpi"><span>Offen</span><b className={summe - bezahlt > 0.005 ? 'neg' : ''}>{eur(summe - bezahlt)}</b></div>
         <div className="kpi"><span>Monatlich (Ø)</span><b>{eur(monate.length ? summe / monate.length : 0)}</b></div>
       </div>
+      {abw.length > 0 && (
+        <section className="card abweichungen">
+          <div className="card-head"><h2>Abweichungen: Zahlungen ohne Posten</h2>
+            {abw.some((a) => a.offen > 0.005) && <button className="primary small-btn" onClick={() => abwVerteilen(abw.filter((a) => a.offen > 0.005).map((a) => a.id))}>Alle auf offene Posten verteilen</button>}</div>
+          <p className="muted small">Diese Zahlungen sind auf ein Miet- oder Hausgeldkonto einer Einheit gebucht, hängen aber an keiner Sollstellung. Sie zählen deshalb oben nicht als bezahlt.</p>
+          <div className="tablewrap"><table className="list">
+            <thead><tr><th>Datum</th><th>Einheit</th><th>Konto</th><th>Text</th><th className="num">Betrag</th><th>Abweichung</th><th /></tr></thead>
+            <tbody>{abw.map((a) => (
+              <tr key={a.id}>
+                <td className="nowrap">{a.datum.split('-').reverse().join('.')}</td>
+                <td>{a.einheit}</td>
+                <td className="small">{a.konto}</td>
+                <td className="small">{a.text || <span className="muted">–</span>}{a.bank ? '' : <span className="muted"> · ohne Kontoumsatz</span>}</td>
+                <td className="num">{eur(a.betrag)}</td>
+                <td><span className={'pill ' + (a.offen > 0.005 ? 'st-faellig' : 'st-mahnen')}>{a.grund}</span></td>
+                <td className="actions">{a.offen > 0.005 && <button className="link" onClick={() => abwVerteilen([a.id])}>Auf Posten verteilen</button>}</td>
+              </tr>))}</tbody>
+          </table></div>
+        </section>)}
       {monate.length === 0 && <section className="card"><p className="muted">Keine Sollstellungen im Zeitraum. Klicke auf „Aus Stammdaten erzeugen“.</p></section>}
       {monate.map(([m, liste]) => {
         const s = liste.reduce((a, r) => a + r.betrag, 0);
@@ -194,7 +231,7 @@ export function SollstellungenPage() {
                     <td>{r.art}</td>
                     <td><DatumFeld className="cell" style={{ width: 140 }} defaultValue={r.faellig} onBlur={(e) => aendern(r, 'faellig', e.target.value)} /></td>
                     <td className="num"><span className="betrag-feld zelle"><input className="cell" inputMode="decimal" defaultValue={betragText(Number(r.betrag))} onFocus={(e) => { e.target.dataset.v = e.target.value; }} onChange={(e) => { const t = betragTippen(e, e.target.dataset.v ?? ''); e.target.value = t; e.target.dataset.v = t; }} onPaste={(e) => { const t = betragEinfuegen(e); if (t !== null) { e.currentTarget.value = t; e.currentTarget.dataset.v = t; } }} onBlur={(e) => { const n = betragZahl(e.target.value); if (n !== null) e.target.value = betragText(n); aendern(r, 'betrag', e.target.value); }} /><span className="betrag-eur">€</span></span></td>
-                    <td className="num">{eur(r.bezahlt)}</td>
+                    <td className="num">{eur(r.bezahlt)}{r.bezahlt > 0.005 && r.betrag - r.bezahlt > 0.005 && <div className="small neg">noch {eur(r.betrag - r.bezahlt)} offen</div>}{r.bezahlt - r.betrag > 0.005 && <div className="small neg">{eur(r.bezahlt - r.betrag)} zu viel</div>}</td>
                     <td><span className={'pill st-' + STATUS_KLASSE[st]}>{st}</span></td>
                     <td className="actions">
                       {st !== 'bezahlt' && <button className="link" onClick={async () => { try { setInfo(await alsBezahlt(r)); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Als bezahlt buchen</button>}

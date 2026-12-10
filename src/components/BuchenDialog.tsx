@@ -9,6 +9,7 @@ import { einheitLabel, einheitPerson } from '../db/labels';
 import { eur } from './EntityTable';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { DatumFeld } from './DatumFeld';
+import { handzahlungAufPosten, handzahlungText } from '../logic/handzahlung';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -287,6 +288,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
         const gew = wahl.length > 1 ? wahl.map((id) => zahl(anteile[id] ?? '')) : [1];
         const eids: (number | null)[] = wahl.length === 0 ? [null] : wahl.length === 1 ? [Number(wahl[0])] : wahl.map(Number);
         let gruppe: number | null = null;
+        const teilIds: number[] = [];
         for (const t of teile) {
           const tb = Math.abs(zahl(t.betrag)), stuecke = verteileCent(tb, gew);
           const a = t.a35.trim() === '' || !ist35(kontoVon(t.konto)) ? null : Math.abs(zahl(t.a35));
@@ -295,22 +297,33 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
               text: [text.trim(), t.text.trim()].filter(Boolean).join(' · ') || null, aufteilung: gruppe,
               anteil_35a: a === null || !tb ? null : r2(a * stuecke[j] / tb) });
             if (gruppe === null) { gruppe = id; await db.execute('UPDATE buchungen SET aufteilung = $1 WHERE id = $1', [id]); }
+            teilIds.push(id);
           }
         }
+        // Teile auf Miet-/Hausgeldkonten mit Einheit gleich mit den Sollstellungen verbinden
+        const verteiltS: string[] = [];
+        if (vz > 0) for (const id of teilIds) { const t = handzahlungText(await handzahlungAufPosten(id).catch(() => null)); if (t) verteiltS.push(t); }
         const sl = partnerSchluessel(u);
         if (sl && merken) await db.execute(`INSERT INTO aufteilung_vorlagen (schluessel, name, teile) VALUES ($1, $2, $3)
           ON CONFLICT(schluessel) DO UPDATE SET name = excluded.name, teile = excluded.teile`,
           [sl, u?.gegenpartei ?? null, JSON.stringify(teile.map((t) => ({ konto_id: t.konto, anteil: r2(Math.abs(zahl(t.betrag)) / gesamt * 10000) / 10000, text: t.text.trim() })))]);
         else if (sl && vorgeschlagen && !merken) await db.execute('DELETE FROM aufteilung_vorlagen WHERE schluessel = $1', [sl]);
         if (u) await db.execute(`UPDATE bankumsaetze SET status = 'zugeordnet' WHERE id = $1`, [u.id]);
-        onSaved(`${eur(gesamt)} auf ${teile.length} Konten aufgeteilt: ${teile.map((t) => `${kontoVon(t.konto)?.nummer} ${eur(Math.abs(zahl(t.betrag)))}`).join(', ')}${sl && merken ? '. Die Aufteilung wird beim nächsten Umsatz vorgeschlagen' : ''}.`);
+        onSaved(`${eur(gesamt)} auf ${teile.length} Konten aufgeteilt: ${teile.map((t) => `${kontoVon(t.konto)?.nummer} ${eur(Math.abs(zahl(t.betrag)))}`).join(', ')}${sl && merken ? '. Die Aufteilung wird beim nächsten Umsatz vorgeschlagen' : ''}.${verteiltS.length ? ' ' + verteiltS.join(' ') : ''}`);
         return;
       }
       const eTeile: [number | null, number][] = wahl.length === 0 ? [[null, gesamt]] : wahl.length === 1 ? [[Number(wahl[0]), gesamt]] : wahl.map((id) => [Number(id), zahl(anteile[id] ?? '')]);
-      for (const [eid, b] of eTeile) await insert('buchungen', { ...basis, einheit_id: eid, betrag: vz * b,
-        anteil_35a: anteil35 === null || !gesamt ? null : r2(anteil35 * b / gesamt) });
+      const neueIds: number[] = [];
+      for (const [eid, b] of eTeile) neueIds.push(await insert('buchungen', { ...basis, einheit_id: eid, betrag: vz * b,
+        anteil_35a: anteil35 === null || !gesamt ? null : r2(anteil35 * b / gesamt) }));
       if (u) await db.execute(`UPDATE bankumsaetze SET status = 'zugeordnet' WHERE id = $1`, [u.id]);
-      onSaved(`${eur(gesamt)} auf ${k?.nummer} ${k?.name} gebucht${eTeile.length > 1 ? ` (${eTeile.length} Einheiten)` : ''}${jahr !== jahrNr ? `, Buchungsjahr ${jahr}` : ''}.`);
+      // Miete/Hausgeld auf eine Einheit: gleich mit den Sollstellungen verbinden und Abweichungen melden
+      const verteilt: string[] = [];
+      if (vz > 0) for (const [i, id] of neueIds.entries()) {
+        const t = handzahlungText(await handzahlungAufPosten(id).catch(() => null));
+        if (t) verteilt.push(eTeile.length > 1 ? `${einheiten.find((x) => Number(x.id) === eTeile[i][0])?.nummer ?? 'Einheit'}: ${t}` : t);
+      }
+      onSaved(`${eur(gesamt)} auf ${k?.nummer} ${k?.name} gebucht${eTeile.length > 1 ? ` (${eTeile.length} Einheiten)` : ''}${jahr !== jahrNr ? `, Buchungsjahr ${jahr}` : ''}.${verteilt.length ? ' ' + verteilt.join(' ') : ''}`);
     } catch (e: any) {
       setFehler('Buchen fehlgeschlagen: ' + (e?.message ?? e)); setLaeuft(false);
     }
