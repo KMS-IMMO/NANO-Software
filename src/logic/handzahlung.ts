@@ -117,7 +117,9 @@ export function handzahlungText(v: HandVerteilung | null): string {
   if (v.keinPosten) return `Abweichung: Für diese Einheit gibt es keinen offenen ${art}-Posten. ${eurT(v.ueber)} stehen als Zahlung ohne Posten (siehe Sollstellungen › Abweichungen).`;
   const teile = v.teile.map((t) => `${t.art} ${monatT(t.monat)} ${eurT(t.betrag)}${t.nochOffen > 0.005 ? ` (noch ${eurT(t.nochOffen)} offen)` : ''}`);
   const s = [`In den Sollstellungen verbucht: ${teile.join(', ')}.`];
-  if (v.teile.some((t) => t.nochOffen > 0.005)) s.push('Abweichung: zu wenig gezahlt.');
+  // Zu wenig nur, wenn schon der erste (genannte bzw. Buchungs-)Monat nicht voll ist; sonst ist es nur ein Rest auf einen weiteren Monat
+  if (v.teile.length === 1 && v.teile[0].nochOffen > 0.005) s.push('Abweichung: zu wenig gezahlt.');
+  else if (v.teile.some((t) => t.nochOffen > 0.005)) s.push('Ein Rest ging auf einen weiteren Monat, der damit nur teilweise bezahlt ist.');
   if (v.ueber > 0.005) s.push(`Abweichung: ${eurT(v.ueber)} zu viel, kein weiterer offener Posten. Der Betrag steht als Guthaben.`);
   if (v.aeltereOffen.length) s.push(`Noch offen: ${v.aeltereOffen.slice(0, 4).map((o) => `${o.art} ${monatT(o.monat)} ${eurT(o.offen)}`).join(', ')}${v.aeltereOffen.length > 4 ? ' …' : ''}.`);
   return s.join(' ');
