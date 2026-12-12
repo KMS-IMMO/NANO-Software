@@ -13,6 +13,7 @@ import { db, insert, type Row } from '../db';
 import { buchungGesperrt } from './abschluss';
 import { KONTO_FUER_ART } from './soll';
 import { monatImText } from './bank';
+import { ausgleichVerteilen } from './ausgleich';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const REIHE = ['Hausgeld', 'Rücklage', 'Kaltmiete', 'NK', 'HK', 'USt'];
@@ -37,7 +38,7 @@ export async function offeneMonate(einheitId: number, kontoNummer: string | null
 
 export interface HandVerteilung {
   arten: string[];
-  teile: { art: string; monat: string; betrag: number; nochOffen: number }[];
+  teile: { art: string; monat: string; betrag: number; nochOffen: number; mehr?: number }[];
   /** Betrag ohne offenen Posten (zu viel gezahlt) */
   ueber: number;
   /** Es gab gar keinen offenen Posten */
@@ -101,8 +102,11 @@ export async function handzahlungAufPosten(buchungId: number, monate?: string[])
     || String(x.monat).localeCompare(String(y.monat)) || reihe(x.art) - reihe(y.art) || Number(x.id) - Number(y.id));
 
   let rest = betrag;
-  const wahl: { o: Row; t: number }[] = [];
-  for (const o of sortiert) {
+  let wahl: { o: Row; t: number }[] = [];
+  // Mehr- oder Minderzahlung auf die NK (bzw. das Hausgeld) desselben Monats statt auf den Folgemonat
+  const aus = ausgleichVerteilen(sortiert, betrag, (o) => Number(o.offen), datumMonat);
+  if (aus) { wahl = aus.teile; rest = aus.rest; }
+  else for (const o of sortiert) {
     if (rest <= 0.005) break;
     const t = r2(Math.min(rest, Number(o.offen)));
     wahl.push({ o, t }); rest = r2(rest - t);
@@ -123,7 +127,7 @@ export async function handzahlungAufPosten(buchungId: number, monate?: string[])
 
   return {
     arten,
-    teile: wahl.map((w) => ({ art: String(w.o.art), monat: String(w.o.monat), betrag: w.t, nochOffen: r2(Number(w.o.offen) - w.t) })),
+    teile: wahl.map((w) => ({ art: String(w.o.art), monat: String(w.o.monat), betrag: w.t, nochOffen: r2(Math.max(0, Number(w.o.offen) - w.t)), mehr: r2(Math.max(0, w.t - Number(w.o.offen))) })),
     ueber: rest > 0.005 ? rest : 0,
     keinPosten: false,
     aeltereOffen: await aeltere(),
@@ -138,8 +142,10 @@ export function handzahlungText(v: HandVerteilung | null): string {
   const teile = v.teile.map((t) => `${t.art} ${monatT(t.monat)} ${eurT(t.betrag)}${t.nochOffen > 0.005 ? ` (noch ${eurT(t.nochOffen)} offen)` : ''}`);
   const s = [`In den Sollstellungen verbucht: ${teile.join(', ')}.`];
   // Zu wenig nur, wenn schon der erste (genannte bzw. Buchungs-)Monat nicht voll ist; sonst ist es nur ein Rest auf einen weiteren Monat
-  if (v.teile.length === 1 && v.teile[0].nochOffen > 0.005) s.push('Abweichung: zu wenig gezahlt.');
+  const offenT = r2(v.teile.reduce((a, t) => a + t.nochOffen, 0));
+  if (new Set(v.teile.map((t) => t.monat)).size === 1 && offenT > 0.005) s.push(`Abweichung: ${eurT(offenT)} zu wenig gezahlt.`);
   else if (v.teile.some((t) => t.nochOffen > 0.005)) s.push('Ein Rest ging auf einen weiteren Monat, der damit nur teilweise bezahlt ist.');
+  for (const t of v.teile) if ((t.mehr ?? 0) > 0.005) s.push(`Abweichung: ${eurT(t.mehr ?? 0)} mehr gezahlt, als Mehrzahlung auf ${t.art} ${monatT(t.monat)} verbucht.`);
   if (v.ueber > 0.005) s.push(`Abweichung: ${eurT(v.ueber)} zu viel, kein weiterer offener Posten. Der Betrag steht als Guthaben.`);
   if (v.aeltereOffen.length) s.push(`Noch offen: ${v.aeltereOffen.slice(0, 4).map((o) => `${o.art} ${monatT(o.monat)} ${eurT(o.offen)}`).join(', ')}${v.aeltereOffen.length > 4 ? ' …' : ''}.`);
   return s.join(' ');

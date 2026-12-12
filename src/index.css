@@ -1765,3 +1765,4 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .monat-knopf.an { background: var(--accent, #2563eb); border-color: transparent; color: #fff; }
 .monat-knopf.an span { color: rgba(255, 255, 255, .85); }
 .bf-monate { margin-top: 10px; display: grid; gap: 6px; }
+.posten-mehr { color: #B26A00; font-weight: 600; }
