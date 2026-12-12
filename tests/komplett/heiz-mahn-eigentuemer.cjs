@@ -1,4 +1,4 @@
-// Heizkosten ohne Messdienst 70/30 (HeizkostenV), Mahngebühren als Ertrag der WEG, Warnung ohne Eigentümer in der Eigentümerabrechnung.
+// Heizkosten (Konto 1200) als Gesamtsumme ohne 70/30-Aufteilung, Mahngebühren als Ertrag der WEG, Warnung ohne Eigentümer in der Eigentümerabrechnung.
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1500, height: 1000 }, locale: 'de-DE' });
@@ -15,7 +15,9 @@ const { chromium } = require('playwright');
     await insert('buchungen', { datum: '2025-03-01', objekt_id: o, buchungskonto_id: await k('1200'), betrag: -1000, text: 'Heizöl', jahr: 2025 });
     await db.execute(`INSERT INTO objekt_schluessel_jahr (objekt_id, jahr, buchungskonto_id, schluessel) VALUES ($1, 2025, $2, 'Verbrauch')`, [o, await k('1200')]);
     await insert('verbrauch', { einheit_id: e1, jahr: 2025, buchungskonto_id: await k('1200'), menge: 30 }); await insert('verbrauch', { einheit_id: e2, jahr: 2025, buchungskonto_id: await k('1200'), menge: 10 });
-    const s70 = (await nk.nkBerechnen(o, 2025)).erg.map((x) => x.summe);
+    const nkE = await nk.nkBerechnen(o, 2025);
+    const s70 = nkE.erg.map((x) => x.summe);
+    const heizZeilen = nkE.erg[0].zeilen.filter((z) => z.pos.nummer === '1200').length;
     await db.execute('UPDATE objekte SET heiz_verbrauch_anteil = 50 WHERE id = $1', [o]);
     const s50 = (await nk.nkBerechnen(o, 2025)).erg.map((x) => x.summe);
     // WEG: Mahngebühr 30 € als Ertrag nach MEA 600/400
@@ -26,10 +28,11 @@ const { chromium } = require('playwright');
     const om = await insert('objekte', { verwaltungsart: 'Mietverwaltung', name: 'Ohne Eigentümer 9' });
     await insert('buchungen', { datum: '2025-05-01', objekt_id: o, buchungskonto_id: await k('1011'), betrag: 5, text: 'Mahngebühr MV', jahr: 2025 });
     const pm = (await v.kostenErmitteln(o, 2025, false)).find((x) => x.nummer === '1011');
-    return { s70, s50, pw: pw ? { betrag: pw.betrag, schluessel: pw.schluessel } : null, pm: !!pm, om };
+    return { s70, s50, heizZeilen, pw: pw ? { betrag: pw.betrag, schluessel: pw.schluessel } : null, pm: !!pm, om };
   });
-  ok('Heizkosten 70 % Verbrauch / 30 % Fläche: 705 € und 295 €', r.s70[0] === 705 && r.s70[1] === 295, JSON.stringify(r.s70));
-  ok('Heizkosten 50/50: 675 € und 325 €', r.s50[0] === 675 && r.s50[1] === 325, JSON.stringify(r.s50));
+  ok('Heizkosten komplett nach Verbrauch 30/10: 750 € und 250 €, Summe 1.000 €', r.s70[0] === 750 && r.s70[1] === 250, JSON.stringify(r.s70));
+  ok('Heizkosten: eine Zeile, keine Aufteilung nach Fläche', r.heizZeilen === 1, String(r.heizZeilen));
+  ok('Alte 50/70-Einstellung ändert nichts mehr', r.s50[0] === 750 && r.s50[1] === 250, JSON.stringify(r.s50));
   ok('WEG: Mahngebühren 1011 als Ertrag (−30 €) in der Abrechnung', r.pw && r.pw.betrag === -30, JSON.stringify(r.pw));
   ok('Mietverwaltung: Mahngebühren bleiben Einnahme, nicht doppelt als Kosten', !r.pm);
   await p.goto(`http://localhost:5179/#/objekte/${r.om}/eigentuemerabrechnung`); await p.waitForTimeout(3000);

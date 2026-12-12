@@ -33,7 +33,7 @@ export function vorauszahlungSoll(v: Row, anp: Row[], jahr: number): number {
 
 export async function nkBerechnen(objektId: number, jahr: number): Promise<{ einheiten: Row[]; positionen: Position[]; erg: NkErgebnis[] }> {
   const { einheiten, nutzer } = await nutzerErmitteln(objektId, jahr, 'Mieter');
-  const o = (await db.select('SELECT verwaltungsart, heiz_verbrauch_anteil FROM objekte WHERE id = $1', [objektId]))[0];
+  const o = (await db.select('SELECT verwaltungsart FROM objekte WHERE id = $1', [objektId]))[0];
   // WEG: wie in der Hausgeldabrechnung nur im Jahr bezahlte Rechnungen (Abflussprinzip), damit der Mieter genau den umlagefähigen Anteil des Eigentümers trägt
   let positionen = await kostenErmitteln(objektId, jahr, true, { nurBezahlt: o?.verwaltungsart === 'WEG' });
   const h = await db.select(`SELECT h.* FROM heizkosten_ergebnisse h JOIN einheiten e ON e.id = h.einheit_id WHERE e.objekt_id = $1 AND h.jahr = $2`, [objektId, jahr]);
@@ -52,9 +52,8 @@ export async function nkBerechnen(objektId: number, jahr: number): Promise<{ ein
   const vz = await vorauszahlungen(jahr, ['NK', 'HK']);
   const vertraege = await db.select(`SELECT v.* FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1`, [objektId]);
   const anp = await db.select(`SELECT a.* FROM mietanpassungen a JOIN mietvertraege v ON v.id = a.vertrag_id JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1`, [objektId]);
-  // Heizkostenverordnung (§§ 7, 8): ohne Messdienst-Ergebnis nur ein Teil nach Verbrauch, der Rest nach Wohnfläche
-  const zuVerteilen = o?.verwaltungsart === 'WEG' ? positionen : heizAufteilen(positionen, heizVerbrauchAnteil(o?.heiz_verbrauch_anteil));
-  const erg = verteilen(jahr, einheiten, nutzer, zuVerteilen, { verbrauch, messdienst }).map((r): NkErgebnis => {
+  // Konto 1200 Heizkosten bleibt eine Gesamtsumme und wird komplett nach dem gewählten Schlüssel verteilt (keine 70/30-Aufteilung)
+  const erg = verteilen(jahr, einheiten, nutzer, positionen, { verbrauch, messdienst }).map((r): NkErgebnis => {
     const vertrag = vertraege.find((x) => x.id === r.nutzer.vertrag_id);
     const ueber = vertrag?.zahlung_an === 'Eigentümer';
     const gezahlt = !vertrag ? 0 : ueber
@@ -109,7 +108,7 @@ async function nurNkDazu(objektId: number, jahr: number, positionen: Position[])
  * Konten, die nicht verteilt werden (Einnahmen, Rücklage, Vorjahresabrechnung, ohne EÜR-Häkchen), fehlen.
  */
 export async function tabellenSchluessel(objektId: number, jahr: number): Promise<Record<number, string>> {
-  const o = (await db.select('SELECT verwaltungsart, heiz_verbrauch_anteil FROM objekte WHERE id = $1', [objektId]))[0];
+  const o = (await db.select('SELECT verwaltungsart FROM objekte WHERE id = $1', [objektId]))[0];
   if (!o) return {};
   const weg = o.verwaltungsart === 'WEG';
   const konten = await db.select(`SELECT k.id, k.nummer, k.umlagefaehig, k.schluessel, COALESCE(sj.schluessel, s.schluessel) AS eigen FROM buchungskonten k
@@ -126,26 +125,4 @@ export async function tabellenSchluessel(objektId: number, jahr: number): Promis
     out[k.id] = s === 'Summe' ? 'Manuell' : s === 'Messdienst' ? 'lt. Messdienst' : s;
   }
   return out;
-}
-
-/** Anteil der Heizkosten nach Verbrauch in % (50–70 nach HeizkostenV), ohne Eintrag 70 */
-export function heizVerbrauchAnteil(wert: unknown): number {
-  const n = Number(wert);
-  return wert === null || wert === undefined || wert === '' || !Number.isFinite(n) ? 70 : Math.min(70, Math.max(50, n));
-}
-
-/** Heizkosten mit Schlüssel „Verbrauch“ in zwei Zeilen teilen: x % nach Verbrauch, der Rest nach Wohnfläche */
-export function heizAufteilen(pos: Position[], prozent: number): Position[] {
-  return pos.flatMap((p) => {
-    if (p.nummer !== HEIZ_KONTO || p.schluessel !== 'Verbrauch' || Math.abs(p.betrag) < 0.005) return [p];
-    const f = prozent / 100;
-    const teil = (x: number | undefined, a: number) => (x === undefined ? undefined : r2(x * a));
-    const direktV = p.direkt ? Object.fromEntries(Object.entries(p.direkt).map(([k, v]) => [k, r2(v * f)])) : undefined;
-    const direktF = p.direkt ? Object.fromEntries(Object.entries(p.direkt).map(([k, v]) => [k, r2(v - (direktV?.[k] ?? 0))])) : undefined;
-    const bV = r2(p.betrag * f);
-    const v: Position = { ...p, name: `${p.name} (${prozent} % nach Verbrauch)`, betrag: bV, betrag35a: teil(p.betrag35a, f), nurNk: teil(p.nurNk, f), direkt: direktV };
-    const fl: Position = { ...p, name: `${p.name} (${100 - prozent} % nach Fläche)`, schluessel: 'Fläche', betrag: r2(p.betrag - bV),
-      betrag35a: p.betrag35a === undefined ? undefined : r2(p.betrag35a - (v.betrag35a ?? 0)), nurNk: p.nurNk === undefined ? undefined : r2(p.nurNk - (v.nurNk ?? 0)), direkt: direktF };
-    return [v, fl];
-  });
 }

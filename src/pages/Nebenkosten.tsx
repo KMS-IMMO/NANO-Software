@@ -14,7 +14,7 @@ import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
 import { direktHinweis, eigeneSchluessel, nichtVerteilteKosten, tageImJahr, zeileTeile, type Position, type Schluessel } from '../logic/verteilung';
 import { loseZahlungenVerbinden, verbindenText } from '../logic/soll';
-import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, heizVerbrauchAnteil, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
+import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { JahrWahl } from '../components/DatumFeld';
@@ -206,11 +206,6 @@ export function NebenkostenPage() {
           </tbody>
         </table>
         <p className="muted small">Sobald Messdienst-Werte eingetragen sind, wird Konto {HEIZ_KONTO} danach verteilt. Spalten für Verbrauch bzw. feste Beträge erscheinen für Konten mit Schlüssel „Verbrauch“ oder „Summe“.</p>
-        {!weg && pos.some((p) => p.nummer === HEIZ_KONTO && p.schluessel === 'Verbrauch') && <p className="small heiz-anteil">
-          Heizkosten ohne Messdienst (Heizkostenverordnung): <select aria-label="Heizkosten Anteil nach Verbrauch" value={heizVerbrauchAnteil(objekte.find((x) => x.id === objekt)?.heiz_verbrauch_anteil)}
-            onChange={async (ev) => { await db.execute('UPDATE objekte SET heiz_verbrauch_anteil = $1 WHERE id = $2', [Number(ev.target.value), objekt]);
-              setObjekte(await db.select('SELECT * FROM objekte ORDER BY verwaltungsart, name')); await rechnen(); setInfo(`Heizkosten: ${ev.target.value} % nach Verbrauch, Rest nach Fläche.`); }}>
-            {[50, 60, 70].map((x) => <option key={x} value={x}>{x} %</option>)}</select> nach Verbrauch, der Rest nach Wohnfläche.</p>}
         {nichtVerteilt.length > 0 && <p className="warn">Nicht verteilt, weil Werte fehlen: {nichtVerteilt.map((x) => `${x.name} ${eur(x.rest)}`).join(', ')}. Bitte Verbrauch, Messdienst oder Personenzahl eintragen oder den Schlüssel ändern.</p>}
         {summenAbweichung.map(({ p, s }) => <p key={p.konto_id} className="warn">Schlüssel „Summe“ bei {p.name}: eingetragen {eur(s)}, Kosten laut Buchhaltung {eur(p.betrag)}. Bitte prüfen.</p>)}
       </section>
