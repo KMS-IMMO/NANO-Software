@@ -1,5 +1,6 @@
 // Bankimport: Kontoauszüge aus dem Online-Banking (CAMT.053/.052 als XML, oder CSV)
 // einlesen und Zahlungen automatisch offenen Posten bzw. Rechnungen zuordnen.
+import { ausgleichVerteilen } from './ausgleich';
 import { db, insert, type Row } from '../db';
 import { ablegen, erfassen } from '../db/papierkorb';
 import { KONTO_FUER_ART, OP_SQL } from './soll';
@@ -433,19 +434,23 @@ export async function zuordnenPerson(u: Row, personId: number) {
   const sp = await sperreNeu(u, objekt ? [objekt] : ops.map((o) => o.objekt_id));
   if (sp) throw new Error(sp);
   const getrennt = ops.length ? await zahlweiseGetrennt(ops[0].objekt_id, personId, ops[0].einheit_id, ops[0].vertrag_id) : false;
+  let ausgleich: ReturnType<typeof ausgleichVerteilen> = null;
   if (getrennt) ops = getrenntOrdnen(ops, betragU, text, offen);
   else {
     // Auch bei „zusammen“: nennt der Verwendungszweck ausdrücklich nur bestimmte Arten (z. B. „Nebenkosten“) und passt der Betrag
     // genau auf diese Posten eines Monats, dann dorthin buchen statt auf die Kaltmiete
     const genau = getrenntOrdnen(ops, betragU, text, offen, true);
     if (genau) ops = genau;
+    // Mehr- oder Minderzahlung: Kaltmiete voll, die Abweichung auf die NK desselben Monats (nicht auf den Folgemonat)
+    else ausgleich = ausgleichVerteilen(ops, betragU, offen, String(u.datum ?? '').slice(0, 7));
   }
   const konten = await db.select('SELECT id, nummer FROM buchungskonten');
   const kontoId = (art: string) => konten.find((k) => k.nummer === (KONTO_FUER_ART[art] ?? '1000'))?.id ?? null;
   let rest = Math.round(u.betrag * 100) / 100;
-  for (const o of ops) {
+  const teile = ausgleich ? ausgleich.teile : ops.map((o) => ({ o, t: offen(o) }));
+  for (const { o, t } of teile) {
     if (rest <= 0.005) break;
-    const teil = Math.min(rest, Math.round((o.betrag - o.bezahlt) * 100) / 100);
+    const teil = Math.min(rest, t);
     await insert('buchungen', { datum: u.datum, betrag: teil, buchungskonto_id: kontoId(o.art), objekt_id: o.objekt_id, einheit_id: o.einheit_id,
       sollstellung_id: o.id, bankumsatz_id: u.id, text: `${o.art} ${o.monat}: ${u.gegenpartei}` });
     rest = Math.round((rest - teil) * 100) / 100;

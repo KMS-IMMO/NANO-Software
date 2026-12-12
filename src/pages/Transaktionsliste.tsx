@@ -2,6 +2,7 @@
 // Jede Zeile ist direkt bearbeitbar (Datum, Art, Betrag, Konto, Einheit, Buchungsjahr, Unternehmen, Text, Rechnungs-Nr., § 35a, Notiz, Bank/bar).
 // Gespeichert wird beim Verlassen eines Feldes bzw. beim Auswählen. Abgeschlossene Jahre bleiben gesperrt.
 import { useEffect, useMemo, useState } from 'react';
+import { kontoWechselNachfragen } from '../logic/kontoPosten';
 import { ArrowDownUp, Check, Printer, Search, StickyNote, Trash2 } from 'lucide-react';
 import { db, insert, update, type Row } from '../db';
 import { einheitLabel } from '../db/labels';
@@ -107,6 +108,7 @@ export function TransaktionslistePage() {
     try {
       await update('buchungen', Number(r.id), v);
       setInfo(`Buchung ${r.id} gespeichert.`);
+      if ('buchungskonto_id' in v && r.sollstellung_id) { const m = await kontoWechselNachfragen(Number(r.id)); if (m) setInfo(m); }
       await laden();
       return true;
     } catch (e: any) { setFehler('Speichern fehlgeschlagen: ' + (e?.message ?? e)); return false; }

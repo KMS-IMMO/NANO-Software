@@ -1,5 +1,6 @@
 // Buchhaltung: Buchungsjournal mit manueller Buchung, Buchungsregeln, Kontenübersicht (GuV) und Berichte.
 import { BetragFeld } from '../components/BetragFeld';
+import { kontoWechselNachfragen } from '../logic/kontoPosten';
 import { betragZahl } from '../lib/betrag';
 import { OffeneUmsaetze } from '../components/OffeneUmsaetze';
 import { AuszugImport } from '../components/AuszugImport';
@@ -236,6 +237,7 @@ export function JournalPage() {
       const v = { ...basis, einheit_id: edit.einheit_id ? Number(edit.einheit_id) : null, betrag: vz * gesamt, anteil_35a: a35 };
       if (edit.id) await update('buchungen', edit.id, v); else await insert('buchungen', v);
       setInfo(edit.id ? `Buchung ${edit.id} geändert.` : `Buchung über ${eur(gesamt)} erfasst.`);
+      if (edit.id && edit.sollstellung_id) { const m = await kontoWechselNachfragen(Number(edit.id)); if (m) setInfo(m); }
     }
     setEdit(null); load();
   }
