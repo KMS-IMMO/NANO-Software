@@ -56,8 +56,8 @@ const { chromium } = require('playwright');
   ok('März bleibt offen, solange kein Monat gewählt ist', m(r.w1, '2025-03').bezahlt === 0, JSON.stringify(m(r.w1, '2025-03')));
   ok('600 € auf gewählte Monate Januar und Februar: beide bezahlt, zwei Teile als eine Aufteilung', m(r.w1, '2025-01').bezahlt === 300 && m(r.w1, '2025-02').bezahlt === 300
     && r.rZwei.length === 2 && r.rZwei.every((x) => x.sollstellung_id && x.aufteilung === r.zwei.id), JSON.stringify(r.rZwei));
-  ok('450 € nur auf April gewählt: April bezahlt, 150 € als Guthaben, kein anderer Monat (März/Mai bleiben offen)', m(r.w1, '2025-04').bezahlt === 300 && m(r.w1, '2025-05').bezahlt === 0
-    && m(r.w1, '2025-03').bezahlt === 0 && r.rApril.length === 2 && /^Überzahlung/.test(r.rApril[1].text) && r.rApril[1].betrag === 150 && /150,00 € zu viel/.test(r.april.t), r.april.t + ' ' + JSON.stringify(r.rApril));
+  ok('450 € nur auf April gewählt: 150 € als Mehrzahlung auf Hausgeld April (Regel 12.12.2026), kein anderer Monat (März/Mai bleiben offen)', m(r.w1, '2025-04').bezahlt === 450 && m(r.w1, '2025-05').bezahlt === 0
+    && m(r.w1, '2025-03').bezahlt === 0 && r.rApril.length === 1 && r.rApril[0].betrag === 450 && /150,00 € mehr gezahlt/.test(r.april.t), r.april.t + ' ' + JSON.stringify(r.rApril));
   ok('Getrennte Zahlweise, Januar gewählt: Hausgeld 250 + Rücklage 50', m(r.w2, '2025-01').bezahlt === 250 && m(r.w2, '2025-01', 'Rücklage').bezahlt === 50, JSON.stringify(r.w2.slice(0, 2)));
   ok('Einheit ohne Hausgeld-Posten: Buchung bleibt wie sie ist, Meldung „keinen offenen“', r.keiner.v?.keinPosten && r.rKeiner.length === 1 && !r.rKeiner[0].sollstellung_id && /keinen offenen Hausgeld/.test(r.keiner.t), r.keiner.t);
   ok('Bank: Zahler erkannt, aber als Hausgeld markiert (kein „Übernehmen“, nicht automatisch)', r.vor?.art === 'person' && !!r.vor.hausgeld && r.vor.hausgeld.einheitId === r.e.W1, JSON.stringify(r.vor));
@@ -74,7 +74,7 @@ const { chromium } = require('playwright');
   await p.locator('select[aria-label="Jahr"]').nth(1).selectOption('2025'); await p.waitForTimeout(800);
   await p.locator('select[aria-label="Monat"]').nth(1).selectOption('12'); await p.waitForTimeout(2000);
   const t = (await p.locator('main').innerText()).replace(/ /g, ' ');
-  ok('Karte „Abweichungen“: Hausgeld März „keinem Monat zugeordnet“, Guthaben, kein Posten', /Abweichungen: Zahlungen ohne Posten/.test(t) && /keinem Monat zugeordnet/.test(t) && /zu viel gezahlt/.test(t) && /kein offener Posten/.test(t), [/Abweichungen: Zahlungen ohne Posten/.test(t), /keinem Monat zugeordnet/.test(t), /zu viel gezahlt/.test(t), /kein offener Posten/.test(t)].join());
+  ok('Karte „Abweichungen“: Hausgeld März „keinem Monat zugeordnet“, kein Posten (Mehrzahlung April hängt am Posten, kein Guthaben mehr)', /Abweichungen: Zahlungen ohne Posten/.test(t) && /keinem Monat zugeordnet/.test(t) && /kein offener Posten/.test(t), [/Abweichungen: Zahlungen ohne Posten/.test(t), /keinem Monat zugeordnet/.test(t), /kein offener Posten/.test(t)].join());
   ok('Kein Knopf, der Hausgeld automatisch verteilt', await p.getByRole('button', { name: 'Alle auf offene Posten verteilen' }).count() === 0
     && await p.locator('.abweichungen tr', { hasText: 'Hausgeld März' }).getByRole('button', { name: 'Auf Posten verteilen' }).count() === 0);
   const zeile = p.locator('.abweichungen tr', { hasText: 'Hausgeld März' });
