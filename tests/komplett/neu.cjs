@@ -35,7 +35,7 @@ const O = AUS + '/neu/'; fs.mkdirSync(O, { recursive: true });
       U.push({ datum: `2025-${m}-10`, betrag: -300, gegenpartei: 'Otto Vermieter', verwendungszweck: `Auszahlung Eigentümer ${m}/2025`, gegen_iban: 'DE00' }); }
     rech.forEach(([n, betrag, lohn, nr], i) => U.push({ datum: '2025-03-20', betrag: -betrag, gegenpartei: 'Testfirma', verwendungszweck: `Rechnung ${nr}`, gegen_iban: 'DE00' }));
     const imp = await bank.importieren(bk, U);
-    const auto = await bank.automatischZuordnen();
+    const auto = await bank.automatischZuordnen({ hausgeld: true });
     // Was die Automatik nicht kann, von Hand: Auszahlungen auf 1700, Rechnungen auf die Rechnung
     const k1700 = await k('1700');
     for (const u of await db.select("SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen'", [bk])) {

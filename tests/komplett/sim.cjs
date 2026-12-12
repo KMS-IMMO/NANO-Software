@@ -29,7 +29,7 @@ const r=await p.evaluate(async(xml)=>{
  for(const [m,n] of [['RheinEnergie','1214'],['Hausmeister Kurz','1246'],['Verwalterverguetung','1400'],['Grundbesitzabgaben','1220']]) await insert('buchungsregeln',{muster:m,richtung:'Ausgang',buchungskonto_id:await k(n),objekt_id:o});
  const ns=await soll.sollStellen('2025-12',{objektId:o});
  const u=bank.parseDatei('k.xml',xml); const { neu, doppelt }=await bank.importieren(bk,u); const imp={ neu, doppelt };
- const auto=await bank.automatischZuordnen();
+ const auto=await bank.automatischZuordnen({ hausgeld: true });
  const offen=await db.select("SELECT u.datum,u.betrag,u.gegenpartei,u.verwendungszweck FROM bankumsaetze u WHERE u.bankkonto_id=$1 AND status='offen'",[bk]);
  const ohneKonto=await db.select("SELECT datum,betrag,text FROM buchungen WHERE objekt_id=$1 AND buchungskonto_id IS NULL",[o]);
  const opk=await db.select(`SELECT person_id,einheit,art,SUM(betrag-bezahlt) AS offen FROM (${soll.OP_SQL}) WHERE objekt_id=$1 AND betrag-bezahlt>0.005 GROUP BY person_id,einheit,art`,[o]);

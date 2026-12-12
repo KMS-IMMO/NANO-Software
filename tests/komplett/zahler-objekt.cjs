@@ -28,7 +28,7 @@ const { chromium } = require('playwright');
       U.push({ datum: `2025-${mm}-03`, betrag: 300, verwendungszweck: 'Hausgeld', gegenpartei: 'Anna Albers', gegen_iban: 'DE0100000000000000000002' });
       U.push({ datum: `2025-${mm}-04`, betrag: 400, verwendungszweck: 'Hausgeld', gegenpartei: 'Clara Cramer', gegen_iban: 'DE0100000000000000000003' }); }
     await bank.importieren(bk, U);
-    await bank.automatischZuordnen();
+    await bank.automatischZuordnen({ hausgeld: true });
     // Ein Umsatz wird nachträglich der falschen Person (gleicher Nachname, Mieter in einer anderen Liegenschaft) zugeordnet
     const u5 = (await db.select("SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND datum = '2025-05-02'", [bk]))[0];
     await bank.zuordnungLoesen(u5);

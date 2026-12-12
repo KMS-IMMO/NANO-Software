@@ -1756,3 +1756,12 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .schreiben-vorschau .pdf-seiten { max-height: calc(100vh - 170px); }
 .schreiben-liste tr.klickbar { cursor: pointer; }
 @media (max-width: 1100px) { .schreiben-editor { grid-template-columns: 1fr; } .schreiben-vorschau { position: static; } }
+
+/* Hausgeld von Hand einem Monat zuordnen */
+.hg-monate { display: grid; gap: 6px; }
+.monat-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow: auto; }
+.monat-knopf { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 9px; font-size: 13px; }
+.monat-knopf span { color: var(--muted); font-size: 12px; }
+.monat-knopf.an { background: var(--accent, #2563eb); border-color: transparent; color: #fff; }
+.monat-knopf.an span { color: rgba(255, 255, 255, .85); }
+.bf-monate { margin-top: 10px; display: grid; gap: 6px; }

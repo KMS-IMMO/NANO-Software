@@ -41,7 +41,7 @@ const { chromium } = require('playwright');
     const u2 = (await db.select(`SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen'`, [bk]))[0];
     const zuordnen = await fehler(async () => bank.zuordnenKonto(u2, await k('1405')));
     const buchungen = Number((await db.select('SELECT COUNT(*) AS n FROM buchungen WHERE bankumsatz_id IN ($1, $2)', [u.id, u2.id]))[0].n);
-    await bank.automatischZuordnen();
+    await bank.automatischZuordnen({ hausgeld: true });
     const u2Status = (await db.select('SELECT status FROM bankumsaetze WHERE id = $1', [u2.id]))[0].status;
     return { kosten, kostenNk, rlJahr, rlSonder, rlZeit, loesen, loeschen, zuordnen, buchungen, u2Status };
   });
