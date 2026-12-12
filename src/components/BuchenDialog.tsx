@@ -11,6 +11,7 @@ import { gesperrt, sperrText } from '../logic/abschluss';
 import { DatumFeld } from './DatumFeld';
 import { artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld } from '../logic/handzahlung';
 import { HausgeldMonate } from './HausgeldMonate';
+import { handGebuchtMerken } from '../logic/hausgeldMuster';
 import { loseZahlungenVerbinden } from '../logic/soll';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
@@ -331,6 +332,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
       for (const [eid, b] of eTeile) neueIds.push(await insert('buchungen', { ...basis, einheit_id: eid, betrag: vz * b,
         anteil_35a: anteil35 === null || !gesamt ? null : r2(anteil35 * b / gesamt) }));
       if (u) await db.execute(`UPDATE bankumsaetze SET status = 'zugeordnet' WHERE id = $1`, [u.id]);
+      // Hausgeld aus dem Kontoauszug von Hand auf eine Einheit: merken, nach 3 gleichen Zahlungen gibt es „Übernehmen“
+      if (u && vz > 0 && eTeile.length === 1 && eTeile[0][0] && k?.nummer === '1010') await handGebuchtMerken(Number(u.id), Number(eTeile[0][0])).catch(() => null);
       // Miete/Hausgeld auf eine Einheit: gleich mit den Sollstellungen verbinden und Abweichungen melden
       const verteilt: string[] = [];
       if (vz > 0) for (const [i, id] of neueIds.entries()) {

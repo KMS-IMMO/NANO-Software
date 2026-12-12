@@ -1056,4 +1056,13 @@ CREATE TABLE IF NOT EXISTS schreiben (
   erstellt_am TEXT, geaendert_am TEXT
 );
 `,
+  // Hausgeld von Hand gebucht (Wunsch 12.12.2026): Kontoumsätze, die im Buchen-Fenster auf 1010 Hausgeld einer Einheit gebucht wurden.
+  // Nach 3 gleichen Zahlungen (Name, IBAN, Betrag, Einheit) schlägt NEOSS für die nächste „Übernehmen“ vor.
+  `
+CREATE TABLE hausgeld_hand (
+  bankumsatz_id INTEGER PRIMARY KEY REFERENCES bankumsaetze(id) ON DELETE CASCADE,
+  einheit_id INTEGER NOT NULL REFERENCES einheiten(id) ON DELETE CASCADE,
+  erstellt_am TEXT
+);
+`,
 ];

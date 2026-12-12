@@ -238,13 +238,22 @@ export async function importieren(bankkontoId: number, umsaetze: Umsatz[]) {
 const norm = (s: string) => (s ?? '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, ' ');
 const woerter = (s: string) => norm(s).split(/\s+/).filter((w) => w.length > 2);
 
-export interface Vorschlag { art: 'person' | 'rechnung' | 'konto' | 'buchung'; id: number; label: string; sicher: boolean; grund: string;
+export interface Vorschlag { art: 'person' | 'rechnung' | 'konto' | 'buchung' | 'hausgeld'; id: number; label: string; sicher: boolean; grund: string;
   /** Zahler zahlt Hausgeld: nicht mit „Übernehmen“ zuordnen, sondern im Buchen-Fenster (Monat von Hand) */
   hausgeld?: { kontoId: number; einheitId?: number } }
 
 /** Einen Vorschlag ausführen. „buchung“ = vorhandene Buchung ohne Kontoumsatz mit dem Umsatz verbinden (keine neue Buchung). */
 export async function zuordnenVorschlag(u: Row, v: Vorschlag) {
   if (v.hausgeld) throw new Error('Hausgeld wird nicht automatisch zugeordnet. Bitte über „Buchen“ buchen und dort den Monat wählen.');
+  if (v.art === 'hausgeld') {
+    const hm = await import('./hausgeldMuster');
+    const m = await hm.hausgeldMuster(u);
+    if (!m || m.einheitId !== v.id) throw new Error('Die Zahlung passt nicht mehr zu den drei Handbuchungen. Bitte über „Buchen“ buchen.');
+    const sp = await sperreNeu(u, [await bankObjekt(u)]);
+    if (sp) throw new Error(sp);
+    await hm.hausgeldUebernehmen(u, m);
+    return;
+  }
   if (v.art === 'person') return zuordnenPerson(u, v.id);
   if (v.art === 'konto') return zuordnenKonto(u, v.id);
   if (v.art === 'buchung') return verbinden(v.id, Number(u.id));
@@ -278,6 +287,10 @@ export async function vorschlag(u: Row): Promise<Vorschlag | null> {
   }
   const objekt = (await db.select('SELECT objekt_id FROM bankkonten WHERE id = $1', [u.bankkonto_id]))[0]?.objekt_id ?? null;
   if (u.betrag > 0) {
+    // Hausgeld, das schon 3 Mal gleich von Hand gebucht wurde: „Übernehmen“ (nie automatisch, nur per Klick)
+    const m = await (await import('./hausgeldMuster')).hausgeldMuster(u).catch(() => null);
+    if (m) return { art: 'hausgeld', id: m.einheitId, sicher: false, grund: `${m.anzahl}× gleich von Hand gebucht: Name, IBAN, Betrag`,
+      label: `1010 Hausgeld · ${m.einheit} · ${m.monat.slice(5, 7)}/${m.monat.slice(0, 4)}` };
     const ops = (await db.select(`SELECT * FROM (${OP_SQL}) WHERE betrag - bezahlt > 0.005`))
       .filter((o) => !objekt || o.objekt_id === objekt);
     const personen = await db.select('SELECT * FROM personen');

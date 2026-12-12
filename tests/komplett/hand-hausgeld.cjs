@@ -89,6 +89,47 @@ const { chromium } = require('playwright');
   ok('Nach der Wahl: März bezahlt, Mai unverändert offen, Meldung nennt März', w1.find((x) => x.monat === '2025-03')?.bezahlt === 300 && w1.find((x) => x.monat === '2025-05')?.bezahlt === 0
     && /Hausgeld 03\/2025 300,00 €/.test(t2), JSON.stringify(w1) + ' ' + (t2.match(/In den Sollstellungen[^\n]*/) ?? [''])[0]);
   ok('Hausgeld März nicht mehr unter Abweichungen', await p.locator('.abweichungen tr', { hasText: 'Hausgeld März' }).count() === 0);
+
+  // Nach 3 gleichen Handbuchungen (Name, IBAN, Betrag, Einheit): nächste Zahlung per „Übernehmen“ auf den Monat des Zahlungsdatums
+  const mu = await p.evaluate(async (x) => {
+    const { db, insert } = await import('/src/db/index.ts'); const bank = await import('/src/logic/bank.ts'); const hm = await import('/src/logic/hausgeldMuster.ts');
+    const soll = await import('/src/logic/soll.ts');
+    const bk = await insert('bankkonten', { objekt_id: x.o, name: 'WEG-Konto Muster' });
+    const U = (d, betrag, name, ib) => ({ datum: d, betrag, verwendungszweck: 'Hausgeld', gegenpartei: name, gegen_iban: ib });
+    await bank.importieren(bk, [U('2025-07-02', 300, 'Hand W3', 'DE02100100100006820101'), U('2025-08-02', 300, 'Hand W3', 'DE02100100100006820101'),
+      U('2025-09-02', 300, 'Hand W3', 'DE02100100100006820101'), U('2025-10-02', 300, 'Hand W3', 'DE02100100100006820101'),
+      U('2025-10-03', 310, 'Hand W3', 'DE02100100100006820101'), U('2025-10-04', 300, 'Hand W3', 'DE02100100100006820999')]);
+    const us = await db.select('SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 ORDER BY datum, id', [bk]);
+    // So bucht das Buchen-Fenster von Hand: 1010, Einheit W3, Umsatz verbunden, gemerkt
+    const vorDrei = [];
+    for (const u of us.slice(0, 3)) {
+      vorDrei.push((await bank.vorschlag(u))?.art ?? null);
+      await insert('buchungen', { datum: u.datum, betrag: u.betrag, buchungskonto_id: x.k, objekt_id: x.o, einheit_id: x.e.W3, text: 'Hausgeld', bankumsatz_id: u.id });
+      await db.execute(`UPDATE bankumsaetze SET status = 'zugeordnet' WHERE id = $1`, [u.id]); await hm.handGebuchtMerken(u.id, x.e.W3);
+    }
+    const v4 = await bank.vorschlag(us[3]), vBetrag = await bank.vorschlag(us[4]), vIban = await bank.vorschlag(us[5]);
+    const auto = await bank.automatischZuordnen();
+    return { bk, vorDrei, v4, vBetrag, vIban, auto, u4: us[3].id };
+  }, r);
+  ok('Vor der dritten Handbuchung kein „Übernehmen“ für Hausgeld', mu.vorDrei.every((a) => a !== 'hausgeld'), JSON.stringify(mu.vorDrei));
+  ok('Nach 3 gleichen Handbuchungen: Vorschlag „1010 Hausgeld · W3 · 10/2025“', mu.v4?.art === 'hausgeld' && mu.v4.id === r.e.W3 && /W3 · 10\/2025/.test(mu.v4.label) && !mu.v4.sicher, JSON.stringify(mu.v4));
+  ok('Anderer Betrag oder andere IBAN: kein „Übernehmen“', mu.vBetrag?.art !== 'hausgeld' && mu.vIban?.art !== 'hausgeld', JSON.stringify([mu.vBetrag, mu.vIban]));
+  ok('Automatische Zuordnung bucht auch das Muster nicht von selbst', (await p.evaluate(async (id) => { const { db } = await import('/src/db/index.ts');
+    return (await db.select('SELECT status FROM bankumsaetze WHERE id = $1', [id]))[0].status; }, mu.u4)) === 'offen');
+  await p.goto('http://localhost:5179/#/bank'); await p.waitForTimeout(2000);
+  await p.locator('select').first().selectOption(String(mu.bk)); await p.waitForTimeout(2500);
+  const zeile4 = p.locator('tbody tr', { hasText: 'Hand W3' }).filter({ has: p.getByRole('button', { name: 'Übernehmen' }) });
+  ok('Bank: genau eine Zahlung (die gleiche) bekommt „Übernehmen“', await zeile4.count() === 1, await zeile4.count());
+  const tz = (await zeile4.first().innerText()).replace(/\u00a0/g, ' ');
+  ok('Bank: Zeile zeigt Vorschlag mit „Übernehmen“', /1010 Hausgeld · W3 · 10\/2025/.test(tz) && /300,00/.test(tz), tz.slice(0, 300));
+  await zeile4.first().getByRole('button', { name: 'Übernehmen' }).click(); await p.waitForTimeout(2500);
+  const nach = await p.evaluate(async (x) => { const { db } = await import('/src/db/index.ts'); const soll = await import('/src/logic/soll.ts');
+    return { ops: await db.select(`SELECT monat, art, bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 AND monat IN ('2025-09', '2025-10', '2025-11')`, [x.e.W3]),
+      st: (await db.select('SELECT status FROM bankumsaetze WHERE id = $1', [x.u4]))[0].status,
+      b: await db.select('SELECT b.betrag, b.einheit_id, k.nummer FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id WHERE b.bankumsatz_id = $1', [x.u4]) }; }, { ...r, u4: mu.u4 });
+  ok('Nach „Übernehmen“: 300 € auf 1010 W3, Oktober (Monat des Zahlungsdatums) bezahlt, kein anderer Monat', nach.st === 'zugeordnet' && nach.b.length >= 1 && nach.b.every((x) => x.nummer === '1010' && x.einheit_id === r.e.W3)
+    && Math.abs(nach.b.reduce((a, x) => a + x.betrag, 0) - 300) < 0.005
+    && nach.ops.find((o) => o.monat === '2025-10' && o.art === 'Hausgeld')?.bezahlt === 300 && nach.ops.filter((o) => o.monat !== '2025-10').every((o) => o.bezahlt === 0), JSON.stringify(nach));
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.join(' | ').slice(0, 300));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + e.message); process.exit(1); });
