@@ -28,7 +28,7 @@ const { chromium } = require('playwright');
     U.push({ datum: '2025-03-15', betrag: -240, gegenpartei: 'Hausmeister Diff', verwendungszweck: 'Rechnung HM-1', gegen_iban: 'DE00' });
     U.push({ datum: '2025-06-30', betrag: -2000, gegenpartei: 'Paula Pankratius', verwendungszweck: 'Auszahlung Eigentümer', gegen_iban: 'DE01' });
     await bank.importieren(bk, U);
-    await bank.automatischZuordnen();
+    await bank.automatischZuordnen({ hausgeld: true });
     for (const u of await db.select("SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND status = 'offen'", [bk])) {
       if (u.verwendungszweck === 'Rechnung HM-1') await bank.zuordnenRechnung(u, r1);
       else if (u.verwendungszweck === 'Auszahlung Eigentümer') await bank.zuordnenKonto(u, await k('1700'));

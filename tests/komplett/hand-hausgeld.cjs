@@ -44,7 +44,9 @@ const { chromium } = require('playwright');
     const u = (await db.select('SELECT * FROM bankumsaetze WHERE bankkonto_id = $1', [bk]))[0];
     const vor = await bank.vorschlag(u);
     const ziel = await bank.hausgeldZiel(u, pers.W1);
-    return { o, e, k, ohne, rOhne, lose, nachLose, zwei, april, getrennt, keiner, vor, ziel,
+    const autoN = (await bank.automatischZuordnen()).zugeordnet;
+    let abgelehnt = ''; try { await bank.zuordnenVorschlag(u, vor); } catch (x) { abgelehnt = x.message; }
+    return { o, e, k, autoN, abgelehnt, ohne, rOhne, lose, nachLose, zwei, april, getrennt, keiner, vor, ziel,
       w1: await ops(e.W1), w2: await ops(e.W2), rZwei: await rows(zwei.id), rApril: await rows(april.id), rKeiner: await rows(keiner.id),
       summe: (await db.select('SELECT ROUND(SUM(betrag), 2) AS s FROM buchungen WHERE objekt_id = $1', [o]))[0].s };
   });
@@ -58,7 +60,8 @@ const { chromium } = require('playwright');
     && m(r.w1, '2025-03').bezahlt === 0 && r.rApril.length === 2 && /^Überzahlung/.test(r.rApril[1].text) && r.rApril[1].betrag === 150 && /150,00 € zu viel/.test(r.april.t), r.april.t + ' ' + JSON.stringify(r.rApril));
   ok('Getrennte Zahlweise, Januar gewählt: Hausgeld 250 + Rücklage 50', m(r.w2, '2025-01').bezahlt === 250 && m(r.w2, '2025-01', 'Rücklage').bezahlt === 50, JSON.stringify(r.w2.slice(0, 2)));
   ok('Einheit ohne Hausgeld-Posten: Buchung bleibt wie sie ist, Meldung „keinen offenen“', r.keiner.v?.keinPosten && r.rKeiner.length === 1 && !r.rKeiner[0].sollstellung_id && /keinen offenen Hausgeld/.test(r.keiner.t), r.keiner.t);
-  ok('Bank: kein „Übernehmen“-Vorschlag für Hausgeld des Eigentümers', !r.vor || r.vor.art !== 'person', JSON.stringify(r.vor));
+  ok('Bank: Zahler erkannt, aber als Hausgeld markiert (kein „Übernehmen“, nicht automatisch)', r.vor?.art === 'person' && !!r.vor.hausgeld && r.vor.hausgeld.einheitId === r.e.W1, JSON.stringify(r.vor));
+  ok('Bank: automatische Zuordnung lässt Hausgeld stehen, „Übernehmen“ wird abgelehnt', r.autoN === 0 && /nicht automatisch/.test(r.abgelehnt), r.autoN + ' ' + r.abgelehnt);
   ok('Bank: Auswahl des Eigentümers öffnet das Buchen-Fenster mit 1010 und seiner Einheit', r.ziel?.kontoId === r.k && r.ziel?.einheitId === r.e.W1, JSON.stringify(r.ziel));
   ok('Summe der Buchungen unverändert (Teilen ändert keinen Betrag)', Math.abs(r.summe - 1950) < 0.005, r.summe);
 

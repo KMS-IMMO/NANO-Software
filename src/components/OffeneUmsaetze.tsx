@@ -67,7 +67,7 @@ export function OffeneUmsaetze({ objektId, version, onChange }: { objektId: numb
     setBusy('Übernehme Vorschläge …'); let n = 0, gesperrt = 0;
     for (const u of rows.filter((x) => wahl.has(x.id))) {
       const v = vorschlaege[u.id] ?? await vorschlag(u);
-      if (!v) continue;
+      if (!v || v.hausgeld) continue;   // Hausgeld nie automatisch: bleibt zum Buchen mit Monat stehen
       try {
         await zuordnenVorschlag(u, v);
         n++;
@@ -75,7 +75,7 @@ export function OffeneUmsaetze({ objektId, version, onChange }: { objektId: numb
     }
     setBusy(''); setWahl(new Set());
     const ohne = wahl.size - n - gesperrt;
-    fertig(`${n} Umsätze nach Vorschlag gebucht${ohne ? `, ${ohne} ohne Vorschlag bleiben offen` : ''}${gesperrt ? `, ${gesperrt} nicht gebucht, weil ihr Jahr abgeschlossen ist` : ''}.`);
+    fertig(`${n} Umsätze nach Vorschlag gebucht${ohne ? `, ${ohne} ohne Vorschlag oder Hausgeld (von Hand mit Monat buchen) bleiben offen` : ''}${gesperrt ? `, ${gesperrt} nicht gebucht, weil ihr Jahr abgeschlossen ist` : ''}.`);
   }
   async function ignorieren() {
     for (const id of wahl) await db.execute(`UPDATE bankumsaetze SET status = 'ignoriert' WHERE id = $1`, [id]);
@@ -171,7 +171,13 @@ export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vor
           <button className="primary small-btn" onClick={() => ausfuehren(() => zuordnenVorschlag(u, v))}>Verbinden</button>
         </div>
       )}
-      {v && v.art !== 'buchung' && (
+      {v?.hausgeld && (
+        <div className="row">
+          <span className="vorschlag">Hausgeld von <b>{v.label}</b> <span className="muted small">({v.grund})</span></span>
+          <button className="primary small-btn" title="Buchen-Fenster mit 1010 Hausgeld und der Einheit, den Monat wählst du selbst" onClick={() => buchen(v.hausgeld)}>Hausgeld buchen …</button>
+        </div>
+      )}
+      {v && v.art !== 'buchung' && !v.hausgeld && (
         <div className="row">
           <span className="vorschlag">Vorschlag: <b>{v.label}</b> <span className="muted small">({v.grund})</span></span>
           <button className="primary small-btn" onClick={() => ausfuehren(() => zuordnenVorschlag(u, v))}>Übernehmen</button>

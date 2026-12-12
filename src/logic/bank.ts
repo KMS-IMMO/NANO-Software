@@ -238,10 +238,13 @@ export async function importieren(bankkontoId: number, umsaetze: Umsatz[]) {
 const norm = (s: string) => (s ?? '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, ' ');
 const woerter = (s: string) => norm(s).split(/\s+/).filter((w) => w.length > 2);
 
-export interface Vorschlag { art: 'person' | 'rechnung' | 'konto' | 'buchung'; id: number; label: string; sicher: boolean; grund: string }
+export interface Vorschlag { art: 'person' | 'rechnung' | 'konto' | 'buchung'; id: number; label: string; sicher: boolean; grund: string;
+  /** Zahler zahlt Hausgeld: nicht mit „Übernehmen“ zuordnen, sondern im Buchen-Fenster (Monat von Hand) */
+  hausgeld?: { kontoId: number; einheitId?: number } }
 
 /** Einen Vorschlag ausführen. „buchung“ = vorhandene Buchung ohne Kontoumsatz mit dem Umsatz verbinden (keine neue Buchung). */
 export async function zuordnenVorschlag(u: Row, v: Vorschlag) {
+  if (v.hausgeld) throw new Error('Hausgeld wird nicht automatisch zugeordnet. Bitte über „Buchen“ buchen und dort den Monat wählen.');
   if (v.art === 'person') return zuordnenPerson(u, v.id);
   if (v.art === 'konto') return zuordnenKonto(u, v.id);
   if (v.art === 'buchung') return verbinden(v.id, Number(u.id));
@@ -298,14 +301,14 @@ export async function vorschlag(u: Row): Promise<Vorschlag | null> {
     const ranked = [...kandidaten.entries()].filter(([pid]) => ops.some((o) => o.person_id === pid)).sort((a, b) => b[1].score - a[1].score);
     if (!ranked.length) return regelFuer(u, objekt);
     const [pid, k] = ranked[0];
-    // Hausgeld wird nicht automatisch zugeordnet (Wunsch 12.12.2026): kein Vorschlag „Übernehmen“, gebucht wird im Buchen-Fenster
-    if (ops.some((o) => o.person_id === pid && (o.art === 'Hausgeld' || o.art === 'Rücklage'))) return regelFuer(u, objekt);
     const offen = ops.filter((o) => o.person_id === pid).reduce((a, o) => a + o.betrag - o.bezahlt, 0);
     const p = personen.find((x) => x.id === pid)!;
     const eindeutig = ranked.length === 1 || ranked[1][1].score < k.score;
     // Sicher = IBAN oder Name passt eindeutig und der Betrag passt in die offenen Posten
     const sicher = eindeutig && k.score >= 2 && u.betrag <= offen + 0.005;
-    return { art: 'person', id: pid, label: [p.firma, p.nachname, p.vorname].filter(Boolean).join(', '), sicher, grund: k.grund.join(' + ') };
+    // Hausgeld wird nicht automatisch zugeordnet (Wunsch 12.12.2026): Zahler erkannt, gebucht wird im Buchen-Fenster mit Monat von Hand
+    const hausgeld = ops.some((o) => o.person_id === pid && (o.art === 'Hausgeld' || o.art === 'Rücklage')) ? await hausgeldZiel(u, pid) : null;
+    return { art: 'person', id: pid, label: [p.firma, p.nachname, p.vorname].filter(Boolean).join(', '), sicher, grund: k.grund.join(' + '), ...(hausgeld ? { hausgeld } : {}) };
   }
   // Ausgang: offene Rechnung mit gleichem Betrag, passend nach Firma/IBAN oder Rechnungsnummer
   const rech = await db.select(`SELECT r.*, f.name AS firma, f.iban AS firma_iban FROM rechnungen r LEFT JOIN firmen f ON f.id = r.firma_id
@@ -591,18 +594,19 @@ export async function startsaldoUebernehmen(kontoId: number, anfang: number | un
   return true;
 }
 
-/** Ordnet alle offenen Umsätze zu, bei denen der Vorschlag sicher ist. */
-export async function automatischZuordnen(): Promise<{ zugeordnet: number; pruefen: number }> {
+/** Ordnet alle offenen Umsätze zu, bei denen der Vorschlag sicher ist. Hausgeld nie (Wunsch 12.12.2026), außer mit
+ *  `hausgeld: true`: das nutzen nur die Testdaten der Komplettests, die App selbst ruft diese Funktion nicht auf. */
+export async function automatischZuordnen(opt: { hausgeld?: boolean } = {}): Promise<{ zugeordnet: number; pruefen: number }> {
   const offen = await db.select(`SELECT * FROM bankumsaetze WHERE status = 'offen' ORDER BY datum, id`);
   let zugeordnet = 0;
   for (const u of offen) {
     const v = await vorschlag(u);
-    if (!v?.sicher) continue;
+    if (!v?.sicher || (v.hausgeld && !opt.hausgeld)) continue;
     // Umsätze aus abgeschlossenen Jahren bleiben zum Prüfen stehen
     const sp = await sperreNeu(u, [await bankObjekt(u), ...(v.art === 'rechnung' ? [(await db.select('SELECT objekt_id FROM rechnungen WHERE id = $1', [v.id]))[0]?.objekt_id] : [])]);
     if (sp) continue;
     try {
-      await zuordnenVorschlag(u, v);
+      if (v.hausgeld) await zuordnenPerson(u, v.id); else await zuordnenVorschlag(u, v);
     } catch (e) { if (String((e as Error)?.message ?? e).includes('abgeschlossen')) continue; throw e; }
     zugeordnet++;
   }
