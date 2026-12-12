@@ -9,7 +9,8 @@ import { einheitLabel, einheitPerson } from '../db/labels';
 import { eur } from './EntityTable';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { DatumFeld } from './DatumFeld';
-import { handzahlungAufPosten, handzahlungText } from '../logic/handzahlung';
+import { artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld } from '../logic/handzahlung';
+import { HausgeldMonate } from './HausgeldMonate';
 import { loseZahlungenVerbinden } from '../logic/soll';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
@@ -139,6 +140,7 @@ export type BuchenVorlage = {
   umsatz?: Row;             // Bankumsatz: Datum, Betrag und Text stehen fest
   objektId?: number;        // feste Liegenschaft
   kontoId?: number;         // Vorschlag
+  einheitId?: number;       // vorgewählte Einheit (z. B. Hausgeld eines Eigentümers aus der Bankzuordnung)
   richtung?: 'Einnahme' | 'Ausgabe';
 };
 
@@ -168,6 +170,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   const [merken, setMerken] = useState(false);
   const [bar, setBar] = useState(false);                       // ohne Bankumsatz: bar bezahlt bzw. ohne Bankkonto
   const [vorgeschlagen, setVorgeschlagen] = useState('');
+  const [monate, setMonate] = useState<string[]>([]);          // Hausgeld: von Hand gewählte Monate
+  const einheitVorlage = useRef(vorlage.einheitId ?? null);
   const rgRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -193,7 +197,11 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
     setWahl([]); setAnteile({});
     if (objekt === '') { setEinheiten([]); setWeg(false); return; }
     db.select('SELECT verwaltungsart FROM objekte WHERE id = $1', [Number(objekt)]).then((r) => setWeg(r[0]?.verwaltungsart === 'WEG'));
-    db.select(`SELECT e.id, e.nummer, ${einheitPerson('e')} AS person, ${einheitLabel('e')} AS label FROM einheiten e WHERE e.objekt_id = $1 ORDER BY e.lfd_nr, e.nummer`, [Number(objekt)]).then(setEinheiten);
+    db.select(`SELECT e.id, e.nummer, ${einheitPerson('e')} AS person, ${einheitLabel('e')} AS label FROM einheiten e WHERE e.objekt_id = $1 ORDER BY e.lfd_nr, e.nummer`, [Number(objekt)]).then((l) => {
+      setEinheiten(l);
+      const v = einheitVorlage.current; einheitVorlage.current = null;
+      if (v && l.some((x) => Number(x.id) === v)) setWahl([String(v)]);
+    });
   }, [objekt]);
 
   // Einnahmen zeigen Einnahme- und Ertragskonten zuerst, Ausgaben die Aufwandskonten
@@ -256,6 +264,9 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   };
   const summe = r2(wahl.reduce((a, id) => a + zahl(anteile[id] ?? ''), 0));
   const jahrNr = Number(String(datum).slice(0, 4)) || new Date().getFullYear();
+  // Hausgeld (1010) auf eine Einheit: Monat(e) von Hand wählen, nichts wird automatisch zugeordnet
+  const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && istHausgeld(artenFuerKonto(k.nummer));
+  useEffect(() => { setMonate([]); }, [wahl.join(','), k?.nummer, split, richtung]);
 
   async function buchen() {
     setFehler('');
@@ -323,9 +334,10 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
       // Miete/Hausgeld auf eine Einheit: gleich mit den Sollstellungen verbinden und Abweichungen melden
       const verteilt: string[] = [];
       if (vz > 0) for (const [i, id] of neueIds.entries()) {
-        const t = handzahlungText(await handzahlungAufPosten(id).catch(() => null));
+        const t = handzahlungText(await handzahlungAufPosten(id, hausgeldMonat ? monate : undefined).catch(() => null));
         if (t) verteilt.push(eTeile.length > 1 ? `${einheiten.find((x) => Number(x.id) === eTeile[i][0])?.nummer ?? 'Einheit'}: ${t}` : t);
       }
+      if (vz > 0 && hausgeldMonat && !monate.length) verteilt.push('Keinem Monat zugeordnet: die Zahlung steht unter Sollstellungen › Abweichungen, dort kannst du den Monat wählen.');
       onSaved(`${eur(gesamt)} auf ${k?.nummer} ${k?.name} gebucht${eTeile.length > 1 ? ` (${eTeile.length} Einheiten)` : ''}${jahr !== jahrNr ? `, Buchungsjahr ${jahr}` : ''}.${verteilt.length ? ' ' + verteilt.join(' ') : ''}`);
     } catch (e: any) {
       setFehler('Buchen fehlgeschlagen: ' + (e?.message ?? e)); setLaeuft(false);
@@ -400,6 +412,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
                 </div>);
             })}
           </div>}
+          {hausgeldMonat && <div className="bf-monate"><div className="bf-titel small">Für welchen Monat? <span className="muted small">Hausgeld wird nur auf die Monate gebucht, die du anklickst</span></div>
+            <HausgeldMonate einheitId={Number(wahl[0])} kontoNummer={String(k!.nummer)} wert={monate} onChange={setMonate} /></div>}
           {wahl.length > 1 && <p className={'small ' + (Math.abs(summe - gesamt) > 0.005 ? 'warn' : 'muted')}>{wahl.length} Einheiten · Summe {eur(summe)} von {eur(gesamt)}, gleichmäßig aufgeteilt und änderbar.</p>}
         </div>
 

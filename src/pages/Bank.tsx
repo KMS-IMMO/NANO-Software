@@ -8,7 +8,7 @@ import { RechnungErfassen } from '../components/RechnungErfassen';
 import { BuchungBelege } from '../components/BuchungBelege';
 import { BuchenDialog } from '../components/BuchenDialog';
 import { AuszugImport } from '../components/AuszugImport';
-import { Zuordnen } from '../components/OffeneUmsaetze';
+import { Zuordnen, type BuchenZiel } from '../components/OffeneUmsaetze';
 import { Paperclip, Trash2 } from 'lucide-react';
 import {
   umsaetzeLoeschen, vorschlag, zuordnungLoesen, type Vorschlag,
@@ -27,6 +27,7 @@ export function BankPage() {
   const [belegBuchung, setBelegBuchung] = useState<Row | null>(null);
   const [rowOver, setRowOver] = useState<number | null>(null);
   const [buchenU, setBuchenU] = useState<Row | null>(null);
+  const [buchenX, setBuchenX] = useState<BuchenZiel>({});
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   async function belegZuUmsatz(u: Row, datei?: File) {
     const objekt = (await db.select('SELECT objekt_id FROM bankkonten WHERE id = $1', [u.bankkonto_id]))[0]?.objekt_id ?? undefined;
@@ -149,7 +150,7 @@ export function BankPage() {
                   <td className={'num ' + (u.betrag < 0 ? 'neg' : 'pos')}><b>{eur(u.betrag)}</b></td>
                   <td>
                     {u.status === 'offen'
-                      ? <><Zuordnen u={u} v={vorschlaege[u.id]} done={load} buchen={() => setBuchenU(u)} />
+                      ? <><Zuordnen u={u} v={vorschlaege[u.id]} done={load} buchen={(x) => { setBuchenX(x ?? {}); setBuchenU(u); }} />
                           <button className="link small" onClick={() => belegZuUmsatz(u)} title="Oder PDF direkt auf die Zeile ziehen"><Paperclip size={13} /> Mit Beleg als Rechnung erfassen</button>
                           <button className="link small neg" style={{ marginLeft: 12 }} onClick={() => loeschen([u.id])} title="Umsatz löschen"><Trash2 size={13} /> Löschen</button></>
                       : <div className="small">
@@ -174,7 +175,7 @@ export function BankPage() {
               onSaved={(t) => { setInfo(t + ' Der Bankumsatz ist zugeordnet.'); setBelegUmsatz(null); load(); }} />
           </div>
         </div>)}
-      {buchenU && <BuchenDialog vorlage={{ umsatz: buchenU, objektId: fix?.id, kontoId: vorschlaege[buchenU.id]?.art === 'konto' ? vorschlaege[buchenU.id]!.id : undefined }}
+      {buchenU && <BuchenDialog vorlage={{ umsatz: buchenU, objektId: fix?.id, kontoId: buchenX.kontoId ?? (vorschlaege[buchenU.id]?.art === 'konto' ? vorschlaege[buchenU.id]!.id : undefined), einheitId: buchenX.einheitId }}
         onClose={() => setBuchenU(null)} onSaved={(t) => { setBuchenU(null); setInfo(t); load(); }} />}
       {belegBuchung && (
         <div className="modal-bg" onClick={() => setBelegBuchung(null)}>

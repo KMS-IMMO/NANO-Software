@@ -9,7 +9,7 @@ import { objektPersonenSql, personOptions } from '../db/labels';
 import { datum, eur } from './EntityTable';
 import { BuchenDialog } from './BuchenDialog';
 import { MehrfachZuordnen } from './MehrfachZuordnen';
-import { umsaetzeLoeschen, vorschlag, zuordnenPerson, zuordnenVorschlag, type Vorschlag } from '../logic/bank';
+import { hausgeldZiel, umsaetzeLoeschen, vorschlag, zuordnenPerson, zuordnenVorschlag, type Vorschlag } from '../logic/bank';
 
 type Opt = { value: number; label: string; gruppe?: string; aktiv?: number };
 
@@ -38,6 +38,7 @@ export function OffeneUmsaetze({ objektId, version, onChange }: { objektId: numb
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   const [alle, setAlle] = useState(false);
   const [buchenU, setBuchenU] = useState<Row | null>(null);
+  const [buchenX, setBuchenX] = useState<BuchenZiel>({});
   const [busy, setBusy] = useState('');
 
   const load = async () => {
@@ -128,18 +129,21 @@ export function OffeneUmsaetze({ objektId, version, onChange }: { objektId: numb
             <td>{u.gegenpartei}<div className="muted small">{u.gegen_iban}</div></td>
             <td className="small">{u.verwendungszweck}</td>
             <td className={'num nowrap ' + (u.betrag < 0 ? 'neg' : 'pos')}><b>{eur(u.betrag)}</b></td>
-            <td><Zuordnen u={u} v={vorschlaege[u.id]} done={() => fertig()} buchen={() => setBuchenU(u)} zurueckholen={u.status === 'ignoriert' ? () => zurueckholen([u.id]) : undefined} />
+            <td><Zuordnen u={u} v={vorschlaege[u.id]} done={() => fertig()} buchen={(x) => { setBuchenX(x ?? {}); setBuchenU(u); }} zurueckholen={u.status === 'ignoriert' ? () => zurueckholen([u.id]) : undefined} />
               <button className="link small neg" onClick={() => loeschen([u.id])}><Trash2 size={13} /> Löschen</button></td>
           </tr>))}</tbody>
       </table></div>}
       {rows.length > sichtbar.length && <button className="link" onClick={() => setAlle(true)}>Alle {Math.min(rows.length, 300)} anzeigen</button>}
-      {buchenU && <BuchenDialog vorlage={{ umsatz: buchenU, objektId: objektId ?? buchenU.objekt_id, kontoId: vorschlaege[buchenU.id]?.art === 'konto' ? vorschlaege[buchenU.id]!.id : undefined }}
+      {buchenU && <BuchenDialog vorlage={{ umsatz: buchenU, objektId: objektId ?? buchenU.objekt_id, kontoId: buchenX.kontoId ?? (vorschlaege[buchenU.id]?.art === 'konto' ? vorschlaege[buchenU.id]!.id : undefined), einheitId: buchenX.einheitId }}
         onClose={() => setBuchenU(null)} onSaved={(t) => { setBuchenU(null); fertig(t); }} />}
     </section>
   );
 }
 
-export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vorschlag | null; done: () => void; buchen: () => void; zurueckholen?: () => void }) {
+/** Vorgaben für das Buchen-Fenster (Hausgeld: Konto 1010 und Einheit des Eigentümers) */
+export type BuchenZiel = { kontoId?: number; einheitId?: number };
+
+export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vorschlag | null; done: () => void; buchen: (ziel?: BuchenZiel) => void; zurueckholen?: () => void }) {
   const [wahl, setWahl] = useState('');
   const [personen, setPersonen] = useState<{ weg: boolean; l: Opt[] }>({ weg: false, l: [] });
   useEffect(() => { if (u.betrag > 0) personenFuerKonto(u.bankkonto_id).then(setPersonen); }, [u.bankkonto_id, u.betrag]);
@@ -153,7 +157,11 @@ export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vor
   }
   async function ok() {
     if (!wahl) return;
-    await ausfuehren(() => zuordnenPerson(u, Number(wahl.split(':')[1])));
+    const pid = Number(wahl.split(':')[1]);
+    // Hausgeld wird nicht automatisch auf Monate verteilt: Buchen-Fenster mit Konto 1010 und Einheit, Monat wählst du dort
+    const hg = await hausgeldZiel(u, pid).catch(() => null);
+    if (hg) { setWahl(''); buchen(hg); return; }
+    await ausfuehren(() => zuordnenPerson(u, pid));
   }
   return (
     <div className="zuordnen">
@@ -170,7 +178,7 @@ export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vor
         </div>
       )}
       <div className="row">
-        <button className="primary small-btn" onClick={buchen} title="Konto, Einheiten, Buchungsjahr und mehr im Buchen-Fenster wählen">Buchen</button>
+        <button className="primary small-btn" onClick={() => buchen()} title="Konto, Einheiten, Buchungsjahr und mehr im Buchen-Fenster wählen">Buchen</button>
         {u.betrag > 0 && <>
           <select value={wahl} onChange={(e) => setWahl(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
             <option value="">{gruppen.length === 1 && gruppen[0] ? `${gruppen[0]} …` : personen.weg ? 'Eigentümer / Mieter …' : 'Mieter / Eigentümer …'}</option>

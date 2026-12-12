@@ -318,6 +318,9 @@ export async function postenLoeschen(ids: number[]): Promise<{ geloescht: number
 // „Als bezahlt buchen“ legt keine zweite Buchung an, wenn die Zahlung schon gebucht ist, sondern verbindet sie.
 // Doppelt erfasste Zahlungen (von Hand „als bezahlt“ gebucht und zusätzlich die echte Zahlung) werden aufgeräumt:
 // die Handbuchung wandert in den Papierkorb. Abgeschlossene Jahre bleiben unverändert.
+// Hausgeld (Wunsch 12.12.2026): wird nicht mehr automatisch zugeordnet. Eine Hausgeldzahlung ohne Posten wird nur noch
+// verbunden, wenn ihr Text den Monat ausdrücklich nennt („Hausgeld 2025-03: …“, so wie beim Buchen auf einen gewählten Monat
+// geschrieben), nie nach dem Zahldatum geraten. Doppelte Hausgeld-Handbuchungen bleiben stehen (nichts wird von selbst gelöscht).
 
 const ART_TEXT = /^(?:Zahlung\s+)?(Kaltmiete|NK|HK|USt|Hausgeld|Rücklage)\s+(\d{4}-\d{2})\b/;
 const ART_KONTO: Record<string, string> = { '1000': 'Kaltmiete', '1001': 'NK', '1002': 'HK', '1003': 'USt', '1010': 'Hausgeld' };
@@ -343,7 +346,7 @@ async function postenFuer(x: Row): Promise<{ id: number; art: string; monat: str
   }
   if (/^Überzahlung/.test(String(x.text ?? ''))) return null;
   const art = ART_KONTO[String(x.nummer ?? '')];
-  if (!art) return null;
+  if (!art || art === 'Hausgeld') return null;
   const monat = String(x.datum).slice(0, 7);
   for (const s of await posten(art, monat)) if ((await offenVon(Number(s.id))) >= Number(x.betrag) - 0.005) return { id: Number(s.id), art, monat };
   return null;
@@ -371,7 +374,7 @@ export async function loseZahlungen(objektId?: number | null): Promise<LoseZahlu
 async function doppelteHandzahlungen(objektId?: number | null): Promise<{ entfernt: number; gesperrt: number }> {
   let entfernt = 0, gesperrtN = 0;
   const ps = await db.select(`SELECT s.id, s.betrag, SUM(b.betrag) AS bezahlt FROM sollstellungen s JOIN buchungen b ON b.sollstellung_id = s.id JOIN einheiten e ON e.id = s.einheit_id
-    WHERE 1 = 1 ${objektId ? 'AND e.objekt_id = ' + Number(objektId) : ''} GROUP BY s.id HAVING SUM(b.betrag) > s.betrag + 0.005`);
+    WHERE s.art NOT IN ('Hausgeld', 'Rücklage') ${objektId ? 'AND e.objekt_id = ' + Number(objektId) : ''} GROUP BY s.id HAVING SUM(b.betrag) > s.betrag + 0.005`);
   for (const p of ps) {
     const bs = await db.select('SELECT * FROM buchungen WHERE sollstellung_id = $1 ORDER BY id', [p.id]);
     let bezahlt = r2(Number(p.bezahlt));

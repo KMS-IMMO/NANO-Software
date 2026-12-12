@@ -6,6 +6,9 @@
 //   3. ein Rest auf die ältesten noch offenen Posten (bis zum Buchungsjahr).
 // Was dann noch übrig ist, bleibt als Guthaben ohne Posten stehen. Abweichungen (zu wenig, zu viel, kein Posten,
 // ältere Monate noch offen) gibt die Funktion zurück, damit sie angezeigt werden.
+// Hausgeld (Konto 1010: Hausgeld und Rücklage) wird nie automatisch zugeordnet (Wunsch 12.12.2026): nur auf die Monate,
+// die im Buchen-Fenster bzw. unter Sollstellungen › Abweichungen ausdrücklich gewählt wurden. Ohne gewählten Monat bleibt
+// die Buchung so, wie sie gebucht wurde.
 import { db, insert, type Row } from '../db';
 import { buchungGesperrt } from './abschluss';
 import { KONTO_FUER_ART } from './soll';
@@ -19,6 +22,18 @@ const monatT = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
 
 /** Arten der monatlichen Posten, die auf ein Konto gebucht werden (1010 → Hausgeld und Rücklage) */
 export const artenFuerKonto = (nummer: string | null | undefined) => REIHE.filter((a) => (KONTO_FUER_ART[a] ?? '1000') === String(nummer ?? ''));
+/** Hausgeld-Arten: werden nur auf ausdrücklich gewählte Monate gebucht */
+export const HAUSGELD_ARTEN = ['Hausgeld', 'Rücklage'];
+export const istHausgeld = (arten: string[]) => arten.some((a) => HAUSGELD_ARTEN.includes(a));
+
+/** Monate mit offenen Posten einer Einheit für ein Konto (zum Auswählen), älteste zuerst */
+export async function offeneMonate(einheitId: number, kontoNummer: string | null | undefined): Promise<{ monat: string; offen: number }[]> {
+  const arten = artenFuerKonto(kontoNummer);
+  if (!arten.length || !einheitId) return [];
+  const m = new Map<string, number>();
+  for (const o of await offenePosten(einheitId, arten, null)) m.set(String(o.monat), r2((m.get(String(o.monat)) ?? 0) + Number(o.offen)));
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([monat, offen]) => ({ monat, offen }));
+}
 
 export interface HandVerteilung {
   arten: string[];
@@ -31,12 +46,12 @@ export interface HandVerteilung {
   aeltereOffen: { art: string; monat: string; offen: number }[];
 }
 
-/** Offene Posten einer Einheit für die Arten, bis einschließlich Jahr `jahr` */
-async function offenePosten(einheitId: number, arten: string[], jahr: string): Promise<Row[]> {
+/** Offene Posten einer Einheit für die Arten, bis einschließlich Jahr `jahr` (null = alle Jahre) */
+async function offenePosten(einheitId: number, arten: string[], jahr: string | null): Promise<Row[]> {
   const l = arten.map((a) => `'${a.replace(/'/g, "''")}'`).join(',');
   return (await db.select(`SELECT s.id, s.art, s.monat, s.faellig, s.betrag,
       ROUND(s.betrag - COALESCE((SELECT SUM(x.betrag) FROM buchungen x WHERE x.sollstellung_id = s.id), 0), 2) AS offen
-    FROM sollstellungen s WHERE s.einheit_id = $1 AND s.art IN (${l}) AND substr(s.monat, 1, 4) <= $2
+    FROM sollstellungen s WHERE s.einheit_id = $1 AND s.art IN (${l}) AND ($2 IS NULL OR substr(s.monat, 1, 4) <= $2)
     ORDER BY s.faellig, s.monat, s.id`, [einheitId, jahr])).filter((o) => Number(o.offen) > 0.005);
 }
 
@@ -54,18 +69,23 @@ async function geeignet(buchungId: number): Promise<Row | null> {
 
 /**
  * Verteilt eine Buchung (Miet-/Hausgeldkonto, Einheit, ohne Posten) auf die offenen Posten der Einheit.
+ * `monate`: nur auf die Posten dieser Monate (in dieser Reihenfolge), kein Rest auf andere Monate. Hausgeld nur mit `monate`.
  * Reicht ein Posten nicht, wird die Buchung in Teile je Posten zerlegt (bei Handbuchungen als Aufteilung, damit sie
  * zusammen bleiben; bei Bankzahlungen hält der Kontoumsatz sie zusammen). Ein Rest bleibt als „Überzahlung / Guthaben“.
  * Gibt null zurück, wenn die Buchung nicht passt (anderes Konto, keine Einheit, schon verbunden, Jahr abgeschlossen).
  */
-export async function handzahlungAufPosten(buchungId: number): Promise<HandVerteilung | null> {
+export async function handzahlungAufPosten(buchungId: number, monate?: string[]): Promise<HandVerteilung | null> {
   const b = await geeignet(buchungId);
   if (!b) return null;
-  if (await buchungGesperrt(Number(b.objekt_id), b.datum, b.jahr)) return null;
   const arten = artenFuerKonto(b.nummer);
+  // Hausgeld nie automatisch: ohne ausdrücklich gewählten Monat bleibt die Buchung, wie sie ist
+  if (istHausgeld(arten) && !monate?.length) return null;
+  if (await buchungGesperrt(Number(b.objekt_id), b.datum, b.jahr)) return null;
   const datumMonat = String(b.datum).slice(0, 7);
   const jahr = String(b.jahr || String(b.datum).slice(0, 4));
-  const ops = await offenePosten(Number(b.einheit_id), arten, jahr);
+  const gewaehlt = monate?.length ? [...new Set(monate)].sort() : null;
+  const ops = gewaehlt ? (await offenePosten(Number(b.einheit_id), arten, null)).filter((o) => gewaehlt.includes(String(o.monat)))
+    : await offenePosten(Number(b.einheit_id), arten, jahr);
   const betrag = r2(Number(b.betrag));
   const aeltere = async () => (await offenePosten(Number(b.einheit_id), arten, jahr))
     .filter((o) => String(o.monat).slice(0, 4) === jahr && String(o.monat) < (datumMonat.slice(0, 4) === jahr ? datumMonat : `${jahr}-13`))
@@ -75,7 +95,7 @@ export async function handzahlungAufPosten(buchungId: number): Promise<HandVerte
   // Reihenfolge: genannter Monat, Monat des Buchungsdatums, dann die ältesten
   const text = String(b.text ?? '');
   const genannt = PREFIX.exec(text.trim())?.[2] ?? monatImText(text, ops);
-  const rang = (o: Row) => (o.monat === genannt ? 0 : o.monat === datumMonat ? 1 : 2);
+  const rang = (o: Row) => (gewaehlt ? gewaehlt.indexOf(String(o.monat)) : o.monat === genannt ? 0 : o.monat === datumMonat ? 1 : 2);
   const reihe = (a: string) => REIHE.indexOf(a);
   const sortiert = [...ops].sort((x, y) => rang(x) - rang(y) || String(x.faellig).localeCompare(String(y.faellig))
     || String(x.monat).localeCompare(String(y.monat)) || reihe(x.art) - reihe(y.art) || Number(x.id) - Number(y.id));
@@ -125,7 +145,7 @@ export function handzahlungText(v: HandVerteilung | null): string {
   return s.join(' ');
 }
 
-export interface Abweichung { id: number; datum: string; betrag: number; text: string; einheit: string; einheit_id: number; konto: string; grund: string; offen: number; bank: boolean }
+export interface Abweichung { id: number; datum: string; betrag: number; text: string; einheit: string; einheit_id: number; konto: string; nummer: string; hausgeld: boolean; grund: string; offen: number; bank: boolean }
 
 /** Zahlungen auf Miet-/Hausgeldkonten mit Einheit, die an keinem Posten hängen (Zeitraum in Monaten YYYY-MM) */
 export async function abweichungen(objektId: number | null, von: string, bis: string): Promise<Abweichung[]> {
@@ -137,12 +157,14 @@ export async function abweichungen(objektId: number | null, von: string, bis: st
     ORDER BY b.datum, b.id`, [von, bis]);
   const out: Abweichung[] = [];
   for (const r of rows) {
-    const ops = await offenePosten(Number(r.einheit_id), artenFuerKonto(r.nummer), String(r.jahr || String(r.datum).slice(0, 4)));
+    const hg = istHausgeld(artenFuerKonto(r.nummer));
+    // Hausgeld: alle offenen Monate zählen, der Monat wird von Hand gewählt
+    const ops = await offenePosten(Number(r.einheit_id), artenFuerKonto(r.nummer), hg ? null : String(r.jahr || String(r.datum).slice(0, 4)));
     const offen = r2(ops.reduce((a, o) => a + Number(o.offen), 0));
     const ueber = /^Überzahlung/.test(String(r.text ?? ''));
     out.push({ id: Number(r.id), datum: String(r.datum), betrag: Number(r.betrag), text: String(r.text ?? ''), einheit: String(r.einheit ?? ''), einheit_id: Number(r.einheit_id),
-      konto: `${r.nummer} ${r.konto}`, bank: !!r.bankumsatz_id, offen,
-      grund: offen > 0.005 ? `nicht mit den Sollstellungen verbunden, ${eurT(offen)} sind offen` : ueber ? 'zu viel gezahlt (Guthaben)' : 'kein offener Posten' });
+      konto: `${r.nummer} ${r.konto}`, nummer: String(r.nummer), hausgeld: hg, bank: !!r.bankumsatz_id, offen,
+      grund: hg && ueber ? 'zu viel gezahlt (Guthaben)' : offen > 0.005 ? (hg ? `keinem Monat zugeordnet, ${eurT(offen)} sind offen` : `nicht mit den Sollstellungen verbunden, ${eurT(offen)} sind offen`) : ueber ? 'zu viel gezahlt (Guthaben)' : 'kein offener Posten' });
   }
   return out;
 }

@@ -2,7 +2,7 @@ import { betragZahl, betragText } from '../lib/betrag';
 import { MonatWahl } from '../components/MonatWahl';
 // Sollstellungen: monatlich zu zahlende Beträge (Miete, Vorauszahlungen, Hausgeld) je Einheit auflisten,
 // für einen Zeitraum aus den Stammdaten erzeugen, einzeln bearbeiten, löschen oder von Hand anlegen.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Download, Plus, Trash2 } from 'lucide-react';
 import { zahlungslistePdf, type ZahlPosten } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
@@ -13,6 +13,7 @@ import { SollstellungNeu } from '../components/SollstellungNeu';
 import { OP_SQL, postenStatus, sollStellen, zahlungBuchen, mahnenAbTage, postenLoeschen, loseZahlungenVerbinden, verbindenText } from '../logic/soll';
 import { sperrText } from '../logic/abschluss';
 import { DatumFeld } from '../components/DatumFeld';
+import { HausgeldMonate } from '../components/HausgeldMonate';
 import { abweichungen, handzahlungAufPosten, handzahlungText, type Abweichung } from '../logic/handzahlung';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
 
@@ -50,6 +51,8 @@ export function SollstellungenPage() {
   const [sicher, setSicher] = useState(false);
   const [pdfMenue, setPdfMenue] = useState(false);
   const [abw, setAbw] = useState<Abweichung[]>([]);
+  const [monatFuer, setMonatFuer] = useState<number | null>(null);   // Hausgeld-Zahlung, für die gerade der Monat gewählt wird
+  const [monatWahl, setMonatWahl] = useState<string[]>([]);
 
   useEffect(() => { db.select('SELECT id, name FROM objekte ORDER BY name').then(setObjekte); mahnenAbTage().then(setGrenze); }, []);
   const load = async () => {
@@ -101,12 +104,13 @@ export function SollstellungenPage() {
   }
 
   /** Zahlungen ohne Posten auf die offenen Posten ihrer Einheit verteilen */
-  async function abwVerteilen(ids: number[]) {
+  async function abwVerteilen(ids: number[], monate?: string[]) {
     const texte: string[] = [];
     let n = 0;
+    setMonatFuer(null); setMonatWahl([]);
     for (const id of ids) {
       try {
-        const v = await handzahlungAufPosten(id);
+        const v = await handzahlungAufPosten(id, monate);
         if (v && !v.keinPosten) { n++; if (ids.length === 1) texte.push(handzahlungText(v)); }
       } catch (e) { texte.push(String((e as Error)?.message ?? e)); }
     }
@@ -195,20 +199,28 @@ export function SollstellungenPage() {
       {abw.length > 0 && (
         <section className="card abweichungen">
           <div className="card-head"><h2>Abweichungen: Zahlungen ohne Posten</h2>
-            {abw.some((a) => a.offen > 0.005) && <button className="primary small-btn" onClick={() => abwVerteilen(abw.filter((a) => a.offen > 0.005).map((a) => a.id))}>Alle auf offene Posten verteilen</button>}</div>
-          <p className="muted small">Diese Zahlungen sind auf ein Miet- oder Hausgeldkonto einer Einheit gebucht, hängen aber an keiner Sollstellung. Sie zählen deshalb oben nicht als bezahlt.</p>
+            {abw.some((a) => a.offen > 0.005 && !a.hausgeld) && <button className="primary small-btn" onClick={() => abwVerteilen(abw.filter((a) => a.offen > 0.005 && !a.hausgeld).map((a) => a.id))}>{abw.some((a) => a.hausgeld) ? 'Alle Mieten auf offene Posten verteilen' : 'Alle auf offene Posten verteilen'}</button>}</div>
+          <p className="muted small">Diese Zahlungen sind auf ein Miet- oder Hausgeldkonto einer Einheit gebucht, hängen aber an keiner Sollstellung. Sie zählen deshalb oben nicht als bezahlt. Hausgeld ordnest du selbst einem Monat zu, es wird nie automatisch verteilt.</p>
           <div className="tablewrap"><table className="list">
             <thead><tr><th>Datum</th><th>Einheit</th><th>Konto</th><th>Text</th><th className="num">Betrag</th><th>Abweichung</th><th /></tr></thead>
-            <tbody>{abw.map((a) => (
-              <tr key={a.id}>
+            <tbody>{abw.map((a) => (<Fragment key={a.id}>
+              <tr>
                 <td className="nowrap">{a.datum.split('-').reverse().join('.')}</td>
                 <td>{a.einheit}</td>
                 <td className="small">{a.konto}</td>
                 <td className="small">{a.text || <span className="muted">–</span>}{a.bank ? '' : <span className="muted"> · ohne Kontoumsatz</span>}</td>
                 <td className="num">{eur(a.betrag)}</td>
                 <td><span className={'pill ' + (a.offen > 0.005 ? 'st-faellig' : 'st-mahnen')}>{a.grund}</span></td>
-                <td className="actions">{a.offen > 0.005 && <button className="link" onClick={() => abwVerteilen([a.id])}>Auf Posten verteilen</button>}</td>
-              </tr>))}</tbody>
+                <td className="actions">{a.offen > 0.005 && (a.hausgeld
+                  ? <button className="link" onClick={() => { setMonatFuer(monatFuer === a.id ? null : a.id); setMonatWahl([]); }}>Monat zuordnen</button>
+                  : <button className="link" onClick={() => abwVerteilen([a.id])}>Auf Posten verteilen</button>)}</td>
+              </tr>
+              {monatFuer === a.id && <tr className="abw-monat"><td colSpan={7}>
+                <HausgeldMonate einheitId={a.einheit_id} kontoNummer={a.nummer} wert={monatWahl} onChange={setMonatWahl} />
+                <div className="row"><button className="primary small-btn" disabled={!monatWahl.length} onClick={() => abwVerteilen([a.id], monatWahl)}>Auf gewählte Monate buchen</button>
+                  <button className="link" onClick={() => setMonatFuer(null)}>Abbrechen</button></div>
+              </td></tr>}
+            </Fragment>))}</tbody>
           </table></div>
         </section>)}
       {monate.length === 0 && <section className="card"><p className="muted">Keine Sollstellungen im Zeitraum. Klicke auf „Aus Stammdaten erzeugen“.</p></section>}

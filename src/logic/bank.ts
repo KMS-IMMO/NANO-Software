@@ -298,6 +298,8 @@ export async function vorschlag(u: Row): Promise<Vorschlag | null> {
     const ranked = [...kandidaten.entries()].filter(([pid]) => ops.some((o) => o.person_id === pid)).sort((a, b) => b[1].score - a[1].score);
     if (!ranked.length) return regelFuer(u, objekt);
     const [pid, k] = ranked[0];
+    // Hausgeld wird nicht automatisch zugeordnet (Wunsch 12.12.2026): kein Vorschlag „Übernehmen“, gebucht wird im Buchen-Fenster
+    if (ops.some((o) => o.person_id === pid && (o.art === 'Hausgeld' || o.art === 'Rücklage'))) return regelFuer(u, objekt);
     const offen = ops.filter((o) => o.person_id === pid).reduce((a, o) => a + o.betrag - o.bezahlt, 0);
     const p = personen.find((x) => x.id === pid)!;
     const eindeutig = ranked.length === 1 || ranked[1][1].score < k.score;
@@ -358,6 +360,21 @@ export async function personInObjekt(personId: number, objekt: number): Promise<
   return (await db.select(`SELECT 1 FROM eigentum ei JOIN einheiten e ON e.id = ei.einheit_id WHERE e.objekt_id = $1 AND ei.person_id = $2
     UNION ALL SELECT 1 FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1 AND v.mieter_id = $2
     UNION ALL SELECT 1 FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id WHERE e.objekt_id = $1 AND s.person_id = $2 LIMIT 1`, [objekt, personId])).length > 0;
+}
+
+/** Zahlt die Person Hausgeld in der Liegenschaft des Bankkontos? Dann wird nicht automatisch auf Monate verteilt, sondern im
+ *  Buchen-Fenster gebucht (Konto 1010, Einheit vorgewählt, Monat von Hand). Liefert die Vorlage dafür, sonst null. */
+export async function hausgeldZiel(u: Row, personId: number): Promise<{ kontoId: number; einheitId?: number } | null> {
+  const objekt = await bankObjekt(u);
+  const s = await db.select(`SELECT s.einheit_id, SUM(s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS offen
+    FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
+    WHERE s.person_id = $1 AND s.art IN ('Hausgeld', 'Rücklage') ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''} GROUP BY s.einheit_id`, [personId]);
+  if (!s.length) return null;
+  const k = (await db.select(`SELECT id FROM buchungskonten WHERE nummer = '1010'`))[0];
+  if (!k) return null;
+  const offen = s.filter((x) => Number(x.offen) > 0.005);
+  const e = offen.length === 1 ? offen[0] : s.length === 1 ? s[0] : null;
+  return { kontoId: Number(k.id), einheitId: e ? Number(e.einheit_id) : undefined };
 }
 
 export async function zuordnenPerson(u: Row, personId: number) {
