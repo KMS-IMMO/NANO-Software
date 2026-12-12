@@ -1035,7 +1035,7 @@ CREATE TABLE IF NOT EXISTS vermoegen_hand (
   PRIMARY KEY (objekt_id, jahr, feld)
 );
 `,
-  // 49: Heizkosten ohne Messdienst (Schlüssel Verbrauch): Anteil nach Verbrauch in % (HeizkostenV 50–70), Rest nach Fläche; leer = 70
+  // 49: (früher) Anteil Heizkosten nach Verbrauch für eine 70/30-Aufteilung; wird nicht mehr verwendet, Konto 1200 bleibt eine Gesamtsumme
   `
 ALTER TABLE objekte ADD COLUMN heiz_verbrauch_anteil REAL;
 `,
