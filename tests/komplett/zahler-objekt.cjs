@@ -47,8 +47,11 @@ const { chromium } = require('playwright');
   // Auswahl im Bankfenster: nur Personen der Liegenschaft
   await p.goto('http://localhost:5179/#/bank'); await p.waitForTimeout(2000);
   await p.locator('select').first().selectOption(String(r.bk2)); await p.waitForTimeout(2500);
-  const opts = await p.locator('td select').first().locator('option').allInnerTexts();
-  ok('Auswahl „Eigentümer …“ zeigt nur Eigentümer der Liegenschaft', opts.length === 4 && opts[0] === 'Eigentümer …' && !opts.some((x) => /Max/.test(x)) && opts.some((x) => /Zahlmann, Familie · WE 1/.test(x)), opts.join(' | '));
+  const knopf = p.locator('td .ew-knopf').first(); const titel = (await knopf.innerText()).trim();
+  await knopf.click(); await p.waitForTimeout(600);
+  const opts = (await p.locator('.ew-pop .ew-zeile').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
+  await p.keyboard.press('Escape');
+  ok('Auswahl „Eigentümer …“ zeigt nur Eigentümer der Liegenschaft, je Einheit', titel === 'Eigentümer …' && opts.length === 3 && !opts.some((x) => /Max/.test(x)) && opts.some((x) => /WE 1.*Zahlmann, Familie/.test(x)), titel + ': ' + opts.join(' | '));
   // WEG-Jahresabrechnung: Forderung trotz Zahlung wird erkannt und lässt sich reparieren
   await p.goto('http://localhost:5179/#/weg-abrechnung'); await p.waitForTimeout(2500);
   await p.locator('select').first().selectOption({ label: 'WEG Zahlertest' }); await p.locator('select.jahr-wahl').first().selectOption('2025'); await p.waitForTimeout(3500);

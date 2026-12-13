@@ -1766,3 +1766,52 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .monat-knopf.an span { color: rgba(255, 255, 255, .85); }
 .bf-monate { margin-top: 10px; display: grid; gap: 6px; }
 .posten-mehr { color: #B26A00; font-weight: 600; }
+
+/* ===== Zahler-Auswahl beim Buchen: eine Zeile je Einheit (Einheit · Etage · Name · Offen) ===== */
+.ew-knopf { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-width: 0; text-align: left; }
+.ew-knopf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ew-knopf svg { flex: none; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+.ew-knopf.auf { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(176,138,74,.16); }
+.ew-knopf.auf svg { transform: rotate(180deg); }
+.ew-pop { position: fixed; z-index: 1000; width: min(600px, calc(100vw - 24px)); background: var(--panel); color: var(--text);
+  border: 1px solid #e2d3b6; border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; max-height: 470px;
+  box-shadow: 0 2px 6px rgba(40,32,20,.06), 0 24px 60px rgba(40,32,20,.18); transform-origin: 85% 0; animation: ew-auf .26s cubic-bezier(.2,.8,.2,1) both; }
+.ew-pop.nach-oben { transform: translateY(-100%); transform-origin: 85% 100%; animation-name: ew-auf-oben; }
+@keyframes ew-auf { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ew-auf-oben { from { opacity: 0; transform: translateY(calc(-100% + 6px)) scale(.97); } to { opacity: 1; transform: translateY(-100%); } }
+.ew-pop::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, #b08a4a, #e2c48d, #b08a4a); background-size: 200% 100%; animation: ew-glanz 2.4s linear infinite; }
+@keyframes ew-glanz { to { background-position: -200% 0; } }
+.ew-kopf { display: flex; gap: 10px; align-items: center; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.ew-suche { flex: 1; display: flex; align-items: center; gap: 8px; border: 1px solid #dcd6cb; border-radius: 10px; padding: 0 11px; color: var(--muted); transition: border-color .15s, box-shadow .15s; }
+.ew-suche:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(176,138,74,.16); }
+.ew-suche input, .ew-suche input:focus, .ew-suche input:hover { flex: 1; border: 0 !important; outline: 0 !important; box-shadow: none !important; background: transparent !important; background-image: none !important; -webkit-appearance: none; appearance: none; transition: none; border-radius: 0 !important; height: auto; padding: 8px 0; font-size: 13.5px; color: var(--text); min-width: 0; }
+.ew-seg { display: flex; background: var(--head); border-radius: 10px; padding: 3px; gap: 2px; }
+.ew-seg button { border: 0; background: transparent; padding: 6px 11px; border-radius: 8px; font-size: 12.5px; color: var(--muted); box-shadow: none; cursor: pointer; }
+.ew-seg button.on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.ew-hinweis { margin: 10px 16px 2px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-dark); font-size: 12.5px; display: flex; gap: 7px; align-items: center; }
+.ew-hinweis b { margin-left: 2px; }
+.ew-grid { display: grid; grid-template-columns: 82px 128px minmax(0, 1fr) 104px; align-items: center; gap: 4px; }
+.ew-th { padding: 10px 24px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.ew-liste { overflow-y: auto; padding: 2px 0 6px; flex: 1; }
+.ew-trenner { margin: 8px 16px 3px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.ew-trenner::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.ew-zeile { margin: 0 8px; padding: 8px; border-radius: 10px; cursor: pointer; position: relative; animation: ew-ein .3s cubic-bezier(.2,.8,.2,1) both; transition: background .15s, transform .15s; }
+@keyframes ew-ein { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+.ew-zeile.an { background: #fbf8f2; transform: translateX(2px); }
+.ew-zeile.vor { background: linear-gradient(90deg, var(--accent-soft), transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.ew-badge { display: inline-flex; min-width: 50px; justify-content: center; padding: 3px 8px; border-radius: 8px; background: var(--head); border: 1px solid var(--line); font-weight: 600; font-size: 12.5px; white-space: nowrap; max-width: 76px; overflow: hidden; text-overflow: ellipsis; }
+.ew-zeile.vor .ew-badge { background: linear-gradient(180deg, #c09a56, #957439); color: #fff; border-color: #957439; }
+.ew-etage { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ew-etage small { color: var(--muted); font-size: 12px; }
+.ew-name { font-weight: 500; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ew-mehr { font-size: 11px; padding: 1px 7px; border-radius: 20px; background: var(--head); color: var(--muted); font-weight: 500; }
+.ew-tag { font-size: 11px; color: var(--accent-dark); border: 1px solid #e2d3b6; border-radius: 20px; padding: 0 8px; font-weight: 500; }
+.ew-offen { text-align: right; font-size: 12.5px; white-space: nowrap; }
+.ew-offen small { display: block; font-size: 11px; color: var(--muted); }
+.ew-fuss { padding: 9px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); background: var(--head); }
+.ew-fuss kbd { font-family: inherit; font-size: 11px; border: 1px solid #dcd6cb; border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--panel); color: var(--text); }
+html[data-theme="dunkel"] .ew-pop { border-color: var(--line); box-shadow: var(--shadow-hoch); }
+html[data-theme="dunkel"] .ew-zeile.an { background: rgba(255,255,255,.05); }
+@media (prefers-reduced-motion: reduce) { .ew-pop, .ew-zeile, .ew-pop::before { animation: none; } }
+html[data-theme] .ew-suche input:focus, html[data-theme] .ew-suche input { box-shadow: none !important; border: 0 !important; outline: none !important; background: transparent !important; }
+html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba(176,138,74,.16)); }
