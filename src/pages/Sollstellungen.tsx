@@ -35,15 +35,31 @@ export async function alsBezahlt(r: Row): Promise<string> {
   await zahlungBuchen(r);
   return `${name}: ${eur(rest)} bar / ohne Kontoauszug gebucht.`;
 }
+/** Gewählter Zeitraum je Liegenschaft merken, damit die Seite nach einer Buchung (neu geladen) nicht aufs aktuelle Jahr zurückspringt */
+const zeitraumSchluessel = (o: number | '') => `nano-sollstellungen-zeitraum-${o === '' ? 'alle' : o}`;
+const MONAT = /^\d{4}-\d{2}$/;
+function zeitraumLesen(o: number | ''): { von: string; bis: string } {
+  const j = new Date().getFullYear();
+  try {
+    const v = JSON.parse(localStorage.getItem(zeitraumSchluessel(o)) ?? 'null');
+    if (v && MONAT.test(v.von) && MONAT.test(v.bis)) return { von: v.von, bis: v.bis };
+  } catch { /* ohne Speicher: aktuelles Jahr */ }
+  return { von: `${j}-01`, bis: `${j}-12` };
+}
+function zeitraumMerken(o: number | '', von: string, bis: string) {
+  try { localStorage.setItem(zeitraumSchluessel(o), JSON.stringify({ von, bis })); } catch { /* nur für diese Sitzung */ }
+}
 export const STATUS_KLASSE: Record<string, string> = { bezahlt: 'aktiv', erwartet: 'erwartet', 'fällig': 'faellig', mahnen: 'mahnen', gemahnt: 'gemahnt' };
 
 export function SollstellungenPage() {
   const fix = useObjektKontext();
-  const jahr = new Date().getFullYear();
-  const [von, setVon] = useState(`${jahr}-01`);
-  const [bis, setBis] = useState(`${jahr}-12`);
-  const [objekte, setObjekte] = useState<Row[]>([]);
   const [objekt, setObjekt] = useState<number | ''>(fix?.id ?? '');
+  const [von, setVonRoh] = useState(() => zeitraumLesen(fix?.id ?? '').von);
+  const [bis, setBisRoh] = useState(() => zeitraumLesen(fix?.id ?? '').bis);
+  const setVon = (v: string) => { setVonRoh(v); zeitraumMerken(objekt, v, bis); };
+  const setBis = (b: string) => { setBisRoh(b); zeitraumMerken(objekt, von, b); };
+  const objektWaehlen = (o: number | '') => { const z = zeitraumLesen(o); setObjekt(o); setVonRoh(z.von); setBisRoh(z.bis); };
+  const [objekte, setObjekte] = useState<Row[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [info, setInfo] = useState('');
   const [neu, setNeu] = useState<Row | null>(null);
@@ -169,7 +185,7 @@ export function SollstellungenPage() {
       <div className="page-head"><h1 className="title-ico"><CalendarRange size={26} />Sollstellungen</h1>
         <p className="muted">Monatlich zu zahlende Beträge je Einheit. Aus den Stammdaten (Mietverträge, Hausgeld) erzeugen und bei Bedarf einzeln anpassen.</p></div>
       <section className="card row">
-        {!fix && <select style={{ width: 240 }} value={objekt} onChange={(e) => setObjekt(e.target.value ? Number(e.target.value) : '')}>
+        {!fix && <select style={{ width: 240 }} value={objekt} onChange={(e) => objektWaehlen(e.target.value ? Number(e.target.value) : '')}>
           <option value="">Alle Liegenschaften</option>{objekte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}
         <label className="inline">Zeitraum von <MonatWahl value={von} onChange={setVon} /></label>
         <label className="inline">bis <MonatWahl value={bis} onChange={setBis} /></label>
