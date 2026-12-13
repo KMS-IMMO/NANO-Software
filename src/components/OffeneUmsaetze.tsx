@@ -5,31 +5,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EyeOff, Landmark, RotateCcw, Trash2 } from 'lucide-react';
 import { db, type Row } from '../db';
-import { objektPersonenSql, personOptions } from '../db/labels';
 import { datum, eur } from './EntityTable';
 import { BuchenDialog } from './BuchenDialog';
 import { MehrfachZuordnen } from './MehrfachZuordnen';
+import { EinheitWahl, zahlerFuerKonto, type ZahlerZeile } from './EinheitWahl';
 import { hausgeldZiel, umsaetzeLoeschen, vorschlag, zuordnenPerson, zuordnenVorschlag, type Vorschlag } from '../logic/bank';
-
-type Opt = { value: number; label: string; gruppe?: string; aktiv?: number };
-
-/** Wer kann diesen Zahlungseingang geleistet haben? Nur Eigentümer und Mieter der Liegenschaft, zu der das Bankkonto gehört
- *  (WEG: Eigentümer zuerst). Gehört das Konto zu keiner Liegenschaft, stehen alle Personen zur Wahl. Kurz zwischengespeichert je Bankkonto. */
-const personenCache = new Map<number, { zeit: number; p: Promise<{ weg: boolean; l: Opt[] }> }>();
-function personenFuerKonto(bankkontoId: number) {
-  const c = personenCache.get(bankkontoId);
-  if (c && Date.now() - c.zeit < 15000) return c.p;
-  const p = (async () => {
-    const o = (await db.select('SELECT o.id, o.verwaltungsart FROM bankkonten b JOIN objekte o ON o.id = b.objekt_id WHERE b.id = $1', [bankkontoId]))[0];
-    if (!o) return { weg: false, l: await db.select<Opt>(personOptions()) };
-    const weg = o.verwaltungsart === 'WEG';
-    const l = await db.select<Opt>(objektPersonenSql(o.id));
-    const vorn = weg ? 'Eigentümer' : 'Mieter';
-    return { weg, l: [...l.filter((x) => x.gruppe === vorn), ...l.filter((x) => x.gruppe !== vorn)] };
-  })();
-  personenCache.set(bankkontoId, { zeit: Date.now(), p });
-  return p;
-}
 
 export function OffeneUmsaetze({ objektId, version, onChange }: { objektId: number | null; version: number; onChange: (info?: string) => void }) {
   const [alleRows, setAlleRows] = useState<Row[]>([]);
@@ -144,10 +124,8 @@ export function OffeneUmsaetze({ objektId, version, onChange }: { objektId: numb
 export type BuchenZiel = { kontoId?: number; einheitId?: number };
 
 export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vorschlag | null; done: () => void; buchen: (ziel?: BuchenZiel) => void; zurueckholen?: () => void }) {
-  const [wahl, setWahl] = useState('');
-  const [personen, setPersonen] = useState<{ weg: boolean; l: Opt[] }>({ weg: false, l: [] });
-  useEffect(() => { if (u.betrag > 0) personenFuerKonto(u.bankkonto_id).then(setPersonen); }, [u.bankkonto_id, u.betrag]);
-  const gruppen = [...new Set(personen.l.map((p) => p.gruppe ?? ''))];
+  const [personen, setPersonen] = useState<{ weg: boolean; l: ZahlerZeile[] }>({ weg: false, l: [] });
+  useEffect(() => { if (u.betrag > 0) zahlerFuerKonto(u.bankkonto_id).then(setPersonen); }, [u.bankkonto_id, u.betrag]);
   const [fehler, setFehler] = useState('');
   const [mehrfach, setMehrfach] = useState(false);
   /** Zuordnen; ist das Jahr abgeschlossen, erscheint der Hinweis statt einer Buchung */
@@ -155,13 +133,11 @@ export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vor
     setFehler('');
     try { await f(); done(); } catch (e) { setFehler(String((e as Error)?.message ?? e)); }
   }
-  async function ok() {
-    if (!wahl) return;
-    const pid = Number(wahl.split(':')[1]);
-    // Hausgeld wird nicht automatisch auf Monate verteilt: Buchen-Fenster mit Konto 1010 und Einheit, Monat wählst du dort
-    const hg = await hausgeldZiel(u, pid).catch(() => null);
-    if (hg) { setWahl(''); buchen(hg); return; }
-    await ausfuehren(() => zuordnenPerson(u, pid));
+  /** Zahler mit Einheit gewählt: Hausgeld ins Buchen-Fenster (Konto 1010, diese Einheit, Monat von Hand), sonst direkt auf die Posten dieser Einheit */
+  async function gewaehlt(z: ZahlerZeile) {
+    const hg = await hausgeldZiel(u, z.personId, z.einheitId ?? undefined).catch(() => null);
+    if (hg) { buchen(hg); return; }
+    await ausfuehren(() => zuordnenPerson(u, z.personId, z.einheitId ?? undefined));
   }
   return (
     <div className="zuordnen">
@@ -186,15 +162,7 @@ export function Zuordnen({ u, v, done, buchen, zurueckholen }: { u: Row; v?: Vor
       <div className="row">
         <button className="primary small-btn" onClick={() => buchen()} title="Konto, Einheiten, Buchungsjahr und mehr im Buchen-Fenster wählen">Buchen</button>
         {u.betrag > 0 && <>
-          <select value={wahl} onChange={(e) => setWahl(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
-            <option value="">{gruppen.length === 1 && gruppen[0] ? `${gruppen[0]} …` : personen.weg ? 'Eigentümer / Mieter …' : 'Mieter / Eigentümer …'}</option>
-            {gruppen.map((g) => {
-              const opts = personen.l.filter((p) => (p.gruppe ?? '') === g).map((p) =>
-                <option key={g + p.value} value={'p:' + p.value}>{p.label}{p.gruppe && !p.aktiv ? ' (früher)' : ''}</option>);
-              return g && gruppen.length > 1 ? <optgroup key={g} label={g}>{opts}</optgroup> : opts;
-            })}
-          </select>
-          <button className="small-btn" disabled={!wahl} onClick={ok}>OK</button>
+          <EinheitWahl u={u} weg={personen.weg} zeilen={personen.l} onWahl={gewaehlt} />
           <button className="small-btn" title="Auf mehrere Eigentümer/Mieter aufteilen oder der Gemeinschaft zuführen (z. B. Miete Funkanlage)" onClick={() => setMehrfach(true)}>Mehrere …</button></>}
         <span className="grow" />
         {zurueckholen

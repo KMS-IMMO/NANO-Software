@@ -239,6 +239,24 @@ export async function importieren(bankkontoId: number, umsaetze: Umsatz[]) {
 const norm = (s: string) => (s ?? '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, ' ');
 const woerter = (s: string) => norm(s).split(/\s+/).filter((w) => w.length > 2);
 
+/** Einheit aus dem Verwendungszweck erkennen, auch abgekürzt: „Wohngeld 3 OG. re“ passt zu „3. OG rechts“, „2.OG li“ zu „2. OG links“.
+ *  Jedes Wort der Einheitennummer muss vorkommen (Wörter dürfen ab 2 Buchstaben abgekürzt sein), Zahlen genau.
+ *  Passen mehrere, gewinnt die längste Nummer („1. OG rechts“ vor „1. OG“); bleibt es mehrdeutig, kein Ergebnis. */
+export function einheitAusText<T extends { nummer?: string | null }>(text: string, einheiten: T[]): T | null {
+  const t = ' ' + norm(text).replace(/\s+/g, ' ').trim() + ' ';
+  const muster = (nr: string) => {
+    const teile = norm(nr).split(/\s+/).filter(Boolean);
+    if (!teile.length || teile.join('').length < 2) return null;
+    const re = teile.map((w) => /^\d+$/.test(w) || w.length <= 2 ? w : w.slice(0, 2) + w.slice(2).split('').reduceRight((a, c) => `(?:${c}${a})?`, '')).join(' ?');
+    return new RegExp(`\\s${re}\\s`);
+  };
+  const treffer = einheiten.map((e) => ({ e, n: norm(String(e.nummer ?? '')).replace(/\s+/g, '').length, re: muster(String(e.nummer ?? '')) }))
+    .filter((x) => x.re && x.re.test(t)).sort((a, b) => b.n - a.n);
+  if (!treffer.length) return null;
+  if (treffer.length > 1 && treffer[0].n === treffer[1].n) return null;
+  return treffer[0].e;
+}
+
 export interface Vorschlag { art: 'person' | 'rechnung' | 'konto' | 'buchung' | 'hausgeld'; id: number; label: string; sicher: boolean; grund: string;
   /** Zahler zahlt Hausgeld: nicht mit „Übernehmen“ zuordnen, sondern im Buchen-Fenster (Monat von Hand) */
   hausgeld?: { kontoId: number; einheitId?: number } }
@@ -381,11 +399,13 @@ export async function personInObjekt(personId: number, objekt: number): Promise<
 
 /** Zahlt die Person Hausgeld in der Liegenschaft des Bankkontos? Dann wird nicht automatisch auf Monate verteilt, sondern im
  *  Buchen-Fenster gebucht (Konto 1010, Einheit vorgewählt, Monat von Hand). Liefert die Vorlage dafür, sonst null. */
-export async function hausgeldZiel(u: Row, personId: number): Promise<{ kontoId: number; einheitId?: number } | null> {
+/** Hausgeld-Vorgabe fürs Buchen-Fenster. Mit `einheitId` (in der Auswahl gewählte Einheit) nur diese Einheit, ohne Raten. */
+export async function hausgeldZiel(u: Row, personId: number, einheitId?: number): Promise<{ kontoId: number; einheitId?: number } | null> {
   const objekt = await bankObjekt(u);
   const s = await db.select(`SELECT s.einheit_id, SUM(s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS offen
     FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
-    WHERE s.person_id = $1 AND s.art IN ('Hausgeld', 'Rücklage') ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''} GROUP BY s.einheit_id`, [personId]);
+    WHERE s.person_id = $1 AND s.art IN ('Hausgeld', 'Rücklage') ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''}
+    ${einheitId ? 'AND s.einheit_id = ' + Math.trunc(Number(einheitId)) : ''} GROUP BY s.einheit_id`, [personId]);
   if (!s.length) return null;
   const k = (await db.select(`SELECT id FROM buchungskonten WHERE nummer = '1010'`))[0];
   if (!k) return null;
@@ -394,7 +414,9 @@ export async function hausgeldZiel(u: Row, personId: number): Promise<{ kontoId:
   return { kontoId: Number(k.id), einheitId: e ? Number(e.einheit_id) : undefined };
 }
 
-export async function zuordnenPerson(u: Row, personId: number) {
+/** Zahlung einer Person zuordnen. Mit `einheitId` (Eigentümer/Mieter mehrerer Einheiten, in der Auswahl gewählt) geht sie
+ *  nur auf die offenen Posten dieser Einheit, eine Überzahlung als Guthaben ebenfalls auf diese Einheit. */
+export async function zuordnenPerson(u: Row, personId: number, einheitId?: number) {
   const objekt = (await db.select('SELECT objekt_id FROM bankkonten WHERE id = $1', [u.bankkonto_id]))[0]?.objekt_id ?? null;
   // Nur Eigentümer bzw. Mieter der Liegenschaft des Bankkontos: sonst landet die Zahlung als „Überzahlung“ ohne Einheit
   // auf einem falschen Konto, und der offene Posten des eigentlichen Zahlers bleibt stehen
@@ -409,6 +431,7 @@ export async function zuordnenPerson(u: Row, personId: number) {
   const betragU = Math.round(u.betrag * 100) / 100;
   const text = norm(`${u.verwendungszweck ?? ''} ${u.gegenpartei ?? ''}`);
   // Mieter/Eigentümer mehrerer Einheiten: die Einheit aus dem Verwendungszweck (z. B. „2.OG“, „Anbau“) oder mit genau passendem Monatsbetrag
+  if (einheitId) ops = ops.filter((o) => o.einheit_id === einheitId);
   const einheiten = [...new Set(ops.map((o) => o.einheit_id))];
   if (einheiten.length > 1) {
     const imText = einheiten.filter((eid) => {
@@ -418,7 +441,8 @@ export async function zuordnenPerson(u: Row, personId: number) {
     const monatSumme = (eid: number) => { const e = ops.filter((o) => o.einheit_id === eid); const m = e[0]?.monat;
       return Math.round(e.filter((o) => o.monat === m).reduce((a, o) => a + offen(o), 0) * 100) / 100; };
     const passend = einheiten.filter((eid) => monatSumme(eid) === betragU || ops.some((o) => o.einheit_id === eid && offen(o) === betragU));
-    const wahl = imText.length === 1 ? imText[0] : passend.length === 1 ? passend[0] : null;
+    const abgekuerzt = imText.length ? null : einheitAusText(text, einheiten.map((eid) => ({ eid, nummer: String(ops.find((o) => o.einheit_id === eid)?.einheit ?? '') })))?.eid ?? null;
+    const wahl = imText.length === 1 ? imText[0] : abgekuerzt !== null ? abgekuerzt : passend.length === 1 ? passend[0] : null;
     if (wahl !== null) ops = ops.filter((o) => o.einheit_id === wahl);
   }
   // Zahlweise der Liegenschaft: „zusammen“ = eine Überweisung je Monat (Miete + Nebenkosten bzw. Hausgeld + Rücklage),
@@ -459,13 +483,14 @@ export async function zuordnenPerson(u: Row, personId: number) {
     // Überzahlung als Guthaben ohne offenen Posten buchen: auf das Einnahmekonto und die Einheit des letzten Postens der Person,
     // damit die Buchung ein Konto hat (sonst sperrt sie den Abschluss) und im Vermögensbericht als Guthaben erscheint
     const letzter = (await db.select(`SELECT s.art, s.einheit_id, e.objekt_id, o.verwaltungsart FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
-      JOIN objekte o ON o.id = e.objekt_id WHERE s.person_id = $1 ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''} ORDER BY s.monat DESC, s.id DESC LIMIT 1`, [personId]))[0];
+      JOIN objekte o ON o.id = e.objekt_id WHERE s.person_id = $1 ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''}
+      ${einheitId ? 'AND s.einheit_id = ' + Math.trunc(Number(einheitId)) : ''} ORDER BY s.monat DESC, s.id DESC LIMIT 1`, [personId]))[0];
     // Noch kein Posten in dieser Liegenschaft: Einheit aus Eigentum (WEG: Hausgeld) bzw. Mietvertrag (Kaltmiete)
     const bezug = letzter ? null : objekt ? (await db.select(`SELECT * FROM (
         SELECT ei.einheit_id, 'Hausgeld' AS art, CASE WHEN o.verwaltungsart = 'WEG' THEN 0 ELSE 2 END AS rang, COALESCE(ei.von, '') AS ab FROM eigentum ei
           JOIN einheiten e ON e.id = ei.einheit_id JOIN objekte o ON o.id = e.objekt_id WHERE e.objekt_id = $1 AND ei.person_id = $2
         UNION ALL SELECT v.einheit_id, 'Kaltmiete', 1, COALESCE(v.beginn, '') FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1 AND v.mieter_id = $2)
-      ORDER BY rang, ab DESC LIMIT 1`, [objekt, personId]))[0] : null;
+      ${einheitId ? 'WHERE einheit_id = ' + Math.trunc(Number(einheitId)) : ''} ORDER BY rang, ab DESC LIMIT 1`, [objekt, personId]))[0] : null;
     const art = letzter ? (letzter.verwaltungsart === 'WEG' && letzter.art === 'Rücklage' ? 'Hausgeld' : letzter.art) : bezug?.art ?? 'Kaltmiete';
     await insert('buchungen', { datum: u.datum, betrag: rest, buchungskonto_id: kontoId(art), objekt_id: objekt ?? letzter?.objekt_id ?? null,
       einheit_id: letzter?.einheit_id ?? bezug?.einheit_id ?? null, bankumsatz_id: u.id, text: `Überzahlung / Guthaben: ${u.gegenpartei}` });
