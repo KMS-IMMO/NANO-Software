@@ -28,7 +28,7 @@ const { chromium } = require('playwright');
   await p.locator('select').filter({ has: p.locator('option', { hasText: 'Gutschrift Testhaus' }) }).first().selectOption({ label: 'Gutschrift Testhaus' }); await p.waitForTimeout(500);
   await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(1500);
   const zeile = p.locator('.abr-uebersicht tr:has(td:text-is("1215"))').first();
-  ok('Kosten −600,00 in der Abrechnung', (await zeile.innerText()).includes('-600,00'), (await zeile.innerText()).replace(/\s+/g, ' '));
+  ok('Erstattung +600,00 in der Abrechnung (senkt die Kosten, grün)', (await zeile.innerText()).includes('+600,00'), (await zeile.innerText()).replace(/\s+/g, ' '));
   await zeile.locator('select').selectOption('Summe'); await p.waitForTimeout(600);
   const f = p.locator('.schl-fenster');
   ok('Fenster „manuell je Einheit“ offen', await f.count() === 1);

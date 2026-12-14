@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
   const koepfe = (await tab.locator('tr.ein-einheit-kopf').allInnerTexts()).map(txt);
   ok('Je Einheit eine Liste in der Reihenfolge der Einheiten, ohne Einheit zuletzt', koepfe.join(' | ') === 'EG · 3 Buchungen | 1. OG · 2 Buchungen | 2. OG · 2 Buchungen | Ohne Einheit · 1 Buchung', koepfe.join(' | '));
   const summen = (await tab.locator('tr.ein-einheit-summe').allInnerTexts()).map(txt);
-  ok('Zwischensumme je Einheit', summen.join(' | ') === 'Summe EG 900,00 € | Summe 1. OG 400,00 € | Summe 2. OG 300,00 € | Summe Ohne Einheit 50,00 €', summen.join(' | '));
+  ok('Zwischensumme je Einheit', summen.join(' | ') === 'Summe EG +900,00 € | Summe 1. OG +400,00 € | Summe 2. OG +300,00 € | Summe Ohne Einheit +50,00 €', summen.join(' | '));
   const eg = (await tab.locator('tbody.ein-einheit-gruppe').first().locator('tr:not(.ein-einheit-kopf):not(.ein-einheit-summe) td:first-child').allInnerTexts()).map(txt);
   ok('Innerhalb der Einheit nach Datum', eg.join(',') === '2.1.2025,15.1.2025,2.2.2025', eg.join(','));
   const gesamt = txt(await konto.innerText());
