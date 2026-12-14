@@ -153,3 +153,5 @@ html[data-theme="dunkel"] .person-neu { background: rgba(255,255,255,.04); borde
 html[data-theme="dunkel"] .zutun .zutun-knopf { color: #e0ad6e; background: rgba(224,173,110,.12); }
 html[data-theme="dunkel"] .abr-uebersicht table.belege tr.ein-einheit-summe td { background: #24272b; border-top-color: #3a3d42; }
 html[data-theme="dunkel"] .belege tr.rechnung-gesamt td { background: #24272b; }
+html[data-theme="dunkel"] .geld.geld-aus { color: #ff8a7e; }
+html[data-theme="dunkel"] .geld.geld-ein { color: #7fd48a; }
