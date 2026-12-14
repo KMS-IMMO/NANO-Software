@@ -13,6 +13,7 @@ import { artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld } fr
 import { HausgeldMonate } from './HausgeldMonate';
 import { handGebuchtMerken } from '../logic/hausgeldMuster';
 import { loseZahlungenVerbinden } from '../logic/soll';
+import { KontoBlaetter, type BlaetterArt } from './KontoBlaetter';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -174,6 +175,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   const [monate, setMonate] = useState<string[]>([]);          // Hausgeld: von Hand gewählte Monate
   const einheitVorlage = useRef(vorlage.einheitId ?? null);
   const rgRef = useRef<HTMLInputElement>(null);
+  // Vorschau: Kontenauswahl als Rad (bisher), Karteikarten oder Buchseiten
+  const ansicht = (localStorage.getItem('nano.kontoAnsicht') ?? 'karte') as 'rad' | BlaetterArt;
 
   useEffect(() => {
     db.select('SELECT id, nummer, name, gruppe, art, hdl, hwl, rechnung_pflicht FROM buchungskonten ORDER BY nummer').then(setKonten);
@@ -368,7 +371,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
         <div className="bf-schritt" style={{ animationDelay: '.05s' }}>
           <div className="bf-titel"><span className="bf-nr">1</span>Konto
             <label className="bf-suche"><Search size={14} /><input placeholder="Nummer oder Name …" value={suche} onChange={(e) => suchen(e.target.value)} /></label></div>
-          {liste.length > 0 && <KontoRad konten={liste} wert={radWert} onWahl={radWahl} />}
+          {liste.length > 0 && (ansicht === 'rad' ? <KontoRad konten={liste} wert={radWert} onWahl={radWahl} /> : <KontoBlaetter art={ansicht} konten={liste} wert={radWert} onWahl={radWahl} />)}
           {!split && k && <p className="bf-gewaehlt"><Check size={14} /> {k.nummer} {k.name}<span className="muted"> · {k.gruppe}</span></p>}
           {!split && <button className="link bf-aufteilen" onClick={aufteilen}><Split size={14} /> Auf mehrere Konten aufteilen</button>}
           {split && <div className="bf-teile">
@@ -447,7 +450,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
         {fehler && <p className="error">{fehler}</p>}
         <div className="row end">
           <button onClick={onClose}>Abbrechen</button>
-          <button className="primary bf-buchen" disabled={laeuft} onClick={buchen}><Check size={16} />Buchen</button>
+          <button className="primary bf-buchen" data-ohne-icon disabled={laeuft} onClick={buchen}><Check size={18} />Buchen</button>
         </div>
       </div>
     </div>
