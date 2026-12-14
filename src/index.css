@@ -803,11 +803,11 @@ tr:hover .pill { transform: scale(1.04); }
 .kk-pfeil { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 8px; background: var(--panel); color: var(--accent-dark); }
 .kk-pfeil.klein { width: 34px; height: 34px; }
 .kk-pfeil:disabled { opacity: .35; }
-.kk-register, .kb-register { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scroll-behavior: smooth; scrollbar-width: thin; }
-.kk-register button, .kb-register button { flex: none; padding: 5px 11px; font-size: 12.5px; border-radius: 6px; white-space: nowrap; color: var(--muted); background: var(--head); border-color: transparent; }
-.kk-register button.an, .kb-register button.an { background: var(--accent); color: #fff; border-color: var(--accent); }
+.kk-register { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scroll-behavior: smooth; scrollbar-width: thin; }
+.kk-register button { flex: none; padding: 5px 11px; font-size: 12.5px; border-radius: 6px; white-space: nowrap; color: var(--muted); background: var(--head); border-color: transparent; }
+.kk-register button.an { background: var(--accent); color: #fff; border-color: var(--accent); }
 
-/* Vorschlag 1: Karteikarten-Stapel */
+/* Karteikarten-Stapel */
 .kk-buehne { display: flex; align-items: center; gap: 12px; }
 .kk-stapel { position: relative; flex: 1; height: 186px; perspective: 1100px; outline: none; touch-action: pan-y; user-select: none; }
 .kk-stapel:focus-visible { box-shadow: var(--ring); border-radius: 14px; }
@@ -832,30 +832,7 @@ tr:hover .pill { transform: scale(1.04); }
 .kk-leiste { height: 3px; border-radius: 3px; background: var(--head); margin: 2px 56px 0; overflow: hidden; }
 .kk-leiste span { display: block; height: 100%; background: var(--accent); transition: width .35s var(--weich); }
 
-/* Vorschlag 2: Buchseiten mit Register */
-.kb-buch { position: relative; height: 252px; perspective: 1600px; outline: none; touch-action: pan-y; user-select: none; }
-.kb-buch:focus-visible { box-shadow: var(--ring); border-radius: 12px; }
-.kb-seite { position: absolute; inset: 0; border-radius: 4px 12px 12px 4px; background: #fffdf9; border: 1px solid #e3d3b5; padding: 12px 14px;
-  box-shadow: inset 10px 0 14px -12px rgba(90,70,30,.35), 0 8px 22px rgba(60,45,20,.09); transform-origin: 0% 50%; backface-visibility: hidden; }
-.kb-kopf { display: flex; align-items: baseline; gap: 4px; font-size: 13.5px; margin-bottom: 10px; }
-.kb-kopf b { color: var(--accent-dark); }
-.kb-seitenzahl { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.kb-raster { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.kb-konto { height: 60px; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; padding: 0 12px; border-radius: 8px; background: #fff; border: 1px solid var(--line); text-align: left; overflow: hidden; }
-.kb-oben { display: flex; align-items: center; gap: 6px; }
-.kb-oben b { font-variant-numeric: tabular-nums; color: var(--accent-dark); margin-right: auto; }
-.kb-oben .krad-tag { font-size: 10.5px; padding: 0 5px; }
-.kb-name { font-size: 13px; line-height: 1.25; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.kb-konto:hover { border-color: #e3d3b5; background: var(--accent-soft); }
-.kb-konto.an { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 2px rgba(176,138,74,.25); font-weight: 600; }
-.kb-umschlagen { z-index: 2; animation: kb-um .62s cubic-bezier(.45,.05,.35,1) forwards; }
-.kb-zurueckschlagen { z-index: 2; animation: kb-um .62s cubic-bezier(.45,.05,.35,1) reverse backwards; }
-@keyframes kb-um { 0% { transform: rotateY(0); box-shadow: 0 8px 22px rgba(60,45,20,.09); } 100% { transform: rotateY(-178deg); box-shadow: -20px 8px 30px rgba(60,45,20,.18); } }
-.kb-fuss { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; }
-.kb-punkte { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; max-width: 70%; }
-.kb-punkte span { width: 8px; height: 8px; border-radius: 2px; background: #e3d9c6; cursor: pointer; transition: all .25s var(--weich); }
-.kb-punkte span.an { background: var(--accent); width: 20px; }
-@media (prefers-reduced-motion: reduce) { .kk-weg, .kk-rauf, .kk-zurueck, .kb-umschlagen, .kb-zurueckschlagen { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .kk-weg, .kk-rauf, .kk-zurueck { animation: none; } }
 
 /* Einnahmen & Ausgaben: größere, besser lesbare Zeilen */
 table.list.gross td { padding: 17px 14px; font-size: 15.5px; line-height: 1.5; vertical-align: middle; }

@@ -1,4 +1,4 @@
-// Buchen-Fenster: Konto über ein drehendes Rad wählen, dann Einheiten, Buchungsjahr, Rechnungsnummer (wenn das Konto sie verlangt) und § 35a.
+// Buchen-Fenster: Konto auf Karteikarten durchblättern (oder suchen), dann Einheiten, Buchungsjahr, Rechnungsnummer (wenn das Konto sie verlangt) und § 35a.
 // Wird für Bankumsätze (Betrag und Datum stehen fest) und für freie Einnahmen und Ausgaben benutzt.
 import { BetragFeld } from './BetragFeld';
 import { betragZahl, betragText } from '../lib/betrag';
@@ -13,7 +13,7 @@ import { artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld } fr
 import { HausgeldMonate } from './HausgeldMonate';
 import { handGebuchtMerken } from '../logic/hausgeldMuster';
 import { loseZahlungenVerbinden } from '../logic/soll';
-import { KontoBlaetter, type BlaetterArt } from './KontoBlaetter';
+import { KontoKarten } from './KontoBlaetter';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -175,8 +175,6 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   const [monate, setMonate] = useState<string[]>([]);          // Hausgeld: von Hand gewählte Monate
   const einheitVorlage = useRef(vorlage.einheitId ?? null);
   const rgRef = useRef<HTMLInputElement>(null);
-  // Vorschau: Kontenauswahl als Rad (bisher), Karteikarten oder Buchseiten
-  const ansicht = (localStorage.getItem('nano.kontoAnsicht') ?? 'karte') as 'rad' | BlaetterArt;
 
   useEffect(() => {
     db.select('SELECT id, nummer, name, gruppe, art, hdl, hwl, rechnung_pflicht FROM buchungskonten ORDER BY nummer').then(setKonten);
@@ -275,11 +273,11 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   async function buchen() {
     setFehler('');
     if (objekt === '') { setFehler('Bitte die Liegenschaft wählen.'); return; }
-    if (!split && !konto) { setFehler('Bitte ein Konto auf dem Rad wählen.'); return; }
+    if (!split && !konto) { setFehler('Bitte ein Konto wählen.'); return; }
     if (!datum || !gesamt) { setFehler('Bitte Datum und Betrag angeben.'); return; }
     if (split) {
       const ohne = teile.findIndex((t) => !t.konto);
-      if (ohne >= 0) { setAktiv(ohne); setFehler(`Bitte für Teil ${ohne + 1} ein Konto auf dem Rad wählen.`); return; }
+      if (ohne >= 0) { setAktiv(ohne); setFehler(`Bitte für Teil ${ohne + 1} ein Konto wählen.`); return; }
       const leer = teile.findIndex((t) => !Math.abs(zahl(t.betrag)));
       if (leer >= 0) { setFehler(`Bitte für Teil ${leer + 1} einen Betrag eingeben.`); return; }
       if (Math.abs(offen) > 0.005) { setFehler(offen > 0 ? `Es sind noch ${eur(offen)} nicht verteilt.` : `Die Teile sind zusammen ${eur(-offen)} höher als der Betrag.`); return; }
@@ -371,7 +369,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
         <div className="bf-schritt" style={{ animationDelay: '.05s' }}>
           <div className="bf-titel"><span className="bf-nr">1</span>Konto
             <label className="bf-suche"><Search size={14} /><input placeholder="Nummer oder Name …" value={suche} onChange={(e) => suchen(e.target.value)} /></label></div>
-          {liste.length > 0 && (ansicht === 'rad' ? <KontoRad konten={liste} wert={radWert} onWahl={radWahl} /> : <KontoBlaetter art={ansicht} konten={liste} wert={radWert} onWahl={radWahl} />)}
+          {liste.length > 0 && <KontoKarten konten={liste} wert={radWert} onWahl={radWahl} />}
           {!split && k && <p className="bf-gewaehlt"><Check size={14} /> {k.nummer} {k.name}<span className="muted"> · {k.gruppe}</span></p>}
           {!split && <button className="link bf-aufteilen" onClick={aufteilen}><Split size={14} /> Auf mehrere Konten aufteilen</button>}
           {split && <div className="bf-teile">
@@ -381,7 +379,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
               return (
                 <div key={i} className={'bf-teil' + (i === aktiv ? ' aktiv' : '')} onClick={() => setAktiv(i)}>
                   <span className="bf-teil-nr">{i + 1}</span>
-                  <span className="bf-teil-konto">{kt ? <><b>{kt.nummer}</b> {kt.name}</> : <span className="muted">{i === aktiv ? 'Konto auf dem Rad wählen' : 'Klicken und Konto wählen'}</span>}</span>
+                  <span className="bf-teil-konto">{kt ? <><b>{kt.nummer}</b> {kt.name}</> : <span className="muted">{i === aktiv ? 'Konto oben wählen' : 'Klicken und Konto wählen'}</span>}</span>
                   <input className="bf-teil-text" placeholder="Text (z. B. Wasser)" value={t.text} onClick={(e) => e.stopPropagation()} onFocus={() => setAktiv(i)} onChange={(e) => teilSetzen(i, { text: e.target.value })} />
                   <BetragFeld zelle value={t.betrag} onFocus={() => setAktiv(i)} onChange={(e) => teilSetzen(i, { betrag: e.target.value })} />
                   {ist35(kt) && <BetragFeld zelle value={t.a35} title="davon Arbeitskosten nach § 35a, leer = keine" placeholder="§ 35a" onFocus={() => setAktiv(i)} onChange={(e) => teilSetzen(i, { a35: e.target.value })} />}
