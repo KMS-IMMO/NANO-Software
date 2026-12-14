@@ -1865,3 +1865,7 @@ html[data-theme="dunkel"] .ew-zeile.an { background: rgba(255,255,255,.05); }
 @media (prefers-reduced-motion: reduce) { .ew-pop, .ew-zeile, .ew-pop::before { animation: none; } }
 html[data-theme] .ew-suche input:focus, html[data-theme] .ew-suche input { box-shadow: none !important; border: 0 !important; outline: none !important; background: transparent !important; }
 html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba(176,138,74,.16)); }
+/* Abrechnung: Rechnung auf mehrere Einheiten verteilt – Gesamtsumme oben, Anteile der gewählten Einheiten darunter */
+.belege tr.rechnung-gesamt td { border-top: 1px solid #e6dccb; background: #f6f1e8; }
+.belege tr.rechnung-anteil td { font-size: 12.5px; padding-top: 3px; padding-bottom: 3px; }
+.belege tr.rechnung-anteil td:nth-child(2) { padding-left: 22px; }
