@@ -37,11 +37,20 @@ const { chromium } = require('playwright');
     const td = tr.querySelector('.tl-betrag-zelle').getBoundingClientRect();
     return b.right <= k.left && b.right <= td.right; }));
   ok('Betrag und Konto überlappen nicht', ueber.length > 0 && ueber.every(Boolean), JSON.stringify(ueber));
+  // Ausgaben rot mit „−“, Einnahmen grün mit „+“ (farbiges Betragsfeld); beim Bearbeiten ohne Vorzeichen
+  const farbe = await p.evaluate(() => [...document.querySelectorAll('tr.tl-zeile')].map((tr) => {
+    const i = tr.querySelector('.tl-betrag-zelle .betrag-feld input'); const c = getComputedStyle(i);
+    return { aus: tr.classList.contains('aus'), wert: i.value, farbe: c.color, grund: c.backgroundColor }; }));
+  ok('Ausgabe-Betrag rot mit „−“ auf rotem Feld', farbe.filter((x) => x.aus).length > 0 && farbe.filter((x) => x.aus).every((x) => x.wert.startsWith('−') && x.farbe === 'rgb(192, 57, 43)' && x.grund === 'rgb(253, 236, 234)'), JSON.stringify(farbe));
+  ok('Einnahme-Betrag grün mit „+“ auf grünem Feld', farbe.filter((x) => !x.aus).length > 0 && farbe.filter((x) => !x.aus).every((x) => x.wert.startsWith('+') && x.farbe === 'rgb(46, 125, 50)' && x.grund === 'rgb(231, 243, 232)'), JSON.stringify(farbe));
+  await p.locator('tr.tl-zeile.aus .tl-betrag-zelle .betrag-feld input').first().focus();
+  ok('Beim Bearbeiten steht der Betrag ohne Vorzeichen im Feld', /^[0-9]/.test(await p.locator('tr.tl-zeile.aus .tl-betrag-zelle .betrag-feld input').first().inputValue()));
+  await p.locator('tr.tl-zeile.aus .tl-betrag-zelle .betrag-feld input').first().blur(); await p.waitForTimeout(300);
   await bild('transaktionsliste-1.png');
   const zeile = (id) => p.locator('tr.tl-zeile', { has: p.locator(`td:first-child:text-is("${id}")`) });
   // Betrag ändern
   await zeile(d.b1).locator('.betrag-feld input').fill('95,50'); await zeile(d.b1).locator('.betrag-feld input').press('Enter'); await p.waitForTimeout(800);
-  ok('Betrag gespeichert (−95,50, Vorzeichen bleibt)', (await q('SELECT betrag FROM buchungen WHERE id = $1', [d.b1]))[0].betrag === -95.5);
+  { const x = (await q('SELECT betrag FROM buchungen WHERE id = $1', [d.b1]))[0].betrag; ok('Betrag gespeichert (−95,50, Vorzeichen bleibt)', x === -95.5, x + ' / Feld ' + await zeile(d.b1).locator('.betrag-feld input').inputValue()); }
   // Konto ändern
   await zeile(d.b1).locator('select.tl-konto').selectOption(String(d.k['1215'])); await p.waitForTimeout(800);
   ok('Konto gespeichert', (await q('SELECT buchungskonto_id k FROM buchungen WHERE id = $1', [d.b1]))[0].k === d.k['1215']);

@@ -3,6 +3,7 @@
 // beim Verlassen wird auf zwei Nachkommastellen ergänzt (11.354,00). Eingefügte Beträge wie 1234.50 oder 1.234,50 € werden umgerechnet.
 // Der Wert im Formular ist der angezeigte Text (mit Tausenderpunkten); betragZahl liest ihn.
 import { useState, type ChangeEvent, type ClipboardEvent, type InputHTMLAttributes } from 'react';
+import { flushSync } from 'react-dom';
 import { betragLive, betragText, betragZahl } from '../lib/betrag';
 
 /** Tipp-Logik für ein Betragsfeld: formatiert den Text und setzt den Cursor wieder an die richtige Stelle. `vorher` = Text vor der Eingabe. */
@@ -32,19 +33,27 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> &
   onChange: (e: { target: { value: string } }) => void;
   /** schmale Variante für Tabellenzellen */
   zelle?: boolean;
+  /** nur zur Anzeige vor dem Betrag (z. B. „+“ oder „−“), solange das Feld nicht bearbeitet wird */
+  vorzeichen?: string;
 };
 
-export function BetragFeld({ value, onChange, zelle, className, onFocus, onBlur, onPaste, placeholder, style, ...rest }: Props) {
+export function BetragFeld({ value, onChange, zelle, vorzeichen, className, onFocus, onBlur, onPaste, placeholder, style, ...rest }: Props) {
   const [lokal, setLokal] = useState<string | null>(null);
   const roh = value === null || value === undefined ? '' : String(value);
   const n = betragZahl(value);
   const formatiert = roh.trim() === '' || n === null ? roh : betragText(n);
   const anzeige = lokal ?? formatiert;
+  const sicht = lokal === null && vorzeichen && formatiert ? vorzeichen + formatiert : anzeige;
   return (
     <span className={'betrag-feld' + (zelle ? ' zelle' : '') + (n !== null && n < 0 && lokal === null ? ' minus' : '')}>
-      <input {...rest} className={className} style={style} inputMode="decimal" autoComplete="off" value={anzeige}
+      <input {...rest} className={className} style={style} inputMode="decimal" autoComplete="off" value={sicht}
         placeholder={placeholder ?? '0,00'}
-        onFocus={(e) => { setLokal(formatiert); onFocus?.(e); }}
+        onFocus={(e) => { if (sicht !== formatiert) {
+          // Vorzeichen fällt beim Bearbeiten weg: sofort umstellen und die Markierung/Cursorstelle mitverschieben
+          const el = e.target, weg = sicht.length - formatiert.length, a = el.selectionStart ?? 0, z = el.selectionEnd ?? 0;
+          flushSync(() => setLokal(formatiert));
+          el.setSelectionRange(Math.max(0, a - weg), z >= sicht.length ? formatiert.length : Math.max(0, z - weg));
+        } else setLokal(formatiert); onFocus?.(e); }}
         onBlur={(e) => { setLokal(null); onBlur?.(e); }}
         onPaste={(e) => { onPaste?.(e); const t = betragEinfuegen(e); if (t !== null) { setLokal(t); onChange({ target: { value: t } }); } }}
         onChange={(e) => { const t = betragTippen(e, anzeige); setLokal(t); onChange({ target: { value: t } }); }} />
