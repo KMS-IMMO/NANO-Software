@@ -79,6 +79,14 @@ function FuerWahl({ einheiten, value, onChange }: { einheiten: Row[]; value: str
     </select>);
 }
 
+/** Betrag mit Vorzeichen und Farbe: Ausgaben rot mit −, Einnahmen grün mit + (n so, wie die Abrechnung ihn führt) */
+function Geld({ n, aus, fett = false }: { n: number; aus: boolean; fett?: boolean }) {
+  const v = Math.round((aus ? -n : n) * 100) / 100;
+  if (Math.abs(v) < 0.005) return <span className="geld">{eur(0)}</span>;
+  const t = (v < 0 ? '−' : '+') + eur(Math.abs(v));
+  return <span className={'geld ' + (v < 0 ? 'geld-aus' : 'geld-ein')}>{fett ? <b>{t}</b> : t}</span>;
+}
+
 /** Verteilung der Belege auf die Einheiten (nur in Abrechnungen mit Einheiten) */
 export type BelegVerteilung = { einheiten: Row[]; jeEinheit: (kontoId: number) => Record<number, number> };
 type VtBelege = { einheiten: Row[]; anteile: Record<number, number>[]; abrechnung: Record<number, number>; betrag: number };
@@ -154,8 +162,8 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
         {(() => {
           const belegZeile = (b: Row, i: number) => e?.key === keyVon(b) ? zeile(b) : (
           <tr key={keyVon(b)}><td>{datum(b.datum)}</td><td>{b.firma ? <b>{b.firma}</b> : null}{b.firma && b.text ? <span className="muted"> · </span> : null}{b.text}</td>
-            <td>{b.rechnungsnr ?? '–'}</td><td>{b.einheit ?? 'alle'}</td><td className="muted small">{b.quelle}</td><td className="num">{eur(b.betrag)}</td>
-            {vt?.einheiten.map((x) => { const a = vt.anteile[i]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : eur(a)}</td>; })}
+            <td>{b.rechnungsnr ?? '–'}</td><td>{b.einheit ?? 'alle'}</td><td className="muted small">{b.quelle}</td><td className="num"><Geld n={b.betrag} aus={ausgabe} /></td>
+            {vt?.einheiten.map((x) => { const a = vt.anteile[i]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <Geld n={a} aus={ausgabe} />}</td>; })}
             {bearbeitbar && <td className="actions nowrap">
               <button className="icon-btn" title="Betrag ändern" onClick={() => { setFehler(''); setE({ key: keyVon(b), datum: b.datum, text: b.text ?? '', betrag: fmt(b.betrag) }); }}><Pencil size={15} /></button>
               <button className="icon-btn" title="Löschen" onClick={() => loeschen(b)}><Trash2 size={15} /></button></td>}
@@ -171,13 +179,13 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
             return <Fragment key={'g' + keyVon(k)}>
               <tr className="rechnung-gesamt"><td>{datum(k.datum)}</td><td>{k.firma ? <b>{k.firma}</b> : null}{k.firma && k.text ? <span className="muted"> · </span> : null}{k.text}</td>
                 <td>{k.rechnungsnr ?? '–'}</td><td className="nowrap"><b>{g.length} Einheiten</b></td><td className="muted small">{k.quelle}</td>
-                <td className="num"><span className="muted small">Gebuchte Gesamtsumme</span><br /><b>{eur(gesamt)}</b></td>
-                {vt?.einheiten.map((x) => { const a = idx.reduce((s, i) => s + (vt.anteile[i]?.[x.id] ?? 0), 0); return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <b>{eur(a)}</b>}</td>; })}
+                <td className="num"><span className="muted small">Gebuchte Gesamtsumme</span><br /><Geld n={gesamt} aus={ausgabe} fett /></td>
+                {vt?.einheiten.map((x) => { const a = idx.reduce((s, i) => s + (vt.anteile[i]?.[x.id] ?? 0), 0); return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <Geld n={a} aus={ausgabe} fett />}</td>; })}
                 {bearbeitbar && <td />}</tr>
               {g.map((b, j) => e?.key === keyVon(b) ? zeile(b) : (
                 <tr key={keyVon(b)} className="rechnung-anteil"><td /><td className="muted">↳ Anteil {b.einheit ?? 'alle'}</td><td /><td className="nowrap">{b.einheit ?? 'alle'}</td><td />
-                  <td className="num">{eur(b.betrag)}</td>
-                  {vt?.einheiten.map((x) => { const a = vt.anteile[idx[j]]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : eur(a)}</td>; })}
+                  <td className="num"><Geld n={b.betrag} aus={ausgabe} /></td>
+                  {vt?.einheiten.map((x) => { const a = vt.anteile[idx[j]]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <Geld n={a} aus={ausgabe} />}</td>; })}
                   {bearbeitbar && <td className="actions nowrap">
                     <button className="icon-btn" title="Betrag ändern" onClick={() => { setFehler(''); setE({ key: keyVon(b), datum: b.datum, text: b.text ?? '', betrag: fmt(b.betrag) }); }}><Pencil size={15} /></button>
                     <button className="icon-btn" title="Löschen" onClick={() => loeschen(b)}><Trash2 size={15} /></button></td>}
@@ -188,15 +196,15 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
             <tbody key={g.key} className="ein-einheit-gruppe">
               <tr className="ein-einheit-kopf"><td colSpan={6 + (bearbeitbar ? 1 : 0)}><b>{g.name}</b><span className="muted small"> · {g.liste.length} {g.liste.length === 1 ? 'Buchung' : 'Buchungen'}</span></td></tr>
               {g.liste.map((b) => belegZeile(b, liste.indexOf(b)))}
-              <tr className="ein-einheit-summe"><td colSpan={5}>Summe {g.name}</td><td className="num">{eur(g.summe)}</td>{bearbeitbar && <td />}</tr>
+              <tr className="ein-einheit-summe"><td colSpan={5}>Summe {g.name}</td><td className="num"><Geld n={g.summe} aus={ausgabe} /></td>{bearbeitbar && <td />}</tr>
             </tbody>))}
             {e?.key === 'neu' && <tbody>{zeile(null)}</tbody>}</>;
         })()}
         {vt && liste.length > 0 && (() => {
           const summe = (id: number) => vt.anteile.reduce((a, x) => a + (x[id] ?? 0), 0);
           return <tfoot>
-            <tr className="abr-anteil-summe"><td colSpan={5}>Ergibt je Einheit</td><td className="num">{eur(vt.betrag)}</td>
-              {vt.einheiten.map((x) => <td key={x.id} className="num abr-anteil"><b>{eur(summe(x.id))}</b></td>)}{bearbeitbar && <td />}</tr>
+            <tr className="abr-anteil-summe"><td colSpan={5}>Ergibt je Einheit</td><td className="num"><Geld n={vt.betrag} aus={ausgabe} /></td>
+              {vt.einheiten.map((x) => <td key={x.id} className="num abr-anteil"><Geld n={summe(x.id)} aus={ausgabe} fett /></td>)}{bearbeitbar && <td />}</tr>
             {vt.einheiten.some((x) => Math.abs(summe(x.id) - (vt.abrechnung[x.id] ?? 0)) >= 0.01 * vt.anteile.length + 0.01) &&
               <tr><td colSpan={6} className="warn small">In der Abrechnung je Einheit</td>
                 {vt.einheiten.map((x) => <td key={x.id} className="num abr-anteil warn small">{eur(vt.abrechnung[x.id] ?? 0)}</td>)}{bearbeitbar && <td />}</tr>}
@@ -395,7 +403,7 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
                   <td className="num abr-betrag"><span className="abr-betrag-zeile">
                     {!!p.nurNk && <span className="pill klein abr-nur-nk" title="Nur für die Nebenkostenabrechnung einzelner Einheiten erfasst, nicht in der Hausgeldabrechnung">davon {eur(p.nurNk)} nur NK</span>}
                     {p.gebucht !== undefined && <span className="pill klein abr-angepasst" title={p.grund ?? 'Für die Abrechnung angepasst'}>angepasst</span>}
-                    <b>{eur(p.betrag)}</b>
+                    <Geld n={p.betrag} aus fett />
                     {geaendert && <button className="icon-btn" title="Gesamtkosten für die Abrechnung anpassen" onClick={() => setAnp({ konto: p.konto_id, betrag: String(p.betrag.toFixed(2)).replace('.', ','), grund: p.grund ?? '' })}><Pencil size={14} /></button>}
                     {geaendert && <button className="icon-btn" title="Kostenposition aus der Abrechnung nehmen" onClick={() => herausnehmen(p)}><Trash2 size={14} /></button>}</span>
                     {p.gebucht !== undefined && <div className="muted small">gebucht {eur(p.gebucht - (p.nurNk ?? 0))}{p.grund ? ` · ${p.grund}` : ''}</div>}</td>
@@ -414,9 +422,9 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
                   {Math.abs(liste.reduce((a, b) => a + b.betrag, 0) - (p.gebucht ?? p.betrag)) > 0.005 && <p className="warn small">Die Belege ergeben {eur(liste.reduce((a, b) => a + b.betrag, 0))}, gebucht sind {eur((p.gebucht ?? p.betrag) - (p.nurNk ?? 0))}.</p>}</td></tr>}
               </Fragment>);
           })}
-            <tr className="abr-zwischensumme"><td /><td colSpan={4}>Summe {gTitel.toLowerCase().replace('kosten', 'Kosten')}</td><td className="num">{eur(gPos.reduce((a, p) => a + p.betrag, 0))}</td></tr>
+            <tr className="abr-zwischensumme"><td /><td colSpan={4}>Summe {gTitel.toLowerCase().replace('kosten', 'Kosten')}</td><td className="num"><Geld n={gPos.reduce((a, p) => a + p.betrag, 0)} aus /></td></tr>
           </tbody>))}
-          <tfoot><tr><td /><td colSpan={4}>Summe Ausgaben gesamt</td><td className="num">{eur(summeAus)}</td></tr></tfoot>
+          <tfoot><tr><td /><td colSpan={4}>Summe Ausgaben gesamt</td><td className="num"><Geld n={summeAus} aus /></td></tr></tfoot>
         </table>)}
       {raus.length > 0 && <div className="abr-raus">
         <div><b>Aus der Abrechnung genommen</b><span className="muted small"> · die Buchungen bleiben in der Buchhaltung</span></div>
@@ -434,11 +442,11 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
               return (
                 <Fragment key={k}>
                   <tr className={offen.has(k) ? 'auf' : ''}><td><Pfeil k={k} n={e.liste.length} /></td><td>{e.nummer}</td><td>{e.name}</td>
-                    <td className="num">{e.liste.length}</td><td className="num"><b>{eur(e.betrag)}</b></td></tr>
+                    <td className="num">{e.liste.length}</td><td className="num"><Geld n={e.betrag} aus={false} fett /></td></tr>
                   {offen.has(k) && <tr className="belege-zeile"><td /><td colSpan={4}><Belege liste={e.liste} ausgabe={false} kontoId={Number(e.id)} objekt={objekt} jahr={jahr} onChanged={geaendert} jeEinheit /></td></tr>}
                 </Fragment>);
             })}</tbody>
-            <tfoot><tr><td /><td colSpan={3}>Summe Einnahmen</td><td className="num">{eur(summeEin)}</td></tr></tfoot>
+            <tfoot><tr><td /><td colSpan={3}>Summe Einnahmen</td><td className="num"><Geld n={summeEin} aus={false} /></td></tr></tfoot>
           </table>)}
         {guthaben.length > 0 && <p className="muted small">Nicht als Vorauszahlung gezählt: {guthaben.length === 1 ? 'Guthaben aus Überzahlung' : `${guthaben.length} Guthaben aus Überzahlungen`} über {eur(guthaben.reduce((a, b) => a + b.betrag, 0))} ({guthaben.map((b) => `${b.einheit ? b.einheit + ' ' : ''}${datum(b.datum)} ${eur(b.betrag)}`).join(', ')}).
           Es zählt erst, wenn es unter „Offene Posten“ mit einem Nebenkosten-Posten verrechnet ist. Die Buchung bleibt in Einnahmen &amp; Ausgaben.</p>}

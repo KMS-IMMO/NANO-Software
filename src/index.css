@@ -1869,3 +1869,7 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .belege tr.rechnung-gesamt td { border-top: 1px solid #e6dccb; background: #f6f1e8; }
 .belege tr.rechnung-anteil td { font-size: 12.5px; padding-top: 3px; padding-bottom: 3px; }
 .belege tr.rechnung-anteil td:nth-child(2) { padding-left: 22px; }
+/* Abrechnung: Ausgaben rot mit −, Einnahmen grün mit + (wie in der Buchungsliste) */
+.geld { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.geld.geld-aus { color: #C0392B; }
+.geld.geld-ein { color: #2E7D32; }
