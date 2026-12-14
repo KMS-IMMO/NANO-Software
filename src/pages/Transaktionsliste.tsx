@@ -226,7 +226,7 @@ function Zeile({ r, konten, einheiten, aendern, loeschen }: { r: Row; konten: Ro
       <td><DatumFeld value={r.datum} onChange={(e) => { if (e.target.value && e.target.value !== r.datum) aendern(r, { datum: e.target.value }); }} /></td>
       <td><select className={'tl-art ' + (vz < 0 ? 'neg' : 'pos')} value={vz < 0 ? 'Ausgabe' : 'Einnahme'} onChange={(e) => aendern(r, { betrag: (e.target.value === 'Ausgabe' ? -1 : 1) * Math.abs(Number(r.betrag)) })}>
         <option>Ausgabe</option><option>Einnahme</option></select></td>
-      <td className="num tl-betrag-zelle"><BetragFeld zelle value={betrag} onChange={(e) => setBetrag(e.target.value)} onBlur={betragSpeichern} /></td>
+      <td className="num tl-betrag-zelle"><BetragFeld zelle vorzeichen={vz < 0 ? '−' : '+'} value={betrag} onChange={(e) => setBetrag(e.target.value)} onBlur={betragSpeichern} /></td>
       <td><select className="tl-konto" value={r.buchungskonto_id ?? ''} title={k ? `${k.nummer} ${k.name}` : ''} onChange={(e) => aendern(r, { buchungskonto_id: e.target.value ? Number(e.target.value) : null })}>
         <option value="">– ohne Konto –</option>{konten.map((x) => <option key={x.id} value={x.id}>{x.nummer} {x.name}</option>)}</select></td>
       <td><select className="tl-einheit" value={r.einheit_id ?? ''} disabled={!!r.sollstellung_id} title={r.sollstellung_id ? 'Zahlung zu einem offenen Posten: bleibt bei dieser Einheit' : ''}
