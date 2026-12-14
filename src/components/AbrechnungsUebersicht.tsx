@@ -20,7 +20,7 @@ const datum = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('
 async function belegeLaden(objekt: number, jahr: number, nurBezahlt = false, mitNk = false): Promise<{ aus: Row[]; ein: Row[] }> {
   const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
   const buch = await db.select(`SELECT b.id, b.datum, b.betrag, b.text, b.buchungskonto_id, k.art,
-      COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, e.nummer AS einheit, e.lfd_nr AS einheit_lfd, b.einheit_id, b.bankumsatz_id, b.sollstellung_id, b.rechnung_id
+      COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, e.nummer AS einheit, e.lfd_nr AS einheit_lfd, b.einheit_id, b.bankumsatz_id, b.sollstellung_id, b.rechnung_id, b.aufteilung
     FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id
     LEFT JOIN rechnungen r ON r.id = b.rechnung_id LEFT JOIN firmen f ON f.id = b.firma_id LEFT JOIN firmen rf ON rf.id = r.firma_id
     LEFT JOIN einheiten e ON e.id = b.einheit_id
@@ -96,6 +96,18 @@ function nachEinheit(liste: Row[]): { key: string; name: string; liste: Row[]; s
     .map((g) => ({ ...g, liste: [...g.liste].sort((a, b) => String(a.datum).localeCompare(String(b.datum)) || Number(a.id) - Number(b.id)) }));
 }
 
+/** Teile derselben Rechnung (eine Zahlung bzw. Splittbuchung, auf mehrere Einheiten verteilt) zusammenfassen; Reihenfolge wie die erste Zeile */
+function rechnungenBuendeln(liste: Row[]): Row[][] {
+  const out: Row[][] = [], offen = new Map<string, Row[]>();
+  for (const b of liste) {
+    const k = b.nk || !b.einheit_id ? null : b.aufteilung ? 'a' + b.aufteilung : b.bankumsatz_id ? 'u' + b.bankumsatz_id + '|' + (b.rechnungsnr ?? '')
+      : b.rechnung_id ? 'r' + b.rechnung_id : b.rechnungsnr ? 'n' + b.rechnungsnr + '|' + b.datum + '|' + (b.firma ?? '') : null;
+    const g = k ? offen.get(k) : undefined;
+    if (g) g.push(b); else { const n = [b]; if (k) offen.set(k, n); out.push(n); }
+  }
+  return out;
+}
+
 function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinheiten, jeEinheit = false }: { liste: Row[]; ausgabe: boolean; kontoId: number; objekt: number; jahr: number; onChanged?: (t: string) => void; vt?: VtBelege; nkEinheiten?: Row[]; jeEinheit?: boolean }) {
   const [e, setE] = useState<Entwurf | null>(null);
   const [fuer, setFuer] = useState('');
@@ -149,7 +161,29 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
               <button className="icon-btn" title="Löschen" onClick={() => loeschen(b)}><Trash2 size={15} /></button></td>}
           </tr>);
           const gruppen = jeEinheit && !vt && liste.some((b) => b.einheit_id) ? nachEinheit(liste) : null;
-          if (!gruppen) return <tbody>{liste.map(belegZeile)}{e?.key === 'neu' && zeile(null)}</tbody>;
+          if (!gruppen) return <tbody>{rechnungenBuendeln(liste).map((g) => {
+            if (g.length === 1) return belegZeile(g[0], liste.indexOf(g[0]));
+            // Eine Rechnung, auf mehrere Einheiten verteilt: zuerst die gebuchte Gesamtsumme, darunter der Anteil jeder gewählten Einheit
+            const k = g[0], gesamt = Math.round(g.reduce((a, b) => a + Number(b.betrag), 0) * 100) / 100;
+            const reihe = (b: Row) => vt?.einheiten.findIndex((x) => x.id === b.einheit_id) ?? 0;
+            g = [...g].sort((a, b) => reihe(a) - reihe(b));
+            const idx = g.map((b) => liste.indexOf(b));
+            return <Fragment key={'g' + keyVon(k)}>
+              <tr className="rechnung-gesamt"><td>{datum(k.datum)}</td><td>{k.firma ? <b>{k.firma}</b> : null}{k.firma && k.text ? <span className="muted"> · </span> : null}{k.text}</td>
+                <td>{k.rechnungsnr ?? '–'}</td><td className="nowrap"><b>{g.length} Einheiten</b></td><td className="muted small">{k.quelle}</td>
+                <td className="num"><span className="muted small">Gebuchte Gesamtsumme</span><br /><b>{eur(gesamt)}</b></td>
+                {vt?.einheiten.map((x) => { const a = idx.reduce((s, i) => s + (vt.anteile[i]?.[x.id] ?? 0), 0); return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <b>{eur(a)}</b>}</td>; })}
+                {bearbeitbar && <td />}</tr>
+              {g.map((b, j) => e?.key === keyVon(b) ? zeile(b) : (
+                <tr key={keyVon(b)} className="rechnung-anteil"><td /><td className="muted">↳ Anteil {b.einheit ?? 'alle'}</td><td /><td className="nowrap">{b.einheit ?? 'alle'}</td><td />
+                  <td className="num">{eur(b.betrag)}</td>
+                  {vt?.einheiten.map((x) => { const a = vt.anteile[idx[j]]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : eur(a)}</td>; })}
+                  {bearbeitbar && <td className="actions nowrap">
+                    <button className="icon-btn" title="Betrag ändern" onClick={() => { setFehler(''); setE({ key: keyVon(b), datum: b.datum, text: b.text ?? '', betrag: fmt(b.betrag) }); }}><Pencil size={15} /></button>
+                    <button className="icon-btn" title="Löschen" onClick={() => loeschen(b)}><Trash2 size={15} /></button></td>}
+                </tr>))}
+            </Fragment>;
+          })}{e?.key === 'neu' && zeile(null)}</tbody>;
           return <>{gruppen.map((g) => (
             <tbody key={g.key} className="ein-einheit-gruppe">
               <tr className="ein-einheit-kopf"><td colSpan={6 + (bearbeitbar ? 1 : 0)}><b>{g.name}</b><span className="muted small"> · {g.liste.length} {g.liste.length === 1 ? 'Buchung' : 'Buchungen'}</span></td></tr>
