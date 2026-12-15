@@ -125,7 +125,7 @@ export function JournalPage() {
     if (monat) w.push(`substr(b.datum, 6, 2) = '${monat}'`);
     if (objekt !== '') w.push(`b.objekt_id = ${Number(objekt)}`);
     if (kontoWahl.length) w.push(`b.buchungskonto_id IN (${kontoWahl.map(Number).join(',')})`);
-    setRows(await db.select(`SELECT b.*, (SELECT COUNT(*) FROM buchungen x WHERE x.aufteilung = b.aufteilung) AS teile_n, (SELECT COUNT(*) FROM buchungen x WHERE x.aufteilung = b.aufteilung AND x.id <= b.id) AS teil_nr, (SELECT SUM(x.betrag) FROM buchungen x WHERE x.aufteilung = b.aufteilung) AS teile_summe, k.nummer, k.name AS konto, k.art AS kontoart, o.name AS objekt, e.nummer AS einheit, COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, r.datum AS rechnungsdatum, r.zeitraum_von, r.zeitraum_bis, COALESCE(r.mwst_satz, k.mwst) AS mwst_satz, ${BJ('b')} AS abr_jahr, ${BELEGE_SQL} AS belege,
+    setRows(await db.select(`SELECT b.*, (SELECT COUNT(*) FROM buchungen x WHERE x.aufteilung = b.aufteilung) AS teile_n, (SELECT COUNT(*) FROM buchungen x WHERE x.aufteilung = b.aufteilung AND x.id <= b.id) AS teil_nr, (SELECT SUM(x.betrag) FROM buchungen x WHERE x.aufteilung = b.aufteilung) AS teile_summe, k.nummer, k.name AS konto, k.art AS kontoart, o.name AS objekt, e.nummer AS einheit, e.lfd_nr AS einheit_lfd, COALESCE(f.name, rf.name) AS firma, COALESCE(b.rechnungsnr, r.rechnungsnr) AS rechnungsnr, r.datum AS rechnungsdatum, r.zeitraum_von, r.zeitraum_bis, COALESCE(r.mwst_satz, k.mwst) AS mwst_satz, ${BJ('b')} AS abr_jahr, ${BELEGE_SQL} AS belege,
         (SELECT u.datum FROM bankumsaetze u WHERE u.id = b.bankumsatz_id) AS bankumsatz_datum,
         COALESCE((SELECT ${personLabel('pp')} FROM sollstellungen ss JOIN personen pp ON pp.id = ss.person_id WHERE ss.id = b.sollstellung_id),
           (SELECT u.gegenpartei FROM bankumsaetze u WHERE u.id = b.bankumsatz_id)) AS person,
@@ -295,7 +295,7 @@ export function JournalPage() {
     const zeitraum = `Zeitraum ${monat ? `01.${mm}.${jahr} bis ${bis}.${mm}.${jahr}` : `01.01.${jahr} bis 31.12.${jahr}`}${kontoText ? ` · nur Konten ${kontoText}` : ''}`;
     const name = objekt !== '' ? o.name ?? bez : 'Alle Liegenschaften';
     await ablegen(await einnahmenOderAusgabenPdf({ art, objekt: name, adresse: [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), zeitraum, mitLiegenschaft: objekt === '',
-      buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, objekt: r.objekt, einheit: r.einheit, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer', bankumsatz_id: r.bankumsatz_id, sollstellung_id: r.sollstellung_id })) }),
+      buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, objekt: r.objekt, einheit: r.einheit, einheit_lfd: r.einheit_lfd, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer', bankumsatz_id: r.bankumsatz_id, sollstellung_id: r.sollstellung_id, aufteilung: r.aufteilung })) }),
       `${art} ${name} ${monat ? mm + '-' : ''}${jahr}.pdf`.replace(/\s+/g, ' '));
   };
 
@@ -310,7 +310,7 @@ export function JournalPage() {
       const zeitraum = `Zeitraum ${monat ? `01.${mm}.${jahr} bis ${bis}.${mm}.${jahr}` : `01.01.${jahr} bis 31.12.${jahr}`}${kontoText ? ` · nur Konten ${kontoText}` : ''}`;
       await ablegen(await einnahmenAusgabenPdf({ objekt: o.name ?? bez, adresse: [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), zeitraum,
         anlage: monat ? '' : `Anlage zur ${o.verwaltungsart === 'WEG' ? 'Hausgeldabrechnung' : 'Eigentümerabrechnung'} ${jahr}`,
-        buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, einheit: r.einheit, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer', bankumsatz_id: r.bankumsatz_id, sollstellung_id: r.sollstellung_id })) }),
+        buchungen: rows.map((r) => ({ datum: r.datum, konto: r.nummer ? `${r.nummer} ${r.konto}` : 'ohne Konto', firma: r.firma, text: r.text, einheit: r.einheit, einheit_lfd: r.einheit_lfd, betrag: Number(r.betrag), eigentuemer: r.kontoart === 'Eigentümer', bankumsatz_id: r.bankumsatz_id, sollstellung_id: r.sollstellung_id, aufteilung: r.aufteilung })) }),
         `Einnahmen und Ausgaben ${o.name ?? ''} ${monat ? mm + '-' : ''}${jahr}.pdf`.replace(/\s+/g, ' '));
     } else {
       await ablegen(await listePdf('Buchungsjournal', bez, head,
