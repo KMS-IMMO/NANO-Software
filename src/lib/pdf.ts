@@ -664,3 +664,36 @@ export async function zahlungslistePdf(p: { objekt: string; adresse?: string; ze
   }
   return b.seitenzahlen().bytes();
 }
+
+/** Kontoumsätze eines Bankkontos wie ein Kontoauszug auf dem Briefpapier: Anfangsstand, jede Zeile mit laufendem Kontostand, Endstand.
+ *  „Gebucht auf“ zeigt das Buchungskonto (mit Buchungsnummer) oder „offen“/„ignoriert“. */
+export type UmsatzZeile = { datum: string; gegenpartei?: string | null; verwendungszweck?: string | null; gebuchtAuf: string; betrag: number; stand: number };
+export async function kontoumsaetzePdf(p: { objekt: string; adresse?: string; konto: string; zeitraum: string; von: string; bis: string; start: number; ende: number; zeilen: UmsatzZeile[]; hinweis?: string }): Promise<Uint8Array> {
+  const b = new Brief(await absender()).neuerBrief();
+  b.berichtKopf('Kontoumsätze', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.konto, p.zeitraum, p.hinweis ?? ''], new Date().toISOString().slice(0, 10));
+  const ein = p.zeilen.filter((z) => z.betrag > 0).reduce((a, z) => a + z.betrag, 0);
+  const aus = p.zeilen.filter((z) => z.betrag < 0).reduce((a, z) => a + z.betrag, 0);
+  b.kennzahlen([['Anfangsstand', geld(p.start)], ['Eingänge', geld(ein)], ['Ausgänge', geld(aus)], ['Endstand', geld(p.ende)]], 3);
+  const fett = { fontStyle: 'bold' as const };
+  const body: RowInput[] = [
+    [dDatum(p.von), { content: 'Kontostand zu Beginn des Zeitraums', colSpan: 4, styles: { textColor: 90 } }, { content: geld(p.start), styles: fett }],
+    ...p.zeilen.map((z) => [dDatum(z.datum), z.gegenpartei || '–', { content: z.verwendungszweck ?? '', styles: { textColor: 90, fontSize: 7 } }, z.gebuchtAuf,
+      { content: geld(z.betrag), styles: { ...fett, textColor: z.betrag < 0 ? ROT : 25 } }, { content: geld(z.stand), styles: fett }] as RowInput),
+  ];
+  const foot: RowInput[] = [[dDatum(p.bis), { content: `Kontostand am Ende des Zeitraums (${p.zeilen.length} ${p.zeilen.length === 1 ? 'Umsatz' : 'Umsätze'})`, colSpan: 4 }, { content: geld(p.ende), styles: { halign: 'right' } }]];
+  autoTable(b.doc, {
+    startY: b.y, head: [['Datum', 'Gegenpartei', 'Verwendungszweck', 'Gebucht auf', 'Betrag', 'Kontostand']], body, foot, showFoot: 'lastPage', showHead: 'everyPage',
+    margin: { left: 20, right: 20, top: b.abs.briefpapier ? b.obenFolge : 18, bottom: b.abs.briefpapier ? 297 - b.grenzeUnten : 18 },
+    theme: 'plain',
+    styles: { font: SCHRIFT(), fontSize: 8, cellPadding: { top: 1.7, bottom: 1.7, left: 1.4, right: 1.4 }, textColor: 25, overflow: 'linebreak', valign: 'top', ...ZEILE_STIL },
+    headStyles: KOPF_STIL, footStyles: FUSS_STIL, alternateRowStyles: ZEBRA,
+    columnStyles: { 0: { cellWidth: 18 }, 1: { cellWidth: 31 }, 2: { cellWidth: 'auto' }, 3: { cellWidth: 30 }, 4: { cellWidth: 20, halign: 'right' }, 5: { cellWidth: 21, halign: 'right' } },
+    didParseCell: (h) => { if (h.section === 'head' && h.column.index >= 4) h.cell.styles.halign = 'right'; },
+  });
+  b.y = (b.doc as any).lastAutoTable.finalY + 8;
+  b.platz(14);
+  b.doc.setFontSize(8.5); b.doc.setTextColor(110);
+  b.absatz(`Der Kontostand läuft Zeile für Zeile mit, wie auf dem Kontoauszug: Anfangsstand ${geld(p.start)} + Eingänge ${geld(ein)} − Ausgänge ${geld(-aus)} = Endstand ${geld(p.ende)}.`, 4);
+  b.doc.setTextColor(0); b.doc.setFontSize(10.5);
+  return b.seitenzahlen().bytes();
+}

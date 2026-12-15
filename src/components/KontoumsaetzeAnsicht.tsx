@@ -1,10 +1,12 @@
 // Ansicht „Kontoumsätze“ unter „Einnahmen & Ausgaben“: wie ein Kontoauszug mit laufendem Kontostand je Zeile,
 // Bankstatus (grün zugeordnet, gelb offen) und „Verbinden“, wenn es die Zahlung schon als Buchung ohne Kontoumsatz gibt.
 import { useEffect, useState } from 'react';
-import { Landmark } from 'lucide-react';
+import { Download, Landmark } from 'lucide-react';
 import { db, type Row } from '../db';
 import { passendeBuchungen, umsatzListe, verbinden } from '../logic/kontostand';
 import { datum, eur } from './EntityTable';
+import { dDatum, kontoumsaetzePdf } from '../lib/pdf';
+import { oeffnen, speichern } from '../lib/dateien';
 
 export function KontoumsaetzeAnsicht({ objekt, jahr, monat, suche, version, onChange }: {
   objekt: number; jahr: number; monat: string; suche: (r: Row) => boolean; version: number; onChange: (info?: string) => void;
@@ -33,6 +35,29 @@ export function KontoumsaetzeAnsicht({ objekt, jahr, monat, suche, version, onCh
     catch (e) { setFehler(String((e as Error)?.message ?? e)); }
   }
 
+  /** Die angezeigten Umsätze als PDF auf dem Briefpapier (wie der Kontoauszug), abgelegt unter Berichte */
+  async function drucken() {
+    if (!liste) return;
+    setFehler('');
+    try {
+      const o = (await db.select('SELECT name, strasse, plz, ort FROM objekte WHERE id = $1', [objekt]))[0] ?? {};
+      const k = konten.find((x) => x.id === konto) ?? {};
+      const mm = monat ? String(monat).padStart(2, '0') : '';
+      const von = monat ? `${jahr}-${mm}-01` : `${jahr}-01-01`;
+      const bis = monat ? `${jahr}-${mm}-${String(new Date(jahr, Number(monat), 0).getDate()).padStart(2, '0')}` : `${jahr}-12-31`;
+      const gefiltert = zeilen.length !== liste.zeilen.length;
+      const bytes = await kontoumsaetzePdf({
+        objekt: o.name ?? '', adresse: [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+        konto: [k.name, k.iban ? `IBAN ${String(k.iban).replace(/(.{4})/g, '$1 ').trim()}` : ''].filter(Boolean).join(' · '),
+        zeitraum: `Zeitraum ${dDatum(von)} bis ${dDatum(bis)}`, von, bis, start: liste.start, ende: liste.ende,
+        hinweis: gefiltert ? `Nur Umsätze passend zur Suche (${zeilen.length} von ${liste.zeilen.length}), Kontostand je Zeile wie auf dem Auszug` : '',
+        zeilen: zeilen.map((u) => ({ datum: u.datum, gegenpartei: u.gegenpartei, verwendungszweck: u.verwendungszweck, betrag: Number(u.betrag), stand: Number(u.stand),
+          gebuchtAuf: u.status === 'zugeordnet' ? `${u.konto ?? '–'}${u.n > 1 ? ` + ${u.n - 1} weitere` : ''}\nBuchung Nr. ${u.buchung_id}` : u.status === 'ignoriert' ? 'ignoriert' : 'offen' })),
+      });
+      oeffnen(await speichern(bytes, `Kontoumsätze ${o.name ?? ''} ${k.name ?? ''} ${monat ? mm + '-' : ''}${jahr}.pdf`.replace(/\s+/g, ' '), { bezug: 'Objekt', bezugId: 0, ordner: ['Berichte'] }));
+    } catch (e) { setFehler(String((e as Error)?.message ?? e)); }
+  }
+
   if (!konten.length) return <section className="card"><p className="muted">Für diese Liegenschaft ist kein Bankkonto angelegt.</p></section>;
   const zeilen = (liste?.zeilen ?? []).filter(suche);
   const ein = (liste?.zeilen ?? []).filter((u) => u.betrag > 0).reduce((a, u) => a + Number(u.betrag), 0);
@@ -42,7 +67,8 @@ export function KontoumsaetzeAnsicht({ objekt, jahr, monat, suche, version, onCh
     <section className="card ku-ansicht">
       <div className="card-head"><h2 className="title-ico"><Landmark size={22} />Kontoumsätze {zeitraum}</h2>
         {konten.length > 1 && <select value={konto ?? ''} onChange={(e) => setKonto(Number(e.target.value))} aria-label="Bankkonto">
-          {konten.map((k) => <option key={k.id} value={k.id}>{k.name}{k.iban ? ` · ${String(k.iban).slice(-4)}` : ''}</option>)}</select>}</div>
+          {konten.map((k) => <option key={k.id} value={k.id}>{k.name}{k.iban ? ` · ${String(k.iban).slice(-4)}` : ''}</option>)}</select>}
+        <button onClick={drucken} disabled={!liste} title="Kontoumsätze mit Anfangs- und Endstand als PDF auf dem Briefpapier"><Download size={16} />PDF</button></div>
       {fehler && <p className="error">{fehler}</p>}
       <div className="tablewrap"><table className="list gross">
         <thead><tr><th className="ks-dot-sp" /><th>Datum</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Gebucht auf</th><th className="num">Betrag</th><th className="num">Kontostand</th></tr></thead>
