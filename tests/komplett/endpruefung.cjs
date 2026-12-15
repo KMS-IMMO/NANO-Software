@@ -61,6 +61,7 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
   await p.locator('select').filter({ has: p.locator('option', { hasText: 'WEG Prüfhaus Lindenallee' }) }).first().selectOption({ label: 'WEG Prüfhaus Lindenallee' }); await p.waitForTimeout(500);
   await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(3000);
   const zahl = (t) => Number(String(t).replace(/[^\d,-]/g, '').replace(',', '.'));
+  await p.locator('section:has(h2:has-text("Einzelabrechnungen")) button:has-text("Alle Spalten zeigen")').first().click(); await p.waitForTimeout(300);
   const zeilen = await p.locator('section:has(h2:has-text("Einzelabrechnungen")) tbody tr').evaluateAll((rs) => rs.map((r) => [...r.querySelectorAll('td')].map((td) => td.innerText.replace(/[  ]/g, ' '))));
   const zeile = (name) => zeilen.find((z) => z[1].includes(name));
   // Sollwerte von Hand: Kosten 7.100 € nach MEA (W1 300, W2 450, W3 250 von 1.000), Reparatur W1 1.000 € direkt

@@ -1869,3 +1869,8 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .geld { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .geld.geld-aus { color: #C0392B; }
 .geld.geld-ein { color: inherit; }   /* Einnahmen neutral: im System ist nur Ausgaben rot */
+/* Abschluss: Prüfliste kurz (erledigte Punkte zusammengefasst) */
+.pruef-kurz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 8px; }
+.pruef-kurz .pill { display: inline-flex; align-items: center; gap: 5px; }
+.pruef-kurz .pill.pruef-rot { background: #FDECEA; color: #C0392B; }
+.pruef-kurz .pill.pruef-gelb { background: #FFF6DD; color: #8a6400; }

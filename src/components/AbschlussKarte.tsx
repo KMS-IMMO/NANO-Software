@@ -19,6 +19,7 @@ export function AbschlussKarte({ objekt, jahr, art, extra, stand, vorschau, able
   unten?: boolean;
 }) {
   const [checks, setChecks] = useState<Pruefung[]>([]);
+  const [alleZeigen, setAlleZeigen] = useState(false);
   const [ab, setAb] = useState<Row | null>(null);
   const [pdf, setPdf] = useState<{ bytes: Uint8Array } | null>(null);
   const [busy, setBusy] = useState('');
@@ -93,7 +94,14 @@ export function AbschlussKarte({ objekt, jahr, art, extra, stand, vorschau, able
         <h2 className="title-ico">{ab ? <Lock size={20} /> : <Unlock size={20} />}Abschluss {name} {jahr}</h2>
         {ab ? <span className="pill st-aktiv">abgeschlossen am {datum(ab.abgeschlossen_am)}</span> : <span className="pill">offen</span>}
       </div>
-      <ul className="pruefliste">{checks.map((c, i) => (
+      {/* Prüfliste kurz: erledigte Punkte zusammengefasst, offene Punkte (gelb/rot) immer sichtbar */}
+      <div className="pruef-kurz">
+        <span className={'pill' + (checks.every((c) => c.ok) ? ' st-aktiv' : '')}><CheckCircle2 size={14} /> {checks.filter((c) => c.ok).length} von {checks.length} erledigt</span>
+        {checks.some((c) => !c.ok && c.sperrt) && <span className="pill pruef-rot"><XCircle size={14} /> {checks.filter((c) => !c.ok && c.sperrt).length} muss vor dem Abschluss erledigt werden</span>}
+        {checks.some((c) => !c.ok && !c.sperrt) && <span className="pill pruef-gelb"><AlertTriangle size={14} /> {checks.filter((c) => !c.ok && !c.sperrt).length} Hinweis{checks.filter((c) => !c.ok && !c.sperrt).length === 1 ? '' : 'e'}</span>}
+        <button className="link" onClick={() => setAlleZeigen(!alleZeigen)}>{alleZeigen ? 'Nur offene Punkte' : 'Alle Punkte zeigen'}</button>
+      </div>
+      <ul className="pruefliste">{checks.filter((c) => alleZeigen || !c.ok).map((c, i) => (
         <li key={i} className={c.ok ? 'ok' : c.sperrt ? 'fehlt' : 'hinweis'}>
           {c.ok ? <CheckCircle2 size={17} /> : c.sperrt ? <XCircle size={17} /> : <AlertTriangle size={17} />}
           <span>{c.text}{!c.ok && c.hinweis && <span className="muted"> · {c.hinweis}</span>}</span></li>))}

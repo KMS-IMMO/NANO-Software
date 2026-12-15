@@ -101,6 +101,7 @@ const OHNE_EIGENTUEMER = 'Für diese Liegenschaft ist kein Eigentümer eingetrag
 export function WegAbrechnungPage() {
   const { objekte, objekt, setObjekt, o } = useObjekte('WEG');
   const [jahr, setJahr] = useState(new Date().getFullYear() - 1);
+  const [alleSpalten, setAlleSpalten] = useState(false);
   const [pos, setPos] = useState<Position[]>([]);
   const [erg, setErg] = useState<Einzel[]>([]);
   const [verm, setVerm] = useState<Row>({});
@@ -495,7 +496,8 @@ export function WegAbrechnungPage() {
           <small className="muted">umlagefähig {eur(pos.filter((p) => p.umlagefaehig).reduce((a, p) => a + p.betrag, 0))} · nicht umlagefähig {eur(pos.filter((p) => !p.umlagefaehig).reduce((a, p) => a + p.betrag, 0))}</small></div>
         <div className="kpi"><span>Hausgeld Soll / Ist</span><b>{eur(erg.reduce((a, r) => a + r.soll, 0))}</b><small>gezahlt {eur(erg.reduce((a, r) => a + r.ist, 0))}</small></div>
         <div className="kpi"><span>Erhaltungsrücklage 31.12.</span><b>{eur(verm.rlSoll ?? verm.ruecklage ?? 0)}</b><small>Ist {eur(verm.ruecklageIst ?? 0)} · Zuführung {eur(verm.zufJahr ?? 0)}</small></div>
-        <div className="kpi"><span>Summe Abrechnungsspitzen</span><b className={farbe(erg.reduce((a, r) => a + r.spitze, 0))}>{eur(erg.reduce((a, r) => a + r.spitze, 0))}</b></div>
+        <div className="kpi"><span>Nachschüsse der Eigentümer</span><b className={erg.some((r) => r.spitze > 0.005) ? 'neg' : ''}>{eur(erg.filter((r) => r.spitze > 0).reduce((a, r) => a + r.spitze, 0))}</b>
+          <small>Erstattungen {eur(-erg.filter((r) => r.spitze < 0).reduce((a, r) => a + r.spitze, 0))} · zusammen {eur(erg.reduce((a, r) => a + r.spitze, 0))}</small></div>
       </div>
       {objekt !== '' && <AbschlussListe objekt={Number(objekt)} art="WEG" jahr={jahr} stand={stand} onJahr={setJahr}
         onGeloescht={(j, t) => { setJahr(j); setInfo(t); setStand((x) => x + 1); }} />}
@@ -523,27 +525,35 @@ export function WegAbrechnungPage() {
       {objekt !== '' && <fieldset className="gesperrt" disabled={!!zu}><WerteJeEinheit key={`${objekt}-${jahr}-${stand}`} objekt={Number(objekt)} jahr={jahr} einheiten={einheiten}
         konten={pos.filter((p) => p.schluessel === 'Summe' || p.schluessel === 'Verbrauch')} onSaved={() => { setInfo('Eingaben gespeichert und neu berechnet.'); setStand(stand + 1); rechnen(); }} /></fieldset>}
       <section className="card">
-        <div className="card-head"><h2>Einzelabrechnungen</h2></div>
+        <div className="card-head"><h2>Einzelabrechnungen</h2>
+          <button className="link" onClick={() => setAlleSpalten(!alleSpalten)}>{alleSpalten ? 'Weniger Spalten' : 'Alle Spalten zeigen'}</button></div>
         <table className="list">
-          <thead><tr><th>Einheit</th><th>Eigentümer</th><th>Zeitraum</th><th className="num">umlagefähig</th><th className="num">nicht umlagefähig</th><th className="num">Kostenanteil</th><th className="num">Hausgeld-Soll</th><th className="num">abzgl. Rücklage</th><th className="num">Vorschüsse (ohne Rücklage)</th><th className="num">Abrechnungsspitze</th><th className="num">Rückstand Hausgeld</th><th>Mieter (NK-Abrechnung)</th></tr></thead>
+          <thead><tr><th>Einheit</th><th>Eigentümer</th>{alleSpalten && <><th>Zeitraum</th><th className="num">umlagefähig</th><th className="num">nicht umlagefähig</th></>}<th className="num">Kostenanteil</th>
+            {alleSpalten && <><th className="num">Hausgeld-Soll</th><th className="num">abzgl. Rücklage</th></>}<th className="num">Vorschüsse (ohne Rücklage)</th><th className="num">Ergebnis</th><th className="num">Rückstand Hausgeld</th>{alleSpalten && <th>Mieter (NK-Abrechnung)</th>}</tr></thead>
           <tbody>{erg.map((r) => (
             <tr key={r.nutzer.key}>
-              <td>{r.einheit.nummer}</td><td>{r.nutzer.name}</td><td className="small">{datum(r.nutzer.von)} – {datum(r.nutzer.bis)}</td>
-              <td className="num">{eur(r.zeilen.filter((z) => z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num">{eur(r.zeilen.filter((z) => !z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num"><b>{eur(r.summe)}</b></td>
-              <td className="num">{eur(r.soll)}</td><td className="num">{eur(-r.ruecklageSoll)}</td><td className="num">{eur(r.vorschuss)}</td>
-              <td className={'num ' + (r.spitze > 0 ? 'neg' : 'pos')}><b>{r.spitze > 0 ? 'Nachschuss ' : 'Erstattung '}{eur(Math.abs(r.spitze))}</b></td>
-              <td className={'num ' + (r.rueckstand > 0.005 ? 'neg' : '')}>{eur(r.rueckstand)}</td>
-              <td className="small">{r.mieter ? <>{r.mieter.name}<div className="muted">VZ {eur(r.mieter.vz)} · <span className={farbe(r.mieter.saldo)}>{r.mieter.saldo > 0 ? 'Nachzahlung' : 'Guthaben'} {eur(Math.abs(r.mieter.saldo))}</span></div></> : <span className="muted">selbst genutzt</span>}</td>
+              <td>{r.einheit.nummer}</td><td>{r.nutzer.name}</td>
+              {alleSpalten && <><td className="small">{datum(r.nutzer.von)} – {datum(r.nutzer.bis)}</td>
+              <td className="num">{eur(r.zeilen.filter((z) => z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num">{eur(r.zeilen.filter((z) => !z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td></>}
+              <td className="num"><b>{eur(r.summe)}</b></td>
+              {alleSpalten && <><td className="num">{eur(r.soll)}</td><td className="num">{eur(-r.ruecklageSoll)}</td></>}<td className="num">{eur(r.vorschuss)}</td>
+              <td className={'num ' + (r.spitze > 0 ? 'neg' : '')}><b>{r.spitze > 0 ? 'Nachschuss ' : 'Erstattung '}{eur(Math.abs(r.spitze))}</b></td>
+              <td className={'num ' + (r.rueckstand > 0.005 ? 'neg' : '')}>{r.rueckstand > 0.005 ? `fehlt ${eur(r.rueckstand)}` : <span className="muted">–</span>}</td>
+              {alleSpalten && <td className="small">{r.mieter ? <>{r.mieter.name}<div className="muted">VZ {eur(r.mieter.vz)} · <span className={farbe(r.mieter.saldo)}>{r.mieter.saldo > 0 ? 'Nachzahlung' : 'Guthaben'} {eur(Math.abs(r.mieter.saldo))}</span></div></> : <span className="muted">selbst genutzt</span>}</td>}
             </tr>))}
           </tbody>
+          {erg.length > 1 && <tfoot><tr><td colSpan={alleSpalten ? 5 : 2}>Summe</td><td className="num">{eur(erg.reduce((a, r) => a + r.summe, 0))}</td>
+            {alleSpalten && <><td className="num">{eur(erg.reduce((a, r) => a + r.soll, 0))}</td><td className="num">{eur(-erg.reduce((a, r) => a + r.ruecklageSoll, 0))}</td></>}
+            <td className="num">{eur(erg.reduce((a, r) => a + r.vorschuss, 0))}</td><td className="num">{eur(erg.reduce((a, r) => a + r.spitze, 0))}</td><td className="num">{eur(erg.reduce((a, r) => a + r.rueckstand, 0))}</td>{alleSpalten && <td />}</tr></tfoot>}
         </table>
       </section>
       <section className="card abr-uebersicht">
-        <div className="card-head"><h2>Einnahmen {jahr}</h2></div>
+        <div className="card-head"><h2>Zahlungseingänge laut Bank {jahr}</h2></div>
+        <p className="muted small">Nur Geld, das {jahr} auf den Bankkonten eingegangen ist (für den Vermögensbericht). Bar- und Hand-Buchungen stehen oben unter „Einnahmen“ in der Übersicht der Buchungskonten, deshalb können die Summen abweichen.</p>
         <table className="list"><tbody>
           {(verm.einnahmen ?? []).map((x: Row) => <tr key={x.nummer}><td>{x.nummer} {x.name}</td><td className="num">{eur(Number(x.betrag))}</td></tr>)}
           {verm.einOffen ? <tr><td className="muted">Zahlungseingänge noch ohne Zuordnung (unter „Bank &amp; Zuordnung“)</td><td className="num muted">{eur(verm.einOffen)}</td></tr> : null}
-          <tr><td><b>Summe Einnahmen {jahr}</b></td><td className="num"><b>{eur((verm.einSumme ?? 0) + (verm.einOffen ?? 0))}</b></td></tr>
+          <tr><td><b>Summe Zahlungseingänge {jahr}</b></td><td className="num"><b>{eur((verm.einSumme ?? 0) + (verm.einOffen ?? 0))}</b></td></tr>
         </tbody></table>
       </section>
       {objekt !== '' && spaet.length > 0 && <section className="card abr-uebersicht">
@@ -584,7 +594,7 @@ export function WegAbrechnungPage() {
           <tr><td className="einzug">+ Zinserträge {jahr} <span className="muted small">(errechnet als Rest)</span></td><td className="num" aria-label={`Rücklage Zinserträge ${jahr}`}>{endeHand ? eur(verm.zinsJahr ?? 0) : <span className="muted">–</span>}</td></tr>
           <tr><td>Endbestand 31.12.{jahr} laut Kontoauszug{!endeHand && <div className="small neg">fehlt noch, rechnerisch {eur(verm.rlRechnerisch ?? 0)}</div>}</td>
             <td className="num"><b>{feld('ende', endeHand ? verm.rlEndeHand : null, `Rücklage Endbestand laut Kontoauszug 31.12.${jahr}`, endeHand, 'eintragen')}</b></td></tr>
-          <tr><td><b>Veränderung im Jahr ({d >= 0 ? 'Zunahme' : 'Abnahme'})</b></td><td className={'num ' + (d >= 0 ? 'pos' : 'neg')}><b>{d > 0 ? '+' : ''}{eur(d)}</b></td></tr>
+          <tr><td><b>Veränderung im Jahr ({d >= 0 ? 'Zunahme' : 'Abnahme'})</b></td><td className={'num ' + (d >= 0 ? '' : 'neg')}><b>{d > 0 ? '+' : ''}{eur(d)}</b></td></tr>
         </tbody></table>); })()}
         <table className="list"><tbody>
           {(() => {
