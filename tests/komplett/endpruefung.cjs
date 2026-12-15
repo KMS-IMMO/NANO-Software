@@ -88,11 +88,10 @@ const URL = process.env.NEOSS_URL || 'http://localhost:5179';
   // Rücklage: Ist 10.000 + 2.260 gezahlt (Dora Dez. 50 und Carla Dez. 90 fehlen) − 2.000 Entnahme = 10.260; Endbestand laut Auszug 10.280 → Zinsen 20
   // Soll 10.280 + 140 noch nicht gezahlt = 10.420
   const rlFeld = async (l) => p.locator(`input[aria-label="${l}"]`).first().inputValue();
-  const rlTd = async (l) => (await p.locator(`td[aria-label="${l}"]`).first().innerText()).replace(/[\u00a0\u202f]/g, ' ');
   ok('Rücklage: Endbestand 10.280,00 laut Auszug, Soll 10.420,00', (await rlFeld('Rücklage Endbestand laut Kontoauszug 31.12.2025')) === '10.280,00'
     && (await rlFeld('Vermögensbericht Rücklage Soll')) === '10.420,00', await rlFeld('Vermögensbericht Rücklage Soll'));
-  const rlZ = [await rlTd('Rücklage Zuführungen 2025'), await rlFeld('Rücklage Entnahmen 2025'), await rlTd('Rücklage Zinserträge 2025')];
-  ok('Rücklage: Zuführung gezahlt 2.260,00 (Soll 2.400), Entnahme 2.000,00, Zinsen 20,00 als Rest', rlZ[0] === '2.260,00 €' && /Soll 2\.400,00/.test(vb) && rlZ[1] === '2.000,00' && rlZ[2] === '20,00 €', rlZ.join(' / '));
+  const rlZ = [await rlFeld('Rücklage Zuführungen 2025'), await rlFeld('Rücklage Entnahmen 2025'), await rlFeld('Rücklage Zinserträge 2025')];
+  ok('Rücklage: Zuführung gezahlt 2.260,00 (Soll 2.400), Entnahme 2.000,00, Zinsen 20,00 als Rest', rlZ[0] === '2.260,00' && /Soll 2\.400,00/.test(vb) && rlZ[1] === '2.000,00' && rlZ[2] === '20,00', rlZ.join(' / '));
   ok('Rücklage: tatsächlich eingezahlt 10.280,00 (getrennte Rücklage im Dezember nicht gezahlt)', (await rlFeld('Vermögensbericht Rücklage Ist')) === '10.280,00', await rlFeld('Vermögensbericht Rücklage Ist'));
   ok('Rücklage: noch nicht gezahlt 140,00', (await rlFeld('Vermögensbericht Rücklage noch nicht gezahlt')) === '140,00', await rlFeld('Vermögensbericht Rücklage noch nicht gezahlt'));
   ok('Vermögensbericht: offene Forderungen 500,00 (Carla 450, Dora 50)', (await rlFeld('Vermögensbericht offene Forderungen')) === '500,00', await rlFeld('Vermögensbericht offene Forderungen'));

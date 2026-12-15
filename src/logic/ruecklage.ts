@@ -40,13 +40,16 @@ export async function ruecklageStand(objektId: number, bis: string): Promise<num
   return anfang + b.zufuehrung + b.sonder - b.entnahme + b.zinsen;
 }
 
-/** Erhaltungsrücklage eines Kalenderjahres als eigener Bereich, getrennt von der Buchhaltung (Wunsch 07.12.2026):
- *  Anfangsbestand 01.01.  von Hand (sonst Endbestand des Vorjahres, im Übernahmejahr der Übernahmebestand)
- *  + Zuführungen          tatsächlich gezahlter Rücklagen-Anteil der Hausgeld-Buchungen (je Einheit nachvollziehbar)
- *  + Sonderzuführungen    von Hand
- *  − Entnahmen            von Hand
- *  + Zinserträge          errechnet als Rest: Endbestand − Anfangsbestand − Zuführungen − Sonderzuführungen + Entnahmen
- *  = Endbestand 31.12.    von Hand (vom Kontoauszug); ohne Eingabe rechnerisch, dann ohne Zinsen.
+/** Erhaltungsrücklage eines Kalenderjahres als eigener Bereich, getrennt von der Buchhaltung (Wunsch 07.12.2026, alle Werte von Hand 15.12.2026):
+ *  Anfangsbestand 01.01.        von Hand (sonst Endbestand des Vorjahres, im Übernahmejahr der Übernahmebestand)
+ *  + Zuführungen                von Hand, sonst tatsächlich gezahlter Rücklagen-Anteil der Hausgeld-Buchungen (je Einheit nachvollziehbar)
+ *  + Sonderzuführungen          von Hand
+ *  − Entnahmen                  von Hand
+ *  + Zinserträge                von Hand, sonst errechnet als Rest: Endbestand − Anfang − Zuführungen − Sonder + Entnahmen + Soli + KapESt
+ *  − Solidaritätszuschlag       von Hand (auf die Zinsen einbehalten)
+ *  − Kapitalertragsteuer        von Hand (auf die Zinsen einbehalten)
+ *  = Endbestand 31.12.          von Hand (vom Kontoauszug); ohne Eingabe rechnerisch.
+ *  Sind Zinsen und Endbestand beide von Hand, zeigt `differenz` (Endbestand − rechnerisch), ob die Werte zum Kontoauszug passen.
  *  Buchungen auf 1260/1261/1262 fließen nicht ein. `offen` = Rücklagen-Anteil laut Hausgeld-Soll, der im Jahr nicht gezahlt wurde. */
 export async function ruecklageJahr(objektId: number, jahr: number, ab?: number): Promise<RuecklageJahr> {
   const { anfang: ueb, stichtag } = await basis(objektId);
@@ -63,14 +66,20 @@ export async function ruecklageJahr(objektId: number, jahr: number, ab?: number)
   else if (stichtag > start && stichtag <= ende) uebernahme = ueb;
   else if (stichtag <= start && jahr - 1 >= erstes) anfangsbestand = (await ruecklageJahr(objektId, jahr - 1, erstes)).bestand;
   else if (stichtag <= start && stichtag !== '0000-00-00') anfangsbestand = ueb;
-  const sonder = h.sonder ?? 0, entnahme = h.entnahme ?? 0;
-  const rechnerisch = r2(anfangsbestand + uebernahme + b.zufuehrungIst + sonder - entnahme);
+  const zufuehrungAuto = b.zufuehrungIst;
+  const zufuehrungIst = h.zufuehrung ?? zufuehrungAuto;
+  const sonder = h.sonder ?? 0, entnahme = h.entnahme ?? 0, soli = h.soli ?? 0, kapest = h.kapest ?? 0;
+  const zinsenHand = h.zinsen != null;
+  const ohneZinsen = r2(anfangsbestand + uebernahme + zufuehrungIst + sonder - entnahme - soli - kapest);
   const endeHand = h.ende !== null && h.endeDatum === ende ? h.ende : null;
-  const zinsen = endeHand === null ? 0 : r2(endeHand - rechnerisch);
-  const bestand = endeHand ?? rechnerisch;
+  // Zinsen von Hand gehen fest ein; sonst sind sie der Rest bis zum Endbestand laut Kontoauszug (ohne Endbestand 0)
+  const zinsen = zinsenHand ? (h.zinsen as number) : endeHand === null ? 0 : r2(endeHand - ohneZinsen);
+  const rechnerisch = r2(ohneZinsen + (zinsenHand ? zinsen : 0));
+  const bestand = endeHand ?? r2(ohneZinsen + zinsen);
+  const differenz = zinsenHand && endeHand !== null ? r2(endeHand - rechnerisch) : null;
   const offen = r2(b.zufuehrung - b.zufuehrungIst);
-  return { anfangsbestand, uebernahme, zufuehrung: b.zufuehrung, zufuehrungIst: b.zufuehrungIst, sonder, entnahme, zinsen,
-    bestand, bestandIst: bestand, offen, rechnerisch, endeHand, hand: h };
+  return { anfangsbestand, uebernahme, zufuehrung: b.zufuehrung, zufuehrungIst, zufuehrungAuto, sonder, entnahme, zinsen, zinsenHand, soli, kapest,
+    bestand, bestandIst: bestand, offen, rechnerisch, endeHand, differenz, hand: h };
 }
 
 /** Rücklagen-Anteil je Einheit im Jahr: laut Hausgeld-Soll und davon gezahlt (wer zahlt, wer nicht) */
@@ -126,16 +135,22 @@ export interface RuecklageAuszug {
   anfang: number | null; anfangAuszug: string; ende: number | null; endeDatum: string; endeAuszug: string;
   // Bewegungen im Jahr von Hand (laut Kontoauszug), null = laut Buchungen. Entnahme als positiver Betrag.
   zufuehrung?: number | null; sonder?: number | null; entnahme?: number | null; zinsen?: number | null;
+  // Auf die Zinsen einbehaltene Steuern (Abzug, positiver Betrag)
+  soli?: number | null; kapest?: number | null;
 }
 export interface RuecklageJahr extends Bewegung {
   anfangsbestand: number; uebernahme: number; bestand: number; bestandIst: number; offen: number;
-  rechnerisch: number;      // Anfang + Zuführungen + Sonder − Entnahmen (ohne Zinsen)
+  rechnerisch: number;      // Anfang + Zuführungen + Sonder − Entnahmen − Soli − KapESt (+ Zinsen, wenn von Hand)
   endeHand: number | null;  // Endbestand 31.12. von Hand (Kontoauszug)
+  zufuehrungAuto: number;   // gezahlter Rücklagen-Anteil laut Hausgeld-Buchungen (ohne Eingabe von Hand)
+  zinsenHand: boolean;      // Zinserträge von Hand (sonst Rest)
+  soli: number; kapest: number;
+  differenz: number | null; // Endbestand laut Kontoauszug − rechnerisch, nur wenn Zinsen und Endbestand von Hand
   hand: RuecklageAuszug;
 }
 /** Felder der Rücklage, die von Hand eingegeben werden können */
-export type RlFeld = 'anfang' | 'zufuehrung' | 'sonder' | 'entnahme' | 'zinsen' | 'ende';
-const BEWEGUNG: RlFeld[] = ['zufuehrung', 'sonder', 'entnahme', 'zinsen'];
+export type RlFeld = 'anfang' | 'zufuehrung' | 'sonder' | 'entnahme' | 'zinsen' | 'soli' | 'kapest' | 'ende';
+const BEWEGUNG: RlFeld[] = ['zufuehrung', 'sonder', 'entnahme', 'zinsen', 'soli', 'kapest'];
 const zahlOderNull = (x: unknown) => (x == null ? null : r2(Number(x)));
 
 export async function auszugLesen(objektId: number, jahr: number): Promise<RuecklageAuszug> {
@@ -144,6 +159,7 @@ export async function auszugLesen(objektId: number, jahr: number): Promise<Rueck
     anfang: r?.anfang == null ? null : r2(Number(r.anfang)), anfangAuszug: r?.anfang_auszug ?? '',
     ende: r?.ende == null ? null : r2(Number(r.ende)), endeDatum: r?.ende_datum ?? '', endeAuszug: r?.ende_auszug ?? '',
     zufuehrung: zahlOderNull(r?.zufuehrung), sonder: zahlOderNull(r?.sonder), entnahme: zahlOderNull(r?.entnahme), zinsen: zahlOderNull(r?.zinsen),
+    soli: zahlOderNull(r?.soli), kapest: zahlOderNull(r?.kapest),
   };
 }
 
@@ -164,15 +180,15 @@ export async function auszugSpeichern(objektId: number, jahr: number, a: Rueckla
 
 async function leereZeileLoeschen(objektId: number, jahr: number) {
   await db.execute(`DELETE FROM ruecklage_auszug WHERE objekt_id = $1 AND jahr = $2 AND anfang IS NULL AND ende IS NULL
-    AND zufuehrung IS NULL AND sonder IS NULL AND entnahme IS NULL AND zinsen IS NULL`, [objektId, jahr]);
+    AND zufuehrung IS NULL AND sonder IS NULL AND entnahme IS NULL AND zinsen IS NULL AND soli IS NULL AND kapest IS NULL`, [objektId, jahr]);
 }
 
-/** Einen Wert der Rücklage von Hand speichern (null = wieder laut Buchungen). Entnahmen zählen immer als Abgang (Betrag ohne Vorzeichen),
+/** Einen Wert der Rücklage von Hand speichern (null = wieder laut Buchungen). Entnahmen, Soli und Kapitalertragsteuer zählen immer als Abgang (Betrag ohne Vorzeichen),
  *  der Endbestand gilt zum 31.12. des Jahres. */
 export async function feldSpeichern(objektId: number, jahr: number, feld: RlFeld, wert: number | null) {
   if (!['anfang', 'ende', ...BEWEGUNG].includes(feld)) throw new Error(`Unbekanntes Feld ${feld}.`);
   if (wert !== null && !Number.isFinite(wert)) throw new Error('Der Betrag ist keine Zahl. Bitte z. B. 5.000,00 eingeben.');
-  const w = wert === null ? null : r2(feld === 'entnahme' ? Math.abs(wert) : wert);
+  const w = wert === null ? null : r2(['entnahme', 'soli', 'kapest'].includes(feld) ? Math.abs(wert) : wert);
   await db.execute(`INSERT INTO ruecklage_auszug (objekt_id, jahr, erfasst_am) VALUES ($1, $2, datetime('now', 'localtime')) ON CONFLICT (objekt_id, jahr) DO NOTHING`, [objektId, jahr]);
   if (feld === 'ende') await db.execute(`UPDATE ruecklage_auszug SET ende = $1, ende_datum = $2, erfasst_am = datetime('now', 'localtime') WHERE objekt_id = $3 AND jahr = $4`,
     [w, w === null ? null : `${jahr}-12-31`, objektId, jahr]);

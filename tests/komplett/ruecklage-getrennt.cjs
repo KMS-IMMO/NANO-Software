@@ -55,9 +55,11 @@ const ZEILEN = [
   const feld = (l) => p.locator(`input[aria-label="${l}"]`);
   const td = async (l) => (await p.locator(`td[aria-label="${l}"]`).first().innerText()).replace(/[  ]/g, ' ');
   const setzen = async (l, w) => { await feld(l).click(); await feld(l).fill(w); await feld(l).press('Enter'); await p.waitForTimeout(1300); };
-  ok('Seite: Eingaben nur für Anfang, Sonder, Entnahmen, Ende; Zuführung und Zinsen ohne Eingabe',
+  ok('Seite: alle Werte von Hand eintragbar (Anfang, Zuführungen, Sonder, Entnahmen, Zinsen, Soli, KapESt, Ende); Zuführung zeigt 1.650,00 laut Hausgeld, Zinsen leer',
     await feld('Anfangsbestand 01.01.2025').count() === 1 && await feld('Sonderzuführungen 2025').count() === 1 && await feld('Entnahmen 2025').count() === 1
-    && await feld('Endbestand 31.12.2025').count() === 1 && await feld('Zuführungen 2025').count() === 0 && await feld('Zinserträge 2025').count() === 0);
+    && await feld('Endbestand 31.12.2025').count() === 1 && await feld('Zuführungen 2025').count() === 1 && await feld('Zinserträge 2025').count() === 1
+    && await feld('Solidaritätszuschlag 2025').count() === 1 && await feld('Kapitalertragsteuer 2025').count() === 1
+    && (await feld('Zuführungen 2025').inputValue()) === '1.650,00' && (await feld('Zinserträge 2025').inputValue()) === '');
   const t0 = await txt();
   ok('Je Einheit: W2 Bernd offen 150,00 „zahlt nicht voll“, W1 Anna gezahlt', /W1\s+Muster, Anna\s+1\.200,00 €\s+1\.200,00 €\s+0,00 €\s+gezahlt/.test(t0)
     && /W2\s+Muster, Bernd\s+600,00 €\s+450,00 €\s+150,00 €\s+zahlt nicht voll/.test(t0), t0.slice(t0.indexOf('je Einheit'), t0.indexOf('je Einheit') + 400));
@@ -74,12 +76,41 @@ const ZEILEN = [
   r = await rl(2025);
   ok('Nach dem Scan: 10.000 + 1.650 + 250 − 800 = 11.100 rechnerisch, Endbestand 11.150 → Zinsen 50,00', r.anfangsbestand === 10000 && r.sonder === 250 && r.entnahme === 800
     && r.endeHand === 11150 && r.rechnerisch === 11100 && r.zinsen === 50 && r.bestand === 11150, JSON.stringify(r));
-  ok('Seite zeigt Zinserträge 50,00 und Hinweis', (await td('Zinserträge 2025')) === '50,00 €' && /Vom Kontoauszug übernommen/.test(await txt()), await td('Zinserträge 2025'));
+  ok('Seite zeigt Zinserträge 50,00 und Hinweis', (await feld('Zinserträge 2025').inputValue()) === '50,00' && /Vom Kontoauszug übernommen/.test(await txt()), await feld('Zinserträge 2025').inputValue());
 
   // Von Hand ändern: Entnahme 900 → Zinsen 150
   await setzen('Entnahmen 2025', '900');
   r = await rl(2025);
-  ok('Entnahme von Hand 900 → Zinsen 150,00', r.entnahme === 900 && r.zinsen === 150 && (await td('Zinserträge 2025')) === '150,00 €', JSON.stringify(r));
+  ok('Entnahme von Hand 900 → Zinsen 150,00', r.entnahme === 900 && r.zinsen === 150 && (await feld('Zinserträge 2025').inputValue()) === '150,00', JSON.stringify(r));
+  // Steuern auf die Zinsen von Hand: Zinsen als Rest werden brutto (150 + 8,25 + 37,50 = 195,75), Endbestand bleibt 11.150
+  await setzen('Solidaritätszuschlag 2025', '8,25'); await setzen('Kapitalertragsteuer 2025', '37,50');
+  r = await rl(2025);
+  ok('Soli 8,25 und KapESt 37,50 von Hand → Zinsen als Rest brutto 195,75, Endbestand 11.150', r.soli === 8.25 && r.kapest === 37.5 && r.zinsen === 195.75 && r.bestand === 11150 && r.differenz === null,
+    JSON.stringify(r));
+  // Zuführungen von Hand 1.700 (statt 1.650 laut Hausgeld) → Zinsen als Rest 145,75; offen bleibt laut Hausgeld 150
+  await setzen('Zuführungen 2025', '1.700');
+  r = await rl(2025);
+  ok('Zuführungen von Hand 1.700 → zählen statt 1.650, Zinsen Rest 145,75, offen laut Hausgeld 150', r.zufuehrungIst === 1700 && r.zufuehrungAuto === 1650 && r.zinsen === 145.75 && r.offen === 150
+    && /laut Hausgeld-Zahlungen 1\.650,00/.test(await txt()), JSON.stringify(r));
+  // Zinsen von Hand 100 → passt nicht: rechnerisch 11.104,25, Differenz 45,75; Endbestand bleibt laut Kontoauszug
+  await setzen('Zinserträge 2025', '100');
+  r = await rl(2025);
+  const t1 = await txt();
+  ok('Zinsen von Hand 100 → Hinweis: Differenz 45,75 zum Kontoauszug, Endbestand bleibt 11.150', r.zinsen === 100 && r.rechnerisch === 11104.25 && r.differenz === 45.75 && r.bestand === 11150
+    && /passen nicht zum Kontoauszug/.test(t1) && /Differenz 45,75/.test(t1), JSON.stringify(r) + ' ' + t1.slice(t1.indexOf('Rücklage je MEA'), t1.indexOf('Rücklage je MEA') + 300));
+  await p.locator('.grid2.rl-grid').screenshot({ path: path.join(AUS, 'ruecklage-alles-von-hand.png') });
+  // Zinsen von Hand auf 145,75 korrigiert → Summe passt genau
+  await setzen('Zinserträge 2025', '145,75');
+  r = await rl(2025);
+  ok('Alles von Hand, Summe passt: Zinsen 145,75, Differenz 0, Hinweis „passt genau“', r.zinsenHand && r.zinsen === 145.75 && r.differenz === 0 && r.rechnerisch === 11150
+    && /Summe passt genau/.test(await txt()), JSON.stringify(r));
+  // ↺ bei Zinsen und Zuführungen: wieder Rest bzw. laut Hausgeld; Steuern löschen
+  for (const l of ['Zinserträge 2025', 'Zuführungen 2025', 'Solidaritätszuschlag 2025', 'Kapitalertragsteuer 2025']) {
+    await p.locator(`button[aria-label="${l} wieder laut Buchungen"]`).click(); await p.waitForTimeout(1300);
+  }
+  r = await rl(2025);
+  ok('Nach ↺: Zuführung wieder 1.650 laut Hausgeld, Zinsen wieder Rest 150, keine Steuern', !r.zinsenHand && r.zufuehrungIst === 1650 && r.zinsen === 150 && r.soli === 0 && r.kapest === 0
+    && r.hand.zufuehrung === null && r.hand.zinsen === null, JSON.stringify(r));
   await p.locator('.grid2.rl-grid').screenshot({ path: path.join(AUS, 'ruecklage-seite.png') });
   await p.locator('.rl-einheiten').screenshot({ path: path.join(AUS, 'ruecklage-einheiten.png') });
   const r26 = await rl(2026);
@@ -91,13 +122,23 @@ const ZEILEN = [
   await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(2500);
   const sec = p.locator('section:has(h2:has-text("Vermögensbericht"))').first();
   ok('Jahresabrechnung: Anfang 10.000, Zuführung gezahlt 1.650 (Soll 1.800), Entnahme 900, Zinsen 150, Ende 11.150',
-    (await feld('Rücklage Anfangsbestand 01.01.2025').inputValue()) === '10.000,00' && (await td('Rücklage Zuführungen 2025')) === '1.650,00 €'
-    && (await feld('Rücklage Entnahmen 2025').inputValue()) === '900,00' && (await td('Rücklage Zinserträge 2025')) === '150,00 €'
+    (await feld('Rücklage Anfangsbestand 01.01.2025').inputValue()) === '10.000,00' && (await feld('Rücklage Zuführungen 2025').inputValue()) === '1.650,00'
+    && (await feld('Rücklage Entnahmen 2025').inputValue()) === '900,00' && (await feld('Rücklage Zinserträge 2025').inputValue()) === '150,00'
     && (await feld('Rücklage Endbestand laut Kontoauszug 31.12.2025').inputValue()) === '11.150,00');
   ok('Vermögensbericht: Soll 11.300 (11.150 + 150 offen), Ist 11.150, offen 150', (await feld('Vermögensbericht Rücklage Soll').inputValue()) === '11.300,00'
     && (await feld('Vermögensbericht Rücklage Ist').inputValue()) === '11.150,00' && (await feld('Vermögensbericht Rücklage noch nicht gezahlt').inputValue()) === '150,00',
     await feld('Vermögensbericht Rücklage Soll').inputValue());
   await sec.locator('table.rl-kontrolle').screenshot({ path: path.join(AUS, 'ruecklage-abrechnung.png') });
+  // Steuern in der Jahresabrechnung von Hand: gleiche Werte wie unter Rücklagen, Zinsen als Rest brutto, im Vermögensbericht als Abzug
+  for (const [l, w] of [['Rücklage Solidaritätszuschlag 2025', '8,25'], ['Rücklage Kapitalertragsteuer 2025', '37,50']]) {
+    await feld(l).click(); await feld(l).fill(w); await feld(l).press('Enter'); await p.waitForTimeout(1800);
+  }
+  r = await rl(2025);
+  const vt = (await sec.innerText()).replace(/[  ]/g, ' ');
+  ok('Jahresabrechnung: Soli 8,25 und KapESt 37,50 von Hand → gleiche Werte unter Rücklagen, Zinsen 195,75, Zeilen im Vermögensbericht',
+    r.soli === 8.25 && r.kapest === 37.5 && (await feld('Rücklage Zinserträge 2025').inputValue()) === '195,75'
+    && /Solidaritätszuschlag auf Zinsen 2025\s+-8,25/.test(vt) && /Kapitalertragsteuer auf Zinsen 2025\s+-37,50/.test(vt), vt.slice(vt.indexOf('Zinserträge'), vt.indexOf('Zinserträge') + 600));
+  await sec.locator('table.rl-kontrolle').screenshot({ path: path.join(AUS, 'ruecklage-abrechnung-steuern.png') });
   ok('Keine Fehler in der Konsole', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   process.exit(fehler ? 1 : 0);

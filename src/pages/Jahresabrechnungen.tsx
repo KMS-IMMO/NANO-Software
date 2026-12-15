@@ -246,7 +246,7 @@ export function WegAbrechnungPage() {
     const rlOffen = vh.rl_offen ?? (vh.rl_soll !== undefined || vh.rl_ist !== undefined ? r2(rlSoll - rlIst) : rl.offen);
     const ford = r2(offen.filter((z) => z.saldo > 0).reduce((a, z) => a + z.saldo, 0)), guth = r2(offen.filter((z) => z.saldo < 0).reduce((a, z) => a - z.saldo, 0));
     const verb = r2(offeneRechnungen.reduce((a: number, x: Row) => a + Number(x.betrag), 0));
-    setVerm({ vh, rlSoll, einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rlIst, ruecklageOffen: rlOffen, zufIstJahr: vh.zuf_ist ?? rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, rlStart: rl.anfangsbestand + rl.uebernahme, rlHand: rl.hand, rlEndeHand: rl.endeHand, rlRechnerisch: rl.rechnerisch, rlKonto: rl.hand, banken,
+    setVerm({ vh, rlSoll, einnahmen, einSumme, einOffen: zahlungsEin - einSumme > 0.005 ? r2(zahlungsEin - einSumme) : 0, entwicklung, ruecklage: rl.bestand, ruecklageIst: rlIst, ruecklageOffen: rlOffen, zufIstJahr: vh.zuf_ist ?? rl.zufuehrungIst, zufJahr, sonderJahr: rl.sonder, entnahmeJahr: rl.entnahme, zinsJahr: rl.zinsen, zinsHand: rl.zinsenHand, soliJahr: rl.soli, kapestJahr: rl.kapest, rlZuf: rl.zufuehrungIst, rlZufHand: rl.hand.zufuehrung != null, rlDifferenz: rl.differenz, rlStart: rl.anfangsbestand + rl.uebernahme, rlHand: rl.hand, rlEndeHand: rl.endeHand, rlRechnerisch: rl.rechnerisch, rlKonto: rl.hand, banken,
       forderungen: vh.forderungen ?? ford, guthaben: vh.guthaben ?? guth,
       opKonten: offen, hgImJahr, offeneRechnungen, verbindlichkeiten: vh.verbindlichkeiten ?? verb });
   }
@@ -331,6 +331,8 @@ export function WegAbrechnungPage() {
       ...(verm.sonderJahr ? [[`Sonderzuführungen ${jahr}`, geld(verm.sonderJahr)]] : []),
       [`Entnahmen ${jahr}`, geld(-(verm.entnahmeJahr ?? 0))],
       [`Zinserträge ${jahr}`, geld(verm.zinsJahr ?? 0)],
+      ...(verm.soliJahr ? [[`Solidaritätszuschlag auf Zinsen ${jahr}`, geld(-verm.soliJahr)]] : []),
+      ...(verm.kapestJahr ? [[`Kapitalertragsteuer auf Zinsen ${jahr}`, geld(-verm.kapestJahr)]] : []),
       ...(verm.banken ?? []).map((b: Row) => [`Kontostand ${b.name} (${b.iban ?? ''})`, geld(Number(b.saldo))]),
       ['Offene Forderungen gegen Eigentümer', geld(verm.forderungen ?? 0)],
       // Guthaben von Eigentümern (Überzahlungen) steht bewusst nicht im PDF, nur als Info in NEOSS
@@ -577,12 +579,16 @@ export function WegAbrechnungPage() {
           return (
         <table className="list rl-kontrolle" style={{ marginBottom: 16 }}><thead><tr><th>Erhaltungsrücklage {jahr} <span className="muted small">(eigener Bereich, getrennt von der Buchhaltung; gleiche Werte wie unter Rücklagen)</span></th><th className="num">Betrag</th></tr></thead><tbody>
           <tr><td>Anfangsbestand 01.01.{jahr}</td><td className="num"><b>{feld('anfang', st, `Rücklage Anfangsbestand 01.01.${jahr}`, h?.anfang != null)}</b></td></tr>
-          <tr><td className="einzug">+ Zuführungen {jahr} gezahlt (Rücklagen-Anteil Hausgeld)<div className="muted small">Soll {eur(verm.zufJahr ?? 0)}{(verm.zufJahr ?? 0) - (verm.zufIstJahr ?? 0) > 0.005 ? `, offen ${eur(r2((verm.zufJahr ?? 0) - (verm.zufIstJahr ?? 0)))}` : ''}</div></td>
-            <td className="num" aria-label={`Rücklage Zuführungen ${jahr}`}>{eur(verm.zufIstJahr ?? 0)}</td></tr>
+          <tr><td className="einzug">+ Zuführungen {jahr} (Rücklagen){!verm.rlZufHand && ' gezahlt, Rücklagen-Anteil Hausgeld'}<div className="muted small">Soll {eur(verm.zufJahr ?? 0)}{(verm.zufJahr ?? 0) - (verm.rlZuf ?? 0) > 0.005 ? `, offen ${eur(r2((verm.zufJahr ?? 0) - (verm.rlZuf ?? 0)))}` : ''}</div></td>
+            <td className="num">{feld('zufuehrung', verm.rlZuf ?? 0, `Rücklage Zuführungen ${jahr}`, !!verm.rlZufHand)}</td></tr>
           <tr><td className="einzug">+ Sonderzuführungen {jahr}</td><td className="num">{feld('sonder', verm.sonderJahr ?? 0, `Rücklage Sonderzuführungen ${jahr}`, h?.sonder != null)}</td></tr>
           <tr><td className="einzug">− Entnahmen {jahr}</td><td className="num">{feld('entnahme', verm.entnahmeJahr ?? 0, `Rücklage Entnahmen ${jahr}`, h?.entnahme != null)}</td></tr>
-          <tr><td className="einzug">+ Zinserträge {jahr} <span className="muted small">(errechnet als Rest)</span></td><td className="num" aria-label={`Rücklage Zinserträge ${jahr}`}>{endeHand ? eur(verm.zinsJahr ?? 0) : <span className="muted">–</span>}</td></tr>
-          <tr><td>Endbestand 31.12.{jahr} laut Kontoauszug{!endeHand && <div className="small neg">fehlt noch, rechnerisch {eur(verm.rlRechnerisch ?? 0)}</div>}</td>
+          <tr><td className="einzug">+ Zinserträge {jahr} {!verm.zinsHand && <span className="muted small">(errechnet als Rest)</span>}</td>
+            <td className="num">{feld('zinsen', verm.zinsHand || endeHand ? verm.zinsJahr ?? 0 : null, `Rücklage Zinserträge ${jahr}`, !!verm.zinsHand, '–')}</td></tr>
+          <tr><td className="einzug">− Solidaritätszuschlag {jahr}</td><td className="num">{feld('soli', verm.soliJahr ?? 0, `Rücklage Solidaritätszuschlag ${jahr}`, h?.soli != null)}</td></tr>
+          <tr><td className="einzug">− Kapitalertragsteuer {jahr}</td><td className="num">{feld('kapest', verm.kapestJahr ?? 0, `Rücklage Kapitalertragsteuer ${jahr}`, h?.kapest != null)}</td></tr>
+          <tr><td>Endbestand 31.12.{jahr} laut Kontoauszug{!endeHand && <div className="small neg">fehlt noch, rechnerisch {eur(verm.rlRechnerisch ?? 0)}</div>}
+            {verm.rlDifferenz != null && Math.abs(verm.rlDifferenz) > 0.005 && <div className="small neg">passt nicht: rechnerisch {eur(verm.rlRechnerisch ?? 0)}, Differenz {eur(verm.rlDifferenz)}</div>}</td>
             <td className="num"><b>{feld('ende', endeHand ? verm.rlEndeHand : null, `Rücklage Endbestand laut Kontoauszug 31.12.${jahr}`, endeHand, 'eintragen')}</b></td></tr>
           <tr><td><b>Veränderung im Jahr ({d >= 0 ? 'Zunahme' : 'Abnahme'})</b></td><td className={'num ' + (d >= 0 ? 'pos' : 'neg')}><b>{d > 0 ? '+' : ''}{eur(d)}</b></td></tr>
         </tbody></table>); })()}
@@ -602,6 +608,8 @@ export function WegAbrechnungPage() {
           <tr><td className="muted">Sonderzuführungen {jahr}</td><td className="num">{eur(verm.sonderJahr ?? 0)}</td></tr>
           <tr><td className="muted">Entnahmen {jahr}</td><td className="num">{eur(verm.entnahmeJahr ?? 0)}</td></tr>
           <tr><td className="muted">Zinserträge {jahr}</td><td className="num">{eur(verm.zinsJahr ?? 0)}</td></tr>
+          {!!verm.soliJahr && <tr><td className="muted">Solidaritätszuschlag auf Zinsen {jahr}</td><td className="num">{eur(-verm.soliJahr)}</td></tr>}
+          {!!verm.kapestJahr && <tr><td className="muted">Kapitalertragsteuer auf Zinsen {jahr}</td><td className="num">{eur(-verm.kapestJahr)}</td></tr>}
           {(verm.banken ?? []).map((b: Row) => <tr key={b.id}><td>Kontostand {b.name}</td><td className="num">{hf(`bank:${b.id}`, Number(b.saldo), `Vermögensbericht Kontostand ${b.name}`)}</td></tr>)}
           <tr><td>Offene Forderungen gegen Eigentümer</td><td className="num">{hf('forderungen', verm.forderungen ?? 0, 'Vermögensbericht offene Forderungen')}</td></tr>
           <tr><td>Guthaben von Eigentümern (Überzahlungen) <span className="muted small">(nur Info, steht nicht in der Abrechnung)</span></td><td className="num">{hf('guthaben', verm.guthaben ?? 0, 'Vermögensbericht Guthaben von Eigentümern')}</td></tr>

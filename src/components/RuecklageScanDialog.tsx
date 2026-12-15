@@ -64,7 +64,7 @@ export function RuecklageScanDialog({ objektId, jahr, onClose, onDone }: { objek
       <div className="modal rl-scan" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 860 }}>
         <div className="card-head"><h3 className="title-ico"><ScanLine size={20} />Kontoauszug Rücklagenkonto {jahr} scannen</h3><button className="icon-btn" title="Schließen" onClick={onClose}><X size={18} /></button></div>
         <p className="muted small">PDF, Fotos (mehrere Seiten auf einmal), CSV oder CAMT-XML des Rücklagenkontos. NEOSS liest Anfangs- und Endstand und die Umsätze.
-          Übernommen werden Anfangsbestand, Endbestand, Sonderzuführungen und Entnahmen. Zuführungen kommen aus den Hausgeld-Buchungen, Zinsen rechnet NEOSS als Rest.
+          Übernommen werden Anfangsbestand, Endbestand, Sonderzuführungen und Entnahmen. Zuführungen, Zinsen, Soli und Kapitalertragsteuer kannst du danach von Hand eintragen; ohne Eingabe kommen die Zuführungen aus den Hausgeld-Buchungen und die Zinsen rechnet NEOSS als Rest.
           In die Buchhaltung wird nichts gebucht.</p>
         <button className="primary" disabled={busy} onClick={() => datei.current?.click()}><ScanLine size={15} />Kontoauszug wählen</button>
         <input ref={datei} type="file" multiple accept=".pdf,.csv,.xml,.txt,image/*" style={{ display: 'none' }} aria-label="Kontoauszug Rücklagenkonto wählen" onChange={(e) => lesen(e.target.files)} />

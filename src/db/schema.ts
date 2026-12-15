@@ -1065,4 +1065,11 @@ CREATE TABLE hausgeld_hand (
   erstellt_am TEXT
 );
 `,
+  // Rücklagen (Wunsch 15.12.2026): Solidaritätszuschlag und Kapitalertragsteuer auf die Zinsen von Hand. Zuführung und Zinsen von Hand
+  // werden wieder genutzt; alte, seit 07.12.2026 nicht mehr angezeigte Werte darin werden geleert, damit sich kein Bestand unbemerkt ändert.
+  `
+ALTER TABLE ruecklage_auszug ADD COLUMN soli REAL;
+ALTER TABLE ruecklage_auszug ADD COLUMN kapest REAL;
+UPDATE ruecklage_auszug SET zufuehrung = NULL, zinsen = NULL;
+`,
 ];
