@@ -40,9 +40,9 @@ const { chromium } = require('playwright');
   const t = (await sec.innerText()).replace(/[\u00a0\u202f]/g, ' ');
   const fw = async (l) => sec.locator(`input[aria-label="${l}"]`).inputValue();
   ok('App: Anfangsbestand 45.000,00 und Endbestand 42.038,20', (await fw('Rücklage Anfangsbestand 01.01.2025')) === '45.000,00' && (await fw('Rücklage Endbestand laut Kontoauszug 31.12.2025')) === '42.038,20', t.slice(0, 400));
-  const zins = (await sec.locator('td[aria-label="Rücklage Zinserträge 2025"]').innerText()).replace(/[\u00a0\u202f]/g, ' ');
-  ok('App: Entnahmen 6.000,00 von Hand, Zuführung 3.000,00 gezahlt, Zinsen 38,20 als Rest', (await fw('Rücklage Entnahmen 2025')) === '6.000,00' && zins === '38,20 €'
-    && (await sec.locator('td[aria-label="Rücklage Zuführungen 2025"]').innerText()).includes('3.000,00'), zins);
+  const zins = await fw('Rücklage Zinserträge 2025');
+  ok('App: Entnahmen 6.000,00 von Hand, Zuführung 3.000,00 gezahlt, Zinsen 38,20 als Rest', (await fw('Rücklage Entnahmen 2025')) === '6.000,00' && zins === '38,20'
+    && (await fw('Rücklage Zuführungen 2025')) === '3.000,00', zins);
   ok('App: Buchungen auf 1261/1262 zählen nicht in die Rücklage', !/Konto 126[012]/.test(t));
   const v = sec.locator('tr:has-text("Veränderung im Jahr") td.num');
   ok('App: Veränderung −2.961,80 rot (Abnahme)', (await v.innerText()).includes('-2.961,80') && (await v.getAttribute('class')).includes('neg') && t.includes('Abnahme'), await v.innerText());

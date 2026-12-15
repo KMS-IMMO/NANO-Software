@@ -209,38 +209,49 @@ export function RuecklagenTab({ objektId }: { objektId: number }) {
         <div className="ks-wert"><span>Anfangsbestand 01.01.{jahr}</span><b>{eur(j.anfangsbestand + j.uebernahme)}</b><small>{anfangText}</small></div>
         <div className="ks-wert"><span>Zuführungen gezahlt</span><b>{eur(j.zufuehrungIst)}</b><small>{j.offen > 0.005 ? `${eur(j.offen)} noch offen` : 'alles gezahlt'}</small></div>
         <div className="ks-wert"><span>Endbestand 31.12.{jahr}</span><b>{eur(j.bestand)}</b><small>{j.endeHand !== null ? 'laut Kontoauszug' : 'rechnerisch, Kontoauszug fehlt'}</small></div>
-        <div className={'ks-wert ks-diff ' + (j.endeHand === null ? '' : 'ok')}><span>Zinserträge {jahr}</span><b>{j.endeHand === null ? '–' : eur(j.zinsen)}</b>
-          <small>{j.endeHand === null ? 'errechnet sich, sobald der Endbestand eingetragen ist' : 'Rest aus Endbestand minus Bewegungen'}</small></div>
+        <div className={'ks-wert ks-diff ' + (j.endeHand === null && !j.zinsenHand ? '' : 'ok')}><span>Zinserträge {jahr}</span><b>{j.endeHand === null && !j.zinsenHand ? '–' : eur(j.zinsen)}</b>
+          <small>{j.zinsenHand ? (j.soli || j.kapest ? `von Hand, nach Steuern ${eur(r2(j.zinsen - j.soli - j.kapest))}` : 'von Hand')
+            : j.endeHand === null ? 'errechnet sich, sobald der Endbestand eingetragen ist' : 'Rest aus Endbestand minus Bewegungen'}</small></div>
       </div>}
 
       <div className="grid2 rl-grid">
         <section className="card">
           <div className="card-head"><h2 className="title-ico"><PiggyBank size={22} />Rücklagenkonto {jahr}</h2></div>
-          <p className="muted small" style={{ marginTop: -6 }}>Getrennt von der Buchhaltung. Du trägst Anfangsbestand, Sonderzuführungen, Entnahmen und Endbestand ein (oder scannst den Kontoauszug).
-            Zuführungen kommen aus dem Rücklagen-Anteil der gezahlten Hausgelder, die Zinserträge rechnet NEOSS als Rest.</p>
+          <p className="muted small" style={{ marginTop: -6 }}>Getrennt von der Buchhaltung. Jeder Wert lässt sich von Hand eintragen (oder per Kontoauszug-Scan).
+            Ohne Eingabe kommen die Zuführungen aus dem Rücklagen-Anteil der gezahlten Hausgelder und die Zinserträge rechnet NEOSS als Rest.</p>
           {j && <table className="list rl-tabelle">
             <thead><tr><th>Position</th><th className="num">Betrag</th><th>Herkunft</th></tr></thead>
             <tbody>
               <tr><td>Anfangsbestand 01.01.{jahr}</td>
                 <td className="num"><RlEingabe wert={h?.anfang ?? r2(j.anfangsbestand + j.uebernahme)} hand={h?.anfang != null} label={`Anfangsbestand 01.01.${jahr}`} onSave={sichern('anfang')} /></td>
                 <td className="muted small">{anfangText}</td></tr>
-              <tr><td>+ Zuführungen (Rücklagen-Anteil Hausgeld, gezahlt)</td><td className="num" aria-label={`Zuführungen ${jahr}`}>{eur(j.zufuehrungIst)}</td>
-                <td className="muted small">aus den Hausgeld-Zahlungen{j.offen > 0.005 ? `, Soll ${eur(j.zufuehrung)}, offen ${eur(j.offen)}` : ''}</td></tr>
+              <tr><td>+ Zuführungen (Rücklagen)</td>
+                <td className="num"><RlEingabe wert={j.zufuehrungIst} hand={h?.zufuehrung != null} label={`Zuführungen ${jahr}`} onSave={sichern('zufuehrung')} /></td>
+                <td className="muted small">{h?.zufuehrung != null ? `von dir; laut Hausgeld-Zahlungen ${eur(j.zufuehrungAuto)}` : 'aus den Hausgeld-Zahlungen (Rücklagen-Anteil, gezahlt)'}{j.offen > 0.005 ? `, Soll ${eur(j.zufuehrung)}, offen ${eur(j.offen)}` : ''}</td></tr>
               <tr><td>+ Sonderzuführungen</td>
                 <td className="num"><RlEingabe wert={h?.sonder ?? 0} hand={h?.sonder != null} label={`Sonderzuführungen ${jahr}`} onSave={sichern('sonder')} /></td>
                 <td className="muted small">von dir, falls es welche gibt</td></tr>
               <tr><td>− Entnahmen</td>
                 <td className="num"><RlEingabe wert={h?.entnahme ?? 0} hand={h?.entnahme != null} label={`Entnahmen ${jahr}`} onSave={sichern('entnahme')} /></td>
                 <td className="muted small">von dir</td></tr>
-              <tr><td>+ Zinserträge</td><td className="num" aria-label={`Zinserträge ${jahr}`}>{j.endeHand === null ? <span className="muted">–</span> : eur(j.zinsen)}</td>
-                <td className="muted small">Rest: Endbestand − Anfang − Zuführungen − Sonder + Entnahmen</td></tr>
+              <tr><td>+ Zinserträge</td>
+                <td className="num"><RlEingabe wert={j.zinsenHand || j.endeHand !== null ? j.zinsen : null} hand={j.zinsenHand} leer="–" label={`Zinserträge ${jahr}`} onSave={sichern('zinsen')} /></td>
+                <td className="muted small">{j.zinsenHand ? 'von dir' : j.endeHand !== null ? 'Rest: Endbestand − Anfang − Zuführungen − Sonder + Entnahmen + Steuern' : 'von dir, sonst Rest aus dem Endbestand'}</td></tr>
+              <tr><td>− Solidaritätszuschlag</td>
+                <td className="num"><RlEingabe wert={h?.soli ?? 0} hand={h?.soli != null} label={`Solidaritätszuschlag ${jahr}`} onSave={sichern('soli')} /></td>
+                <td className="muted small">von dir, auf die Zinsen einbehalten</td></tr>
+              <tr><td>− Kapitalertragsteuer</td>
+                <td className="num"><RlEingabe wert={h?.kapest ?? 0} hand={h?.kapest != null} label={`Kapitalertragsteuer ${jahr}`} onSave={sichern('kapest')} /></td>
+                <td className="muted small">von dir, auf die Zinsen einbehalten</td></tr>
               <tr className="sum"><td>= Endbestand 31.12.{jahr}</td>
                 <td className="num"><RlEingabe wert={j.endeHand} hand={j.endeHand !== null} leer="–" label={`Endbestand 31.12.${jahr}`} onSave={sichern('ende')} /></td>
-                <td className="muted small">{j.endeHand !== null ? 'laut Kontoauszug' : `fehlt noch, rechnerisch ${eur(j.rechnerisch)}`}</td></tr>
+                <td className="muted small">{j.endeHand !== null ? (j.differenz !== null ? `laut Kontoauszug; rechnerisch ${eur(j.rechnerisch)}` : 'laut Kontoauszug') : `fehlt noch, rechnerisch ${eur(j.rechnerisch)}`}</td></tr>
               <tr><td className="muted">Rücklage je MEA{meaGes ? ` (${num(meaGes, 0)} MEA)` : ''}</td><td className="num muted">{meaGes ? eur(j.bestand / meaGes) : '–'}</td><td /></tr>
             </tbody>
           </table>}
-          {j && j.endeHand !== null && j.zinsen < -0.005 && <p className="ks-hinweis small">Die Zinserträge sind negativ ({eur(j.zinsen)}). Meist fehlt eine Entnahme oder Gebühr, oder der Anfangsbestand stimmt nicht.</p>}
+          {j && j.differenz !== null && Math.abs(j.differenz) > 0.005 && <p className="ks-hinweis small"><span>Die Werte passen nicht zum Kontoauszug: rechnerisch {eur(j.rechnerisch)}, laut Kontoauszug {eur(j.endeHand ?? 0)}, Differenz <b>{eur(j.differenz)}</b>. Bitte einen Wert prüfen, oder die Zinserträge leeren (↺), dann rechnet NEOSS sie als Rest.</span></p>}
+          {j && j.differenz !== null && Math.abs(j.differenz) <= 0.005 && <p className="info small">Alle Werte von Hand, die Summe passt genau zum Endbestand laut Kontoauszug.</p>}
+          {j && j.endeHand !== null && !j.zinsenHand && j.zinsen < -0.005 && <p className="ks-hinweis small">Die Zinserträge sind negativ ({eur(j.zinsen)}). Meist fehlt eine Entnahme oder Gebühr, oder der Anfangsbestand stimmt nicht.</p>}
           {info && <p className="info">{info}</p>}
           {fehler && <p className="error">{fehler}</p>}
         </section>
