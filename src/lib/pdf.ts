@@ -264,12 +264,12 @@ export class Brief {
   }
 
   /** Zwischenüberschrift mit feiner Bronze-Linie */
-  abschnitt(titel: string) {
+  abschnitt(titel: string, farbe?: [number, number, number]) {
     this.platz(34);   // Überschrift nie allein am Seitenende
     const d = this.doc;
-    // kurzer Goldbalken über der Überschrift wie im hellen N+C-Design
-    d.setFillColor(...GOLD); d.rect(20, this.y - 6.2, 11, 0.9, 'F');
-    d.setFont(SCHRIFT(), 'bold'); d.setFontSize(10.5); d.setTextColor(...GOLD_DUNKEL);
+    // kurzer Goldbalken über der Überschrift wie im hellen N+C-Design (Einnahmen grün, Ausgaben rot)
+    d.setFillColor(...(farbe ?? GOLD)); d.rect(20, this.y - 6.2, 11, 0.9, 'F');
+    d.setFont(SCHRIFT(), 'bold'); d.setFontSize(10.5); d.setTextColor(...(farbe ?? GOLD_DUNKEL));
     d.text(titel.toUpperCase(), 20, this.y, { charSpace: 0.35 });
     d.setTextColor(0); d.setFont(SCHRIFT(), 'normal'); d.setFontSize(10.5);
     this.y += 4;
@@ -292,8 +292,16 @@ export class Brief {
   }
 
   /** Tabelle mit Gruppen (z. B. je Buchungskonto) und Zwischensummen */
-  gruppenTabelle(head: string[], gruppen: { titel: string; zeilen: string[][]; summe: string }[], gesamt: string, breiten: number[], farbe: [number, number, number] = [176, 138, 74]) {
+  gruppenTabelle(head: string[], gruppen: { titel: string; zeilen: string[][]; summe: string }[], gesamt: string, breiten: number[], farbe: [number, number, number] = [176, 138, 74],
+    /** Beträge mit Vorzeichen und Farbe: Ausgaben „−“ rot, Einnahmen „+“ grün (wie in der App) */
+    vorzeichen?: '+' | '−') {
     const n = head.length, letzte = n - 1;
+    if (vorzeichen) {
+      const vz = (t: string) => (t && /\d/.test(t) && !/^[+−-]/.test(t) && !/^0,00/.test(t) ? vorzeichen + t : t);
+      gruppen = gruppen.map((g) => ({ ...g, summe: vz(g.summe), zeilen: g.zeilen.map((z) => z.map((c, i) => (i === letzte ? vz(c) : c))) }));
+      gesamt = vz(gesamt);
+    }
+    const betragFarbe = vorzeichen === '+' ? GRUEN : vorzeichen === '−' ? ROT : null;
     const body: RowInput[] = [];
     // Je Konto zuerst die Gesamtsumme, darunter die einzelnen Zeilen
     for (const g of gruppen) {
@@ -312,13 +320,16 @@ export class Brief {
       headStyles: { ...KOPF_STIL, textColor: farbe.map((c) => Math.round(c * 0.85)) as [number, number, number], lineColor: farbe },
       footStyles: FUSS_STIL,
       columnStyles: cs,
-      didParseCell: (h) => { if (h.section === 'head' && h.column.index === letzte) h.cell.styles.halign = 'right'; },
+      didParseCell: (h) => {
+        if (h.section === 'head' && h.column.index === letzte) h.cell.styles.halign = 'right';
+        if (betragFarbe && h.section !== 'head' && h.column.index === letzte && /\d/.test(String(h.cell.raw && typeof h.cell.raw === 'object' && 'content' in (h.cell.raw as object) ? (h.cell.raw as { content: unknown }).content : h.cell.raw ?? ''))) h.cell.styles.textColor = betragFarbe;
+      },
     });
     this.y = (this.doc as any).lastAutoTable.finalY + 9;
   }
 
   /** Kleine Übersicht, z. B. Einnahmen, Ausgaben, Ergebnis: helle Karten mit feinem Rahmen, eine Karte (hervor) in Gold hervorgehoben */
-  kennzahlen(werte: [string, string][], hervor = -1) {
+  kennzahlen(werte: [string, string][], hervor = -1, farben: ([number, number, number] | null)[] = []) {
     const w = 170 / werte.length, d = this.doc;
     this.platz(18);
     werte.forEach(([t, v], i) => {
@@ -331,7 +342,7 @@ export class Brief {
       while (gT > 6 && d.getTextWidth(T) + 0.25 * T.length > platzT) d.setFontSize(gT -= 0.25);
       d.text(T, x + 3.5, this.y + 5.2, { charSpace: d.getTextWidth(T) + 0.25 * T.length > platzT ? 0 : 0.25 });
       // Wert passt sich der Kachel an: erst kleiner (bis 8 pt), dann mit „…“ gekürzt
-      d.setFont(SCHRIFT(), 'bold'); d.setTextColor(25);
+      d.setFont(SCHRIFT(), 'bold'); if (farben[i]) d.setTextColor(...farben[i]!); else d.setTextColor(25);
       const frei = w - 3 - 6.5; let gr = 12; d.setFontSize(gr);
       while (gr > 8 && d.getTextWidth(v) > frei) d.setFontSize(gr -= 0.5);
       let txt = v; while (txt.length > 1 && d.getTextWidth(txt) > frei) txt = txt.slice(0, -2).trimEnd() + '…';
@@ -535,8 +546,11 @@ export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string
   const ein = rest.filter((x) => x.betrag > 0), aus = rest.filter((x) => x.betrag < 0);
   const summe = (l: typeof ein) => l.reduce((a, x) => a + Math.abs(x.betrag), 0);
   const sEig = eig.reduce((a, x) => a + x.betrag, 0);
-  b.kennzahlen([['Einnahmen', geld(summe(ein))], ['Ausgaben', geld(summe(aus))], ['Ergebnis', geld(summe(ein) - summe(aus))],
-    ...(eig.length ? [['An Eigentümer ausgezahlt', geld(-sEig)] as [string, string]] : [])], 2);
+  const ergebnis = Math.round((summe(ein) - summe(aus)) * 100) / 100;
+  b.kennzahlen([['Einnahmen', '+' + geld(summe(ein))], ['Ausgaben', '−' + geld(summe(aus))], ['Ergebnis', (ergebnis > 0 ? '+' : ergebnis < 0 ? '−' : '') + geld(Math.abs(ergebnis))],
+    ...(eig.length ? [['An Eigentümer ausgezahlt', geld(-sEig)] as [string, string]] : [])], 2, [GRUEN, ROT, ergebnis > 0.005 ? GRUEN : ergebnis < -0.005 ? ROT : null]);
+  if (rest.length) b.absatz(Math.abs(ergebnis) < 0.005 ? 'Einnahmen und Ausgaben sind gleich hoch.'
+    : ergebnis < 0 ? `Die Ausgaben sind um ${geld(-ergebnis)} höher als die Einnahmen.` : `Die Einnahmen sind um ${geld(ergebnis)} höher als die Ausgaben.`, 4);
   const nachKonto = (l: typeof ein) => {
     const m = new Map<string, typeof ein>();
     for (const x of [...l].sort((a, c) => a.konto.localeCompare(c.konto, 'de', { numeric: true }) || a.datum.localeCompare(c.datum))) { if (!m.has(x.konto)) m.set(x.konto, []); m.get(x.konto)!.push(x); }
@@ -555,8 +569,8 @@ export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string
   });
   const ausGruppen = nachKonto(aus).map(([titel, z]) => ({ titel, summe: geld(summe(z)),
     zeilen: ausgabenZeilen(z, (x) => x.einheit ?? '') }));
-  if (ein.length) { b.abschnitt('Einnahmen'); b.gruppenTabelle(['Zahlmonat', 'Zahlungen', 'Einheiten', 'Betrag'], einGruppen, geld(summe(ein)), [34, 30, 80, 26], [91, 140, 104]); }
-  if (aus.length) { b.abschnitt('Ausgaben'); b.gruppenTabelle(['Datum', 'Unternehmen / Buchungstext', 'Einheit', 'Betrag'], ausGruppen, geld(summe(aus)), [22, 98, 24, 26], [176, 138, 74]); }
+  if (ein.length) { b.abschnitt('Einnahmen', GRUEN); b.gruppenTabelle(['Zahlmonat', 'Zahlungen', 'Einheiten', 'Betrag'], einGruppen, geld(summe(ein)), [34, 30, 80, 26], [91, 140, 104], '+'); }
+  if (aus.length) { b.abschnitt('Ausgaben', ROT); b.gruppenTabelle(['Datum', 'Unternehmen / Buchungstext', 'Einheit', 'Betrag'], ausGruppen, geld(summe(aus)), [22, 98, 24, 26], ROT, '−'); }
   if (eig.length) {
     b.abschnitt('Auszahlungen an den Eigentümer');
     b.gruppenTabelle(['Monat', 'Überwiesen am', 'Buchungstext', 'Betrag'], eigentuemerGruppen(eig), geld(-sEig), [34, 30, 80, 26], [91, 104, 140]);
@@ -607,7 +621,7 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
   // Eine Überweisung, die auf mehrere Monate verrechnet wurde, steht als eine Zeile mit dem kompletten Betrag
   const buendel = new Map([...m].map(([k, z]) => [k, zahlungenBuendeln(z)] as const));
   const anzahl = [...buendel.values()].reduce((a, l) => a + l.length, 0);
-  b.kennzahlen([[`Summe ${p.art}`, geld(summe)], [ein ? 'Zahlungen' : 'Buchungen', String(anzahl)], ['Buchungskonten', String(m.size)]], 0);
+  b.kennzahlen([[`Summe ${p.art}`, (ein ? '+' : '−') + geld(summe)], [ein ? 'Zahlungen' : 'Buchungen', String(anzahl)], ['Buchungskonten', String(m.size)]], 0, [ein ? GRUEN : ROT]);
   const wo = (x: (typeof liste)[number]) => (p.mitLiegenschaft ? [x.objekt, x.einheit].filter(Boolean).join(' · ') : x.einheit ?? '') || (ein ? '' : 'alle');
   const gruppen = [...buendel].map(([titel, z]) => ({ titel, summe: geld(z.flat().reduce((a, x) => a + Math.abs(x.betrag), 0)),
     zeilen: ein ? z.map((t) => { const x = t[0]; const v = zahlungVerrechnung(t, geld);
@@ -615,7 +629,7 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
       : ausgabenZeilen(m.get(titel) ?? z.flat(), wo) }));
   if (liste.length) {
     b.gruppenTabelle(['Datum', ein ? 'Zahler / Buchungstext' : 'Unternehmen / Buchungstext', p.mitLiegenschaft ? 'Liegenschaft · Einheit' : 'Einheit', 'Betrag'], gruppen, geld(summe),
-      p.mitLiegenschaft ? [22, 80, 42, 26] : [22, 98, 24, 26], ein ? [91, 140, 104] : [176, 138, 74]);
+      p.mitLiegenschaft ? [22, 80, 42, 26] : [22, 98, 24, 26], ein ? [91, 140, 104] : ROT, ein ? '+' : '−');
   } else b.absatz(`Im Zeitraum gibt es keine ${p.art}.`);
   if (ohne) b.absatz(ein ? `Nicht enthalten: ${ohne} ${ohne === 1 ? 'Einzahlung' : 'Einzahlungen'} vom Eigentümer. Sie sind keine Einnahmen, sondern nur eine Bewegung auf dem Konto.`
     : `Nicht enthalten: ${ohne} ${ohne === 1 ? 'Auszahlung' : 'Auszahlungen'} an den Eigentümer. ${EIGENTUEMER_HINWEIS}`, 6);
