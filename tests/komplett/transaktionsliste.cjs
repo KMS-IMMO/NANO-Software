@@ -37,12 +37,12 @@ const { chromium } = require('playwright');
     const td = tr.querySelector('.tl-betrag-zelle').getBoundingClientRect();
     return b.right <= k.left && b.right <= td.right; }));
   ok('Betrag und Konto überlappen nicht', ueber.length > 0 && ueber.every(Boolean), JSON.stringify(ueber));
-  // Ausgaben rot mit „−“, Einnahmen grün mit „+“ (farbiges Betragsfeld); beim Bearbeiten ohne Vorzeichen
+  // Nur Ausgaben rot mit „−“ (farbiges Betragsfeld); Einnahmen neutral mit „+“ (nicht grün, nicht rot); beim Bearbeiten ohne Vorzeichen
   const farbe = await p.evaluate(() => [...document.querySelectorAll('tr.tl-zeile')].map((tr) => {
     const i = tr.querySelector('.tl-betrag-zelle .betrag-feld input'); const c = getComputedStyle(i);
     return { aus: tr.classList.contains('aus'), wert: i.value, farbe: c.color, grund: c.backgroundColor }; }));
   ok('Ausgabe-Betrag rot mit „−“ auf rotem Feld', farbe.filter((x) => x.aus).length > 0 && farbe.filter((x) => x.aus).every((x) => x.wert.startsWith('−') && x.farbe === 'rgb(192, 57, 43)' && x.grund === 'rgb(253, 236, 234)'), JSON.stringify(farbe));
-  ok('Einnahme-Betrag grün mit „+“ auf grünem Feld', farbe.filter((x) => !x.aus).length > 0 && farbe.filter((x) => !x.aus).every((x) => x.wert.startsWith('+') && x.farbe === 'rgb(46, 125, 50)' && x.grund === 'rgb(231, 243, 232)'), JSON.stringify(farbe));
+  ok('Einnahme-Betrag neutral mit „+“ (nicht grün, nicht rot)', farbe.filter((x) => !x.aus).length > 0 && farbe.filter((x) => !x.aus).every((x) => x.wert.startsWith('+') && !['rgb(46, 125, 50)', 'rgb(192, 57, 43)'].includes(x.farbe) && !['rgb(231, 243, 232)', 'rgb(253, 236, 234)'].includes(x.grund)), JSON.stringify(farbe));
   await p.locator('tr.tl-zeile.aus .tl-betrag-zelle .betrag-feld input').first().focus();
   ok('Beim Bearbeiten steht der Betrag ohne Vorzeichen im Feld', /^[0-9]/.test(await p.locator('tr.tl-zeile.aus .tl-betrag-zelle .betrag-feld input').first().inputValue()));
   await p.locator('tr.tl-zeile.aus .tl-betrag-zelle .betrag-feld input').first().blur(); await p.waitForTimeout(300);

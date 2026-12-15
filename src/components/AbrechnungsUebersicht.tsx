@@ -87,6 +87,22 @@ function Geld({ n, aus, fett = false }: { n: number; aus: boolean; fett?: boolea
   return <span className={'geld ' + (v < 0 ? 'geld-aus' : 'geld-ein')}>{fett ? <b>{t}</b> : t}</span>;
 }
 
+/** Kurzer Buchungstext für die Übersicht: ohne Firmennamen am Anfang, ohne Rechnungsnummer (eigene Spalte),
+ *  ohne Bankzusätze (EREF, MREF, IBAN …) und ohne Anschrift. Der volle Text steht im Tooltip. */
+function kurzText(firma: string | null | undefined, text: string | null | undefined, rechnungsnr?: string | null): string {
+  let t = String(text ?? '');
+  t = t.replace(/\s*\b(EREF|MREF|KREF|CRED|IBAN|BIC|SVWZ|ABWA|ABWE)\b\s*[:+].*$/i, '');
+  if (firma) { const f = firma.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); t = t.replace(new RegExp('^\\s*' + f + '\\s*', 'i'), ''); }
+  if (rechnungsnr) for (const teil of [rechnungsnr, rechnungsnr.split(/\s+/).slice(0, 2).join(' ')]) { const r = teil.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); t = t.replace(new RegExp('\\s*' + r + '(\\s+K\\s*\\d+)?', 'i'), ' '); }
+  t = t.replace(/\s*\b[A-ZÄÖÜ][\wäöüß.-]*\s+\d+[a-z]?\s*,?\s+\d{5}\s+[A-ZÄÖÜ][\wäöüß-]+/g, '');   // Straße Nr. PLZ Ort
+  t = t.replace(/\s+/g, ' ').trim();
+  return t.length > 70 ? t.slice(0, 68).trimEnd() + ' …' : t;
+}
+const textZelle = (b: Row) => {
+  const kurz = kurzText(b.firma, b.text, b.rechnungsnr);
+  return <span title={[b.firma, b.text].filter(Boolean).join(' · ')}>{b.firma ? <b>{b.firma}</b> : null}{b.firma && kurz ? <span className="muted"> · </span> : null}{kurz}</span>;
+};
+
 /** Verteilung der Belege auf die Einheiten (nur in Abrechnungen mit Einheiten) */
 export type BelegVerteilung = { einheiten: Row[]; jeEinheit: (kontoId: number) => Record<number, number> };
 type VtBelege = { einheiten: Row[]; anteile: Record<number, number>[]; abrechnung: Record<number, number>; betrag: number };
@@ -161,7 +177,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
           {vt?.einheiten.map((x) => <th key={x.id} className="num abr-anteil" title={`Anteil ${x.nummer}`}>{x.nummer}</th>)}{bearbeitbar && <th />}</tr></thead>
         {(() => {
           const belegZeile = (b: Row, i: number) => e?.key === keyVon(b) ? zeile(b) : (
-          <tr key={keyVon(b)}><td>{datum(b.datum)}</td><td>{b.firma ? <b>{b.firma}</b> : null}{b.firma && b.text ? <span className="muted"> · </span> : null}{b.text}</td>
+          <tr key={keyVon(b)}><td>{datum(b.datum)}</td><td>{textZelle(b)}</td>
             <td>{b.rechnungsnr ?? '–'}</td><td>{b.einheit ?? 'alle'}</td><td className="muted small">{b.quelle}</td><td className="num"><Geld n={b.betrag} aus={ausgabe} /></td>
             {vt?.einheiten.map((x) => { const a = vt.anteile[i]?.[x.id] ?? 0; return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <Geld n={a} aus={ausgabe} />}</td>; })}
             {bearbeitbar && <td className="actions nowrap">
@@ -177,7 +193,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
             g = [...g].sort((a, b) => reihe(a) - reihe(b));
             const idx = g.map((b) => liste.indexOf(b));
             return <Fragment key={'g' + keyVon(k)}>
-              <tr className="rechnung-gesamt"><td>{datum(k.datum)}</td><td>{k.firma ? <b>{k.firma}</b> : null}{k.firma && k.text ? <span className="muted"> · </span> : null}{k.text}</td>
+              <tr className="rechnung-gesamt"><td>{datum(k.datum)}</td><td>{textZelle(k)}</td>
                 <td>{k.rechnungsnr ?? '–'}</td><td className="nowrap"><b>{g.length} Einheiten</b></td><td className="muted small">{k.quelle}</td>
                 <td className="num"><span className="muted small">Gebuchte Gesamtsumme</span><br /><Geld n={gesamt} aus={ausgabe} fett /></td>
                 {vt?.einheiten.map((x) => { const a = idx.reduce((s, i) => s + (vt.anteile[i]?.[x.id] ?? 0), 0); return <td key={x.id} className={'num abr-anteil' + (Math.abs(a) < 0.005 ? ' muted' : '')}>{Math.abs(a) < 0.005 ? '–' : <Geld n={a} aus={ausgabe} fett />}</td>; })}
