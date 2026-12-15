@@ -1660,15 +1660,11 @@ table.list.tl-tabelle td { padding: 5px 6px; font-size: 13px; vertical-align: mi
 .tl-tabelle .betrag-feld.zelle input { width: 118px; box-sizing: border-box; }
 .tl-tabelle td.num { padding-right: 12px; }
 .tl-tabelle td.tl-betrag-zelle, .tl-tabelle td.tl-a35-zelle { min-width: 134px; }
-/* Ausgaben rot, Einnahmen grün: farbiges Betragsfeld (Vorzeichen − / + kommt aus dem Feld) */
+/* Ausgaben rot (Einnahmen neutral mit +): farbiges Betragsfeld (Vorzeichen − / + kommt aus dem Feld) */
 .tl-tabelle tr.aus td.tl-betrag-zelle .betrag-feld input { color: #C0392B; font-weight: 600; background: #FDECEA; border-color: #f1b7ae; }
-.tl-tabelle tr.ein td.tl-betrag-zelle .betrag-feld input { color: #2E7D32; font-weight: 600; background: #E7F3E8; border-color: #b9dcbc; }
 .tl-tabelle tr.aus td.tl-betrag-zelle .betrag-eur { color: #C0392B; }
-.tl-tabelle tr.ein td.tl-betrag-zelle .betrag-eur { color: #2E7D32; }
 html[data-theme="dunkel"] .tl-tabelle tr.aus td.tl-betrag-zelle .betrag-feld input { color: #ff8a7e; background: rgba(255,90,70,.14); border-color: rgba(255,90,70,.4); }
-html[data-theme="dunkel"] .tl-tabelle tr.ein td.tl-betrag-zelle .betrag-feld input { color: #7fd48a; background: rgba(80,200,100,.13); border-color: rgba(80,200,100,.38); }
 html[data-theme="dunkel"] .tl-tabelle tr.aus td.tl-betrag-zelle .betrag-eur { color: #ff8a7e; }
-html[data-theme="dunkel"] .tl-tabelle tr.ein td.tl-betrag-zelle .betrag-eur { color: #7fd48a; }
 .tl-tabelle select.tl-konto { width: 210px; }
 .tl-tabelle select.tl-einheit { width: 170px; }
 .tl-tabelle select.tl-art { width: 98px; font-weight: 600; }
@@ -1869,7 +1865,7 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .belege tr.rechnung-gesamt td { border-top: 1px solid #e6dccb; background: #f6f1e8; }
 .belege tr.rechnung-anteil td { font-size: 12.5px; padding-top: 3px; padding-bottom: 3px; }
 .belege tr.rechnung-anteil td:nth-child(2) { padding-left: 22px; }
-/* Abrechnung: Ausgaben rot mit −, Einnahmen grün mit + (wie in der Buchungsliste) */
+/* Abrechnung: Ausgaben rot mit −, Einnahmen neutral mit + (wie in der Buchungsliste) */
 .geld { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .geld.geld-aus { color: #C0392B; }
-.geld.geld-ein { color: #2E7D32; }
+.geld.geld-ein { color: inherit; }   /* Einnahmen neutral: im System ist nur Ausgaben rot */

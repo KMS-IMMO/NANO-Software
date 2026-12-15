@@ -502,7 +502,32 @@ export function csv(head: string[], rows: (string | number | null | undefined)[]
 }
 
 /** Einnahmen und Ausgaben einer Liegenschaft auf dem Briefpapier, gegliedert nach Buchungskonten (Anlage zur Jahresabrechnung) */
-export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string; zeitraum: string; anlage?: string; buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; einheit?: string | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null }[] }): Promise<Uint8Array> {
+/** Ausgaben-Zeilen: eine Rechnung, die auf mehrere gewählte Einheiten verteilt wurde (gleicher Kontoumsatz oder Aufteilung),
+ *  steht als eine Zeile mit der gebuchten Gesamtsumme; darunter je Einheit (in fester Reihenfolge) ihr Anteil. */
+type AusBuchung = { datum: string; firma?: string | null; text?: string | null; objekt?: string | null; einheit?: string | null; einheit_lfd?: number | null; betrag: number; bankumsatz_id?: number | null; sollstellung_id?: number | null; aufteilung?: number | null };
+const einheitReihe = (a: AusBuchung, b: AusBuchung) => (Number(a.einheit_lfd ?? 1e9) - Number(b.einheit_lfd ?? 1e9)) || String(a.einheit ?? '').localeCompare(String(b.einheit ?? ''), 'de', { numeric: true });
+function ausgabenZeilen<T extends AusBuchung>(z: T[], wo: (x: T) => string): string[][] {
+  const out: string[][] = [], offen = new Map<string, T[]>(), reihe: T[][] = [];
+  for (const x of z) {
+    const k = x.aufteilung ? 'a' + x.aufteilung : x.bankumsatz_id != null ? 'u' + x.bankumsatz_id : null;
+    const g = k ? offen.get(k) : undefined;
+    if (g) g.push(x); else { const n = [x]; if (k) offen.set(k, n); reihe.push(n); }
+  }
+  for (const t of reihe) {
+    const x = t[0], einh = new Set(t.map((y) => y.einheit).filter(Boolean));
+    if (t.length > 1 && einh.size > 1) {
+      // Auf mehrere Einheiten verteilt: Gesamtsumme, darunter die Anteile
+      out.push([dDatum(x.datum), [x.firma, x.text].filter(Boolean).join(' · ') || '–', `${einh.size} Einheiten`, geld(Math.abs(summeTeile(t)))]);
+      for (const y of [...t].sort(einheitReihe)) out.push(['', `      Anteil ${y.einheit ?? 'alle'}`, wo(y), geld(Math.abs(y.betrag))]);
+    } else {
+      const v = zahlungVerrechnung(t, geld);
+      out.push([dDatum(x.datum), [x.firma, zahlungText(t)].filter(Boolean).join(' · ') + (v ? `\n${v}` : '') || '–', [...new Set(t.map(wo))].join(', '), geld(Math.abs(summeTeile(t)))]);
+    }
+  }
+  return out;
+}
+
+export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string; zeitraum: string; anlage?: string; buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; einheit?: string | null; einheit_lfd?: number | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null; aufteilung?: number | null }[] }): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
   b.berichtKopf('Einnahmen und Ausgaben', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum, p.anlage ?? ''], new Date().toISOString().slice(0, 10));
   // Auszahlungen an den Eigentümer (Mietverwaltung) sind keine Ausgaben: eigener Block unter dem Ergebnis
@@ -529,7 +554,7 @@ export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string
     }) };
   });
   const ausGruppen = nachKonto(aus).map(([titel, z]) => ({ titel, summe: geld(summe(z)),
-    zeilen: z.map((x) => [dDatum(x.datum), [x.firma, x.text].filter(Boolean).join(' · ') || '–', x.einheit ?? '', geld(Math.abs(x.betrag))]) }));
+    zeilen: ausgabenZeilen(z, (x) => x.einheit ?? '') }));
   if (ein.length) { b.abschnitt('Einnahmen'); b.gruppenTabelle(['Zahlmonat', 'Zahlungen', 'Einheiten', 'Betrag'], einGruppen, geld(summe(ein)), [34, 30, 80, 26], [91, 140, 104]); }
   if (aus.length) { b.abschnitt('Ausgaben'); b.gruppenTabelle(['Datum', 'Unternehmen / Buchungstext', 'Einheit', 'Betrag'], ausGruppen, geld(summe(aus)), [22, 98, 24, 26], [176, 138, 74]); }
   if (eig.length) {
@@ -570,7 +595,7 @@ export async function stammblattPdf(titel: string, zeilen: string[], gruppen: { 
 /** Nur Einnahmen oder nur Ausgaben als Liste auf dem Briefpapier: je Buchungskonto die Summe, darunter jede einzelne Buchung.
  *  Auszahlungen an den / Einzahlungen vom Eigentümer sind weder Einnahmen noch Ausgaben und stehen nicht in der Liste. */
 export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben'; objekt: string; adresse?: string; zeitraum: string; mitLiegenschaft?: boolean;
-  buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; objekt?: string | null; einheit?: string | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null }[] }): Promise<Uint8Array> {
+  buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; objekt?: string | null; einheit?: string | null; einheit_lfd?: number | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null; aufteilung?: number | null }[] }): Promise<Uint8Array> {
   const ein = p.art === 'Einnahmen';
   const b = new Brief(await absender()).neuerBrief();
   b.berichtKopf(p.art, [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum], new Date().toISOString().slice(0, 10));
@@ -585,8 +610,9 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
   b.kennzahlen([[`Summe ${p.art}`, geld(summe)], [ein ? 'Zahlungen' : 'Buchungen', String(anzahl)], ['Buchungskonten', String(m.size)]], 0);
   const wo = (x: (typeof liste)[number]) => (p.mitLiegenschaft ? [x.objekt, x.einheit].filter(Boolean).join(' · ') : x.einheit ?? '') || (ein ? '' : 'alle');
   const gruppen = [...buendel].map(([titel, z]) => ({ titel, summe: geld(z.flat().reduce((a, x) => a + Math.abs(x.betrag), 0)),
-    zeilen: z.map((t) => { const x = t[0]; const v = zahlungVerrechnung(t, geld);
-      return [dDatum(x.datum), [x.firma, zahlungText(t)].filter(Boolean).join(' · ') + (v ? `\n${v}` : '') || '–', [...new Set(t.map(wo))].join(', '), geld(Math.abs(summeTeile(t)))]; }) }));
+    zeilen: ein ? z.map((t) => { const x = t[0]; const v = zahlungVerrechnung(t, geld);
+      return [dDatum(x.datum), [x.firma, zahlungText(t)].filter(Boolean).join(' · ') + (v ? `\n${v}` : '') || '–', [...new Set(t.map(wo))].join(', '), geld(Math.abs(summeTeile(t)))]; })
+      : ausgabenZeilen(m.get(titel) ?? z.flat(), wo) }));
   if (liste.length) {
     b.gruppenTabelle(['Datum', ein ? 'Zahler / Buchungstext' : 'Unternehmen / Buchungstext', p.mitLiegenschaft ? 'Liegenschaft · Einheit' : 'Einheit', 'Betrag'], gruppen, geld(summe),
       p.mitLiegenschaft ? [22, 80, 42, 26] : [22, 98, 24, 26], ein ? [91, 140, 104] : [176, 138, 74]);
