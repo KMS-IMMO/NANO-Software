@@ -17,6 +17,7 @@ import { HausgeldMonate } from '../components/HausgeldMonate';
 import { abweichungen, handzahlungAufPosten, handzahlungText, type Abweichung } from '../logic/handzahlung';
 import { aufPassendenPosten, kontoKonflikte, type KontoKonflikt } from '../logic/kontoPosten';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
+import { guthabenAutomatisch, guthabenText } from '../logic/zahlungsstand';
 
 const heute = () => new Date().toISOString().slice(0, 10);
 const zahl = (s: string) => betragZahl(s) ?? 0;
@@ -77,6 +78,8 @@ export function SollstellungenPage() {
     // Zahlungen aus der Transaktionsliste automatisch mit ihren Posten verbinden (und doppelte Handbuchungen entfernen)
     const v = await loseZahlungenVerbinden(objekt === '' ? null : Number(objekt)).catch(() => null);
     if (v && (v.verbunden || v.doppelt)) setInfo(verbindenText(v));
+    // Guthaben ohne Monat mit fälligen Raten verrechnen (Wunsch 16.12.2026, abschaltbar unter Offene Posten)
+    const g = guthabenText(await guthabenAutomatisch(objekt === '' ? null : Number(objekt)).catch(() => null)); if (g) setInfo((i) => [i, g].filter(Boolean).join(' '));
     const w = [`substr(s.monat, 1, 7) BETWEEN $1 AND $2`];
     if (objekt !== '') w.push(`o.id = ${Number(objekt)}`);
     const r = await db.select(`SELECT * FROM (${OP_SQL} WHERE ${w.join(' AND ')}) ORDER BY monat, objekt, einheit_lfd, einheit, art`, [von, bis]);

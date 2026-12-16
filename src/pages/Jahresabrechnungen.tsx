@@ -94,6 +94,8 @@ async function vorjahrAnteile(objektId: number, jahr: number): Promise<Record<st
 }
 
 interface Einzel extends Ergebnis { soll: number; ist: number; ruecklageSoll: number; vorschuss: number; spitze: number; rueckstand: number;
+  /** Zahlungsstand (Wunsch 16.12.2026): Hausgeld ohne Monat (Guthaben), gezahlt gesamt, Soll − gezahlt (> 0 Rückstand, < 0 mehr gezahlt) und Endbetrag = Spitze + Zahlungsstand */
+  ohneMonat: number; gezahlt: number; zahlstand: number; endbetrag: number;
   mieter?: { name: string; kosten: number; vz: number; saldo: number; ueberEigentuemer: boolean } }
 
 
@@ -151,6 +153,11 @@ export function WegAbrechnungPage() {
       WHERE art IN ('Hausgeld', 'Rücklage') AND vertrag_id IS NULL AND substr(monat, 1, 4) = $1 GROUP BY person_id, einheit_id, monat, art`, [String(jahr)]);
     // Vermietete Einheiten: Nebenkostenabrechnung der Mieter (umlagefähige Kosten gegen deren Vorauszahlungen)
     const nk = (await nkBerechnen(Number(objekt), jahr)).erg.filter((x) => x.nutzer.art === 'Mieter');
+    // Hausgeld ohne Monat (Überzahlung / Guthaben oder ohne gewählten Monat gebucht) im Jahr: zählt im Zahlungsstand als gezahlt
+    const ohneM = await db.select(`SELECT b.einheit_id, b.datum, b.betrag FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id JOIN einheiten e ON e.id = b.einheit_id
+      WHERE e.objekt_id = $1 AND k.nummer = '1010' AND b.betrag > 0 AND b.rechnung_id IS NULL
+        AND (b.sollstellung_id IS NULL OR NOT EXISTS (SELECT 1 FROM sollstellungen s0 WHERE s0.id = b.sollstellung_id))
+        AND COALESCE(b.jahr, CAST(substr(b.datum, 1, 4) AS INTEGER)) = $2`, [objekt, jahr]);
     const res = verteilen(jahr, einheiten, nutzer, p, { verbrauch, messdienst }).map((r): Einzel => {
       const x = hg.find((y) => y.person_id === r.nutzer.person_id && y.einheit_id === r.nutzer.einheit_id) ?? { soll: 0, ist: 0 };
       // Rücklagenanteil im Hausgeld (Soll) für die Monate des Eigentümers
@@ -169,7 +176,11 @@ export function WegAbrechnungPage() {
       const m = nk.filter((y) => y.nutzer.einheit_id === r.nutzer.einheit_id);
       const mieter = m.length ? { name: m.map((y) => y.nutzer.name).join(', '), kosten: r2(m.reduce((a, y) => a + y.summe, 0)), vz: r2(m.reduce((a, y) => a + y.vz, 0)),
         saldo: r2(m.reduce((a, y) => a + y.saldo, 0)), ueberEigentuemer: m.some((y) => y.ueberEigentuemer) } : undefined;
-      return { ...r, mieter, soll: r2(Number(x.soll)), ist: r2(Number(x.ist)), ruecklageSoll: r2(rs), vorschuss, spitze: r2(r.summe - vorschuss), rueckstand: r2(Number(x.soll) - Number(x.ist)) };
+      const ohneMonat = r2(ohneM.filter((y) => y.einheit_id === r.nutzer.einheit_id && String(y.datum) >= String(r.nutzer.von).slice(0, 10) && String(y.datum).slice(0, 10) <= String(r.nutzer.bis).slice(0, 10))
+        .reduce((a, y) => a + Number(y.betrag), 0));
+      const gezahlt = r2(Number(x.ist) + ohneMonat), zahlstand = r2(Number(x.soll) - gezahlt), spitze = r2(r.summe - vorschuss);
+      return { ...r, mieter, soll: r2(Number(x.soll)), ist: r2(Number(x.ist)), ruecklageSoll: r2(rs), vorschuss, spitze, rueckstand: r2(Number(x.soll) - Number(x.ist)),
+        ohneMonat, gezahlt, zahlstand, endbetrag: r2(spitze + zahlstand) };
     });
     setErg(res);
     setVorjahr(await vorjahrAnteile(Number(objekt), jahr - 1));
@@ -364,12 +375,18 @@ export function WegAbrechnungPage() {
       b.y += b.klein(`Miteigentumsanteil ${num(meaE, 0)} von ${num(meaGes, 0)}${q ? ` (${prozent(q)})` : ''} · Fläche ${fl(r.einheit.flaeche)} m² · Eigentum im Jahr: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)}`, 20, b.y, 170, [107, 111, 118], 9) + 6;
       b.absatz(p.anrede === 'Frau' && p.nachname ? `Sehr geehrte Frau ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : p.anrede === 'Herr' && p.nachname ? `Sehr geehrter Herr ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : 'Sehr geehrte Damen und Herren,', 2);
       b.absatz(`hier ist Ihre Abrechnung für das Jahr ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, die Einzelheiten folgen auf den nächsten Seiten.`, 6);
+      // Mit Zahlungsstand (mehr oder weniger gezahlt als laut Wirtschaftsplan): was unterm Strich zu tun ist, nichts doppelt
+      const mitStand = Math.abs(r.zahlstand) > 0.005;
+      const standTun = r.endbetrag > 0.005
+        ? `Bitte überweisen Sie unterm Strich ${geld(r.endbetrag)}. ${r.zahlstand > 0 ? `Darin ist offenes Hausgeld von ${geld(r.zahlstand)} enthalten.` : `Ihre Mehrzahlung von ${geld(-r.zahlstand)} ist schon abgezogen.`}${nach ? ' Die Nachzahlung ist nach dem Beschluss fällig.' : ''}`
+        : r.endbetrag < -0.005 ? `Sie erhalten unterm Strich ${geld(-r.endbetrag)} ${beschluss}. ${r.zahlstand < 0 ? 'Ihre Mehrzahlung ist schon eingerechnet.' : 'Ihr offenes Hausgeld ist schon abgezogen.'} Sie müssen nichts tun.`
+        : 'Nichts. Mit Ihren Zahlungen verrechnet ist alles ausgeglichen.';
       // (1) Ergebnis vorne
       b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: ergebnisText, betrag: geld(Math.abs(r.spitze)), farbe,
-        tunTitel: nach ? 'Was Sie tun müssen' : erst ? 'Was wir tun' : 'Was Sie tun müssen',
-        tun: nach ? `Bitte überweisen Sie den Betrag ${beschluss}. Den genauen Termin nennen wir Ihnen mit dem Beschluss.`
+        tunTitel: (mitStand ? r.endbetrag > 0.005 : nach) ? 'Was Sie tun müssen' : 'Was wir tun',
+        tun: mitStand ? standTun : nach ? `Bitte überweisen Sie den Betrag ${beschluss}. Den genauen Termin nennen wir Ihnen mit dem Beschluss.`
           : erst ? `Sie erhalten den Betrag ${beschluss}. Sie müssen nichts tun.` : 'Nichts. Ihre Vorschüsse und Ihre Kosten sind gleich hoch.',
-        ...(nach && giro?.iban ? { fett: `IBAN ${String(giro.iban).replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim()}`, klein: `Zweck: Hausgeldabrechnung ${jahr} ${nr}` } : {}) });
+        ...((mitStand ? r.endbetrag > 0.005 : nach) && giro?.iban ? { fett: `IBAN ${String(giro.iban).replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim()}`, klein: `Zweck: Hausgeldabrechnung ${jahr} ${nr}` } : {}) });
       // (2) Drei-Zeilen-Rechnung
       b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
       b.rechnung([
@@ -379,6 +396,13 @@ export function WegAbrechnungPage() {
         { text: nach ? '= Ihre Nachzahlung' : erst ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.spitze)),
           erklaerung: nach ? 'Die Vorschüsse haben nicht ganz gereicht.' : erst ? 'Sie haben mehr gezahlt, als an Kosten angefallen ist.' : 'Vorschüsse und Kosten sind gleich.' },
       ], farbe);
+      // Unterm Strich mit dem Zahlungsstand (Wunsch 16.12.2026): nur wenn mehr oder weniger gezahlt wurde als laut Wirtschaftsplan
+      if (Math.abs(r.zahlstand) > 0.005) {
+        const e = r.endbetrag;
+        b.hinweisKasten(`Unterm Strich mit Ihren Zahlungen: ${e > 0.005 ? 'Sie zahlen noch' : e < -0.005 ? 'Sie erhalten' : 'ausgeglichen'}`,
+          `${nach ? 'Nachzahlung' : erst ? 'Guthaben' : 'Ergebnis'} aus der Abrechnung ${geld(Math.abs(r.spitze))}, ${r.zahlstand > 0 ? `dazu ${geld(r.zahlstand)} Hausgeld, das ${jahr} noch nicht gezahlt wurde` : `abzüglich ${geld(-r.zahlstand)}, die Sie ${jahr} mehr als das Hausgeld gezahlt haben`}. `
+          + 'Einzelheiten unter „Ihr Zahlungsstand“ auf der nächsten Seite.', geld(Math.abs(e)));
+      }
       b.klein('Auf den nächsten Seiten: Ihre Kosten, getrennt nach umlagefähig und nicht umlagefähig, und Ihre Rücklage. Auf dem Sonderblatt am Ende erklären wir die Verteilungsschlüssel mit Ihren Zahlen.', 20, b.y, 170, [107, 111, 118], 8.8);
 
       // (3, 4, 6) Kosten nach Gruppen mit Vorjahr und Mieter-Spalte
@@ -425,7 +449,23 @@ export function WegAbrechnungPage() {
       ], [['Vorschüsse für Bewirtschaftung (ohne Rücklage)', geld(r.vorschuss)]]);
       b.tabelle(['Ergebnis', 'Betrag'], [[`Ihre Kosten ${jahr}`, geld(r.summe)], ['minus Ihre Vorschüsse', geld(-r.vorschuss)]],
         [[nach ? 'Nachschuss (Abrechnungsspitze)' : 'Erstattung (Abrechnungsspitze)', geld(Math.abs(r.spitze))]]);
-      if (r.rueckstand > 0.005) b.absatz(`Hinweis: Aus dem Jahr ${jahr} sind noch Hausgeldzahlungen von ${geld(r.rueckstand)} offen. Diese sind unabhängig von der Abrechnungsspitze zu zahlen.`);
+      // Ihr Zahlungsstand: Soll laut Wirtschaftsplan gegen tatsächlich gezahlt, getrennt von der Abrechnungsspitze; zeigt auch Überzahlungen
+      const zs = r.zahlstand;
+      b.platz(Math.abs(zs) > 0.005 ? 110 : 50);   // Zahlungsstand und Unterm Strich zusammen auf einer Seite
+      b.abschnitt(`Ihr Zahlungsstand ${jahr}`); b.y += 2;
+      b.tabelle(['Hausgeld', 'Betrag'], [
+        ['Hausgeld laut Wirtschaftsplan (Soll, mit Rücklage)', geld(r.soll)],
+        [`Tatsächlich gezahlt${r.ohneMonat > 0.005 ? ` (davon ${geld(r.ohneMonat)} ohne Monat, als Guthaben)` : ''}`, geld(-r.gezahlt)],
+      ], [[zs > 0.005 ? 'Rückstand: noch nicht gezahlt' : zs < -0.005 ? 'Mehr gezahlt (Ihr Guthaben)' : 'Ausgeglichen: alles gezahlt', geld(Math.abs(zs))]]);
+      if (Math.abs(zs) > 0.005) {
+        const e = r.endbetrag;
+        b.tabelle(['Unterm Strich', 'Betrag'], [
+          [nach ? 'Nachschuss aus der Abrechnung (Abrechnungsspitze)' : 'Erstattung aus der Abrechnung (Abrechnungsspitze)', geld(r.spitze)],
+          [zs > 0 ? 'plus Rückstand Hausgeld' : 'minus Ihr Guthaben aus Mehrzahlung', geld(zs)],
+        ], [[e > 0.005 ? 'Sie zahlen noch' : e < -0.005 ? 'Sie erhalten' : 'Ausgeglichen', geld(Math.abs(e))]]);
+        b.y += b.klein(zs > 0 ? 'Der Rückstand ergibt sich aus dem Wirtschaftsplan und ist unabhängig vom Beschluss über die Abrechnungsspitze fällig. Wir rechnen ihn hier nur zusammen, damit Sie sehen, was insgesamt offen ist. Nichts davon wird doppelt gefordert.'
+          : 'Ihre Mehrzahlung verrechnen wir mit der Abrechnungsspitze bzw. mit dem nächsten fälligen Hausgeld. Sie müssen dafür nichts tun.', 20, b.y - 2, 170, [107, 111, 118], 8.5) + 4;
+      }
 
       // Rücklage: Kontostand 01.01. und 31.12., Veränderung
       b.platz(50);
@@ -527,14 +567,16 @@ export function WegAbrechnungPage() {
       <section className="card">
         <div className="card-head"><h2>Einzelabrechnungen</h2></div>
         <table className="list">
-          <thead><tr><th>Einheit</th><th>Eigentümer</th><th>Zeitraum</th><th className="num">umlagefähig</th><th className="num">nicht umlagefähig</th><th className="num">Kostenanteil</th><th className="num">Hausgeld-Soll</th><th className="num">abzgl. Rücklage</th><th className="num">Vorschüsse (ohne Rücklage)</th><th className="num">Abrechnungsspitze</th><th className="num">Rückstand Hausgeld</th><th>Mieter (NK-Abrechnung)</th></tr></thead>
+          <thead><tr><th>Einheit</th><th>Eigentümer</th><th>Zeitraum</th><th className="num">umlagefähig</th><th className="num">nicht umlagefähig</th><th className="num">Kostenanteil</th><th className="num">Hausgeld-Soll</th><th className="num">abzgl. Rücklage</th><th className="num">Vorschüsse (ohne Rücklage)</th><th className="num">Abrechnungsspitze</th><th className="num">Zahlungsstand</th><th className="num">Unterm Strich</th><th>Mieter (NK-Abrechnung)</th></tr></thead>
           <tbody>{erg.map((r) => (
             <tr key={r.nutzer.key}>
               <td>{r.einheit.nummer}</td><td>{r.nutzer.name}</td><td className="small">{datum(r.nutzer.von)} – {datum(r.nutzer.bis)}</td>
               <td className="num">{eur(r.zeilen.filter((z) => z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num">{eur(r.zeilen.filter((z) => !z.pos.umlagefaehig).reduce((a, z) => a + z.betrag, 0))}</td><td className="num"><b>{eur(r.summe)}</b></td>
               <td className="num">{eur(r.soll)}</td><td className="num">{eur(-r.ruecklageSoll)}</td><td className="num">{eur(r.vorschuss)}</td>
               <td className={'num ' + (r.spitze > 0 ? 'neg' : 'pos')}><b>{r.spitze > 0 ? 'Nachschuss ' : 'Erstattung '}{eur(Math.abs(r.spitze))}</b></td>
-              <td className={'num ' + (r.rueckstand > 0.005 ? 'neg' : '')}>{eur(r.rueckstand)}</td>
+              <td className={'num ' + (r.zahlstand > 0.005 ? 'neg' : r.zahlstand < -0.005 ? 'pos' : '')} title={`Soll ${eur(r.soll)}, gezahlt ${eur(r.gezahlt)}${r.ohneMonat > 0.005 ? ` (davon ${eur(r.ohneMonat)} ohne Monat)` : ''}`}>
+                {r.zahlstand > 0.005 ? <>{eur(r.zahlstand)}<div className="small">Rückstand</div></> : r.zahlstand < -0.005 ? <>{eur(-r.zahlstand)}<div className="small">mehr gezahlt</div></> : <span className="muted">alles gezahlt</span>}</td>
+              <td className={'num ' + (r.endbetrag > 0.005 ? 'neg' : 'pos')}><b>{r.endbetrag > 0.005 ? 'zahlt ' : r.endbetrag < -0.005 ? 'erhält ' : ''}{eur(Math.abs(r.endbetrag))}</b></td>
               <td className="small">{r.mieter ? <>{r.mieter.name}<div className="muted">VZ {eur(r.mieter.vz)} · <span className={farbe(r.mieter.saldo)}>{r.mieter.saldo > 0 ? 'Nachzahlung' : 'Guthaben'} {eur(Math.abs(r.mieter.saldo))}</span></div></> : <span className="muted">selbst genutzt</span>}</td>
             </tr>))}
           </tbody>

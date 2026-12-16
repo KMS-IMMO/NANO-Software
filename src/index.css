@@ -1813,6 +1813,35 @@ html[data-theme="dunkel"] .sd-nr { background: rgba(214,164,104,.18); color: #e8
 .bf-monate { margin-top: 10px; display: grid; gap: 6px; }
 .posten-mehr { color: #B26A00; font-weight: 600; }
 
+/* ===== Soll-Ist-Hinweis im Buchen-Fenster (Über- und Unterzahlungen, 16.12.2026) ===== */
+.soll-ist { margin-top: 10px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 10px 12px; background: var(--panel); display: grid; gap: 8px; animation: nano-rein .25s ease both; }
+.soll-ist.mehr { border-left-color: #B26A00; }
+.soll-ist.weniger { border-left-color: var(--neg); }
+.soll-ist.gleich { border-left-color: var(--pos); }
+.soll-ist p { margin: 0; }
+.soll-ist-zahlen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.soll-ist-zahlen span { display: grid; gap: 2px; }
+.soll-ist-zahlen small { color: var(--muted); font-size: 12px; }
+.soll-ist-zahlen b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.soll-ist.mehr .soll-ist-diff b { color: #B26A00; }
+.soll-ist.weniger .soll-ist-diff b { color: var(--neg); }
+.soll-ist.gleich .soll-ist-diff b { color: var(--pos); }
+.soll-ist-wahl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+.soll-ist-wahl button { display: grid; justify-items: start; gap: 2px; text-align: left; padding: 7px 10px; border-radius: 10px; position: relative; }
+.soll-ist-wahl button span { color: var(--muted); font-size: 12px; }
+.soll-ist-wahl button.an { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px rgba(176,138,74,.16); }
+.soll-ist-wahl button svg { position: absolute; top: 8px; right: 8px; color: var(--accent-dark); }
+p.soll-ist { display: block; }
+
+/* ===== Offene Posten je Einheit ===== */
+.einheit-konten .card-head { gap: 12px; }
+.einheit-konten .ek-zeile { cursor: pointer; }
+.einheit-konten .ek-zeile.rueck td:first-child { box-shadow: inset 3px 0 0 var(--neg); }
+.einheit-konten .ek-zeile.gut td:first-child { box-shadow: inset 3px 0 0 var(--pos); }
+.einheit-konten .ek-detail > td { background: var(--accent-soft); padding-top: 4px; padding-bottom: 10px; }
+.einheit-konten .ek-monate { background: var(--panel); border-radius: 10px; }
+.einheit-konten tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
+
 /* ===== Zahler-Auswahl beim Buchen: eine Zeile je Einheit (Einheit · Etage · Name · Offen) ===== */
 .ew-knopf { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-width: 0; text-align: left; }
 .ew-knopf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

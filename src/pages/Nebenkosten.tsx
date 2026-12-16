@@ -16,6 +16,8 @@ import { direktHinweis, eigeneSchluessel, nichtVerteilteKosten, tageImJahr, zeil
 import { loseZahlungenVerbinden, verbindenText } from '../logic/soll';
 import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
+import { mieterStand, type MieterStand } from '../logic/zahlungsstand';
+import { vorauszahlungSoll } from '../logic/nebenkosten';
 import { oeffnen, speichern } from '../lib/dateien';
 import { JahrWahl } from '../components/DatumFeld';
 
@@ -87,7 +89,7 @@ export function NebenkostenPage() {
   async function vorschauPdf(entwurf: boolean): Promise<Uint8Array> {
     const o = objekte.find((x) => x.id === objekt)!;
     const b = new Brief(await absender());
-    for (const r of erg.filter((x) => x.nutzer.art === 'Mieter')) abrechnungPdf(b.neuerBrief(), o, jahr, r, await vermieter(r.einheit.id, jahr), await mieterAnschrift(r.nutzer.person_id, o, r.nutzer.name));
+    for (const r of erg.filter((x) => x.nutzer.art === 'Mieter')) abrechnungPdf(b.neuerBrief(), o, jahr, r, await vermieter(r.einheit.id, jahr), await mieterAnschrift(r.nutzer.person_id, o, r.nutzer.name), await standFuer(r, jahr));
     return (entwurf ? b.entwurf() : b).bytes();
   }
 
@@ -98,7 +100,7 @@ export function NebenkostenPage() {
       const abs = await absender();
       let n = 0, letzter = '';
       for (const r of erg.filter((x) => x.nutzer.art === 'Mieter')) {
-        letzter = await speichern(abrechnungPdf(new Brief(abs), o, jahr, r, await vermieter(r.einheit.id, jahr), await mieterAnschrift(r.nutzer.person_id, o, r.nutzer.name)).seitenzahlen().bytes(), `NK-Abrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`,
+        letzter = await speichern(abrechnungPdf(new Brief(abs), o, jahr, r, await vermieter(r.einheit.id, jahr), await mieterAnschrift(r.nutzer.person_id, o, r.nutzer.name), await standFuer(r, jahr)).seitenzahlen().bytes(), `NK-Abrechnung ${jahr} ${r.einheit.nummer} ${r.nutzer.name}.pdf`,
           { bezug: 'Objekt', bezugId: o.id, ordner: [o.name, 'Nebenkostenabrechnungen', String(jahr)] });
         n++;
       }
@@ -255,6 +257,7 @@ export function NebenkostenPage() {
 }
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Eigentümer der Einheit am Jahresende (bei vermieteten WEG-Einheiten der Vermieter) */
 /** Anschrift des Mieters: Anrede und Name, eigene Anschrift falls eingetragen, sonst die der Liegenschaft */
@@ -275,7 +278,16 @@ async function vermieter(einheitId: number, jahr: number): Promise<string> {
 const basisKurz = (s: Schluessel, v: number) => (Math.abs(v - Math.round(v)) < 0.0005 ? num(v, 0) : basisFmt(s, v));
 const GRAU: [number, number, number] = [107, 111, 118];
 
-function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentuemer: string, anschrift?: string[]): Brief {
+/** Zahlungsstand des Mieters (Wunsch 16.12.2026): Soll der Vorauszahlungen laut Vertrag, offene Kaltmiete, Guthaben ohne Monat */
+async function standFuer(r: NkErgebnis, jahr: number): Promise<MieterStand | undefined> {
+  if (r.ueberEigentuemer || !r.nutzer.vertrag_id) return undefined;
+  const v = (await db.select('SELECT * FROM mietvertraege WHERE id = $1', [r.nutzer.vertrag_id]))[0];
+  if (!v) return undefined;
+  const anp = await db.select('SELECT * FROM mietanpassungen WHERE vertrag_id = $1', [v.id]);
+  return mieterStand(v.id, r.nutzer.einheit_id, jahr, vorauszahlungSoll(v, anp, jahr), r.vz);
+}
+
+function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentuemer: string, anschrift?: string[], stand?: MieterStand): Brief {
   const nach = r.saldo > 0.005, gut = r.saldo < -0.005, farbe = nach ? ROT : gut ? GRUEN : [31, 35, 40] as [number, number, number];
   const ergebnisText = nach ? 'Ihre Nachzahlung' : gut ? 'Ihr Guthaben' : 'Ausgeglichen';
   const w = wid(o.objekt_nr, r.einheit.lfd_nr);
@@ -288,12 +300,16 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
   b.absatz(`hier ist Ihre Abrechnung der Betriebs- und Heizkosten für ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, darunter die Kosten im Einzelnen.`, 6);
   const an = eigentuemer ? `Ihren Vermieter (${eigentuemer})` : 'Ihren Vermieter';
   const er = eigentuemer ? `Ihr Vermieter (${eigentuemer})` : 'Ihr Vermieter';
+  // Unterm Strich (Wunsch 16.12.2026): offene Kaltmiete und Guthaben ohne Monat mit dem Ergebnis zusammengerechnet, nichts doppelt
+  const extra = stand ? r2(stand.mieteOffen - stand.guthaben) : 0, ende = r2(r.saldo + extra), mitStand = Math.abs(extra) > 0.005;
   b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: ergebnisText, betrag: geld(Math.abs(r.saldo)), farbe,
-    tunTitel: gut ? 'Was wir tun' : 'Was Sie tun müssen',
-    tun: nach ? (r.ueberEigentuemer ? `Bitte überweisen Sie den Betrag innerhalb von 30 Tagen an ${an}.` : 'Bitte überweisen Sie den Betrag innerhalb von 30 Tagen nach Erhalt dieser Abrechnung.')
+    tunTitel: (mitStand ? ende <= 0.005 : gut) ? 'Was wir tun' : 'Was Sie tun müssen',
+    tun: mitStand ? (ende > 0.005 ? `Wir verrechnen das Ergebnis mit Ihren offenen Zahlungen. Bitte überweisen Sie unterm Strich ${geld(ende)} innerhalb von 30 Tagen.`
+      : ende < -0.005 ? `Wir verrechnen das Ergebnis mit Ihren offenen Zahlungen und erstatten Ihnen unterm Strich ${geld(-ende)}. Sie müssen nichts tun.`
+      : 'Nichts. Mit Ihren Zahlungen verrechnet ist alles ausgeglichen.') : nach ? (r.ueberEigentuemer ? `Bitte überweisen Sie den Betrag innerhalb von 30 Tagen an ${an}.` : 'Bitte überweisen Sie den Betrag innerhalb von 30 Tagen nach Erhalt dieser Abrechnung.')
       : gut ? (r.ueberEigentuemer ? `${er} erstattet Ihnen den Betrag oder verrechnet ihn mit der nächsten Miete. Sie müssen nichts tun.` : 'Wir erstatten Ihnen den Betrag oder verrechnen ihn mit der nächsten Miete. Sie müssen nichts tun.')
       : 'Nichts. Ihre Vorauszahlungen und Ihre Kosten sind gleich hoch.',
-    ...(nach ? { klein: `Zweck: Nebenkostenabrechnung ${jahr} ${r.einheit.nummer}` } : {}) });
+    ...((mitStand ? ende > 0.005 : nach) ? { klein: `Zweck: Nebenkostenabrechnung ${jahr} ${r.einheit.nummer}` } : {}) });
   b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
   b.rechnung([
     { text: `Ihre Kosten ${jahr}`, betrag: geld(r.summe), erklaerung: 'Ihr Anteil an den umlagefähigen Kosten des Hauses, einzeln aufgeführt auf der nächsten Seite' },
@@ -301,6 +317,10 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
     { text: nach ? '= Ihre Nachzahlung' : gut ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.saldo)),
       erklaerung: nach ? 'Die Vorauszahlungen haben nicht ganz gereicht.' : gut ? 'Sie haben mehr vorausgezahlt, als an Kosten angefallen ist.' : 'Vorauszahlungen und Kosten sind gleich.' },
   ], farbe);
+  if (stand && mitStand) b.hinweisKasten(`Unterm Strich mit Ihren Zahlungen: ${ende > 0.005 ? 'Sie zahlen noch' : ende < -0.005 ? 'Sie erhalten' : 'ausgeglichen'}`,
+    [`${nach ? 'Nachzahlung' : gut ? 'Guthaben' : 'Ergebnis'} aus dieser Abrechnung ${geld(Math.abs(r.saldo))}`,
+      stand.mieteOffen > 0.005 ? `dazu noch offene Kaltmiete ${jahr} ${geld(stand.mieteOffen)}` : '',
+      stand.guthaben > 0.005 ? `abzüglich Ihr Guthaben aus Mehrzahlungen ${geld(stand.guthaben)}` : ''].filter(Boolean).join(', ') + '. Einzelheiten unter „Ihr Zahlungsstand“ auf der nächsten Seite.', geld(Math.abs(ende)));
   b.klein('Auf der nächsten Seite: Ihre Kosten im Einzelnen, mit Verteilungsschlüssel und Ihrem Anteil.', 20, b.y, 170, GRAU, 8.8);
   // Direkt zugeordnete Kosten als eigene Zeile, nur der gemeinschaftliche Rest wird nach dem Schlüssel verteilt
   b.neueSeite();
@@ -312,6 +332,21 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
   b.tabelle(['Kostenart', 'Gesamtkosten', 'Verteilt nach', 'Ihr Anteil', 'Ihre Kosten'], body,
     [[{ content: 'Summe Ihrer Kosten', colSpan: 4 }, geld(r.summe)]], 1);
   const hw = direktHinweis(r.zeilen, geld); if (hw) b.absatz(hw);
+  // Ihr Zahlungsstand: Vorauszahlungen laut Vertrag gegen gezahlt (die Differenz steckt schon im Ergebnis), dazu was sonst offen ist
+  if (stand) {
+    const d = r2(stand.soll - stand.gezahlt);
+    b.platz(Math.abs(extra) > 0.005 ? 105 : 50);
+    b.abschnitt(`Ihr Zahlungsstand ${jahr}`); b.y += 2;
+    b.tabelle(['Vorauszahlungen Nebenkosten', 'Betrag'], [
+      ['Vorauszahlungen laut Mietvertrag (Soll)', geld(stand.soll)],
+      ['Tatsächlich gezahlt', geld(stand.gezahlt)],
+    ], [[d > 0.005 ? 'Weniger gezahlt (im Ergebnis oben enthalten)' : d < -0.005 ? 'Mehr gezahlt (im Ergebnis oben angerechnet)' : 'Vollständig gezahlt', geld(Math.abs(d))]]);
+    if (Math.abs(extra) > 0.005) b.tabelle(['Unterm Strich', 'Betrag'], [
+      [nach ? 'Nachzahlung aus dieser Abrechnung' : 'Guthaben aus dieser Abrechnung', geld(r.saldo)],
+      ...(stand.mieteOffen > 0.005 ? [[`plus noch offene Kaltmiete ${jahr}`, geld(stand.mieteOffen)]] : []),
+      ...(stand.guthaben > 0.005 ? [['minus Ihr Guthaben aus Mehrzahlungen (ohne Monat)', geld(-stand.guthaben)]] : []),
+    ], [[ende > 0.005 ? 'Sie zahlen noch' : ende < -0.005 ? 'Sie erhalten' : 'Ausgeglichen', geld(Math.abs(ende))]]);
+  }
   if (r.ueberEigentuemer) b.absatz('Diese Abrechnung erstellen wir im Auftrag Ihres Vermieters.');
   if (r.hdl || r.hwl || r.hbg) b.steuer35a(r, 'mieter');
   b.platz(14 + b.grussHoehe);   // Schlusssatz und Gruß zusammen, aber nicht mehr Platz als nötig
