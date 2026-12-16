@@ -1,4 +1,5 @@
 // Offene Posten (Miete und Hausgeld) mit Soll-Stellung und Statistik offen / gezahlt.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db, type Row } from '../db';
@@ -7,7 +8,6 @@ import { datum, eur } from '../components/EntityTable';
 import { alsBezahlt } from './Sollstellungen';
 import { OP_SQL, mahnenAbTage, postenStatus, loseZahlungenVerbinden } from '../logic/soll';
 import { STATUS_KLASSE } from './Sollstellungen';
-import { heuteLokal } from '../lib/heute';
 
 const heute = () => heuteLokal();
 const offen = (r: Row) => r.betrag - r.bezahlt > 0.005;

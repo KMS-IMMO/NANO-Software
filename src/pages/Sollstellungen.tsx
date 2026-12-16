@@ -1,3 +1,4 @@
+import { heuteLokal } from '../lib/heute';
 import { betragZahl, betragText } from '../lib/betrag';
 import { MonatWahl } from '../components/MonatWahl';
 // Sollstellungen: monatlich zu zahlende Beträge (Miete, Vorauszahlungen, Hausgeld) je Einheit auflisten,
@@ -17,7 +18,6 @@ import { HausgeldMonate } from '../components/HausgeldMonate';
 import { abweichungen, handzahlungAufPosten, handzahlungText, type Abweichung } from '../logic/handzahlung';
 import { aufPassendenPosten, kontoKonflikte, type KontoKonflikt } from '../logic/kontoPosten';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
-import { heuteLokal } from '../lib/heute';
 
 const heute = () => heuteLokal();
 const zahl = (s: string) => betragZahl(s) ?? 0;
