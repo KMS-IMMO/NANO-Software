@@ -96,12 +96,11 @@ export async function mails(postfach: string, ordnerId: string, suche = ''): Pro
 export async function mail(postfach: string, id: string): Promise<Mail> {
   return graph<Mail>('GET', `${basis(postfach)}/messages/${id}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,conversationId,isRead,isDraft`, undefined, true);
 }
-/** Inhalt einer Mail mit Formatierung (HTML) wie in Outlook; eingebettete Bilder (cid:) werden direkt eingesetzt */
-export async function mailHtml(postfach: string, id: string): Promise<string> {
+/** Inhalt einer Mail mit Formatierung (HTML) wie in Outlook; eingebettete Bilder (cid:) werden direkt eingesetzt. null bei reinen Textmails. */
+export async function mailHtml(postfach: string, id: string): Promise<string | null> {
   const r = await graph<{ body?: { contentType: string; content: string } }>('GET', `${basis(postfach)}/messages/${id}?$select=body`);
   const b = r.body;
-  if (!b) return '';
-  if (!/html/i.test(b.contentType)) return `<pre style="white-space:pre-wrap;font-family:inherit;margin:0">${escHtml(b.content)}</pre>`;
+  if (!b || !/html/i.test(b.contentType)) return null;
   let html = b.content;
   if (/src=["']?cid:/i.test(html)) {
     const l = await graph<{ value: { id: string; isInline?: boolean }[] }>('GET', `${basis(postfach)}/messages/${id}/attachments?$select=id,isInline`).catch(() => ({ value: [] }));
@@ -114,7 +113,6 @@ export async function mailHtml(postfach: string, id: string): Promise<string> {
   }
   return html;
 }
-export const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Mail-HTML entschärfen: keine Skripte, keine eingebetteten Fenster, keine Formulare, keine Ereignis-Attribute */
 export function htmlSicher(html: string, css = ''): string {
