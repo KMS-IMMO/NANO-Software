@@ -18,6 +18,7 @@ import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkEr
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { JahrWahl } from '../components/DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
 const einheitText: Record<string, string> = { Fläche: 'm²', MEA: 'MEA', Einheiten: 'Einh.', Personen: 'Pers.-Tage', Verbrauch: 'Verbr.', Messdienst: '€ lt. Messdienst', Direkt: '€', Summe: '€' };
 const basisFmt = (s: Schluessel, v: number) => (s === 'Personen' ? num(v, 0) : s === 'Einheiten' ? num(v, 3) : num(v, 2));
@@ -279,7 +280,7 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
   const nach = r.saldo > 0.005, gut = r.saldo < -0.005, farbe = nach ? ROT : gut ? GRUEN : [31, 35, 40] as [number, number, number];
   const ergebnisText = nach ? 'Ihre Nachzahlung' : gut ? 'Ihr Guthaben' : 'Ausgeglichen';
   const w = wid(o.objekt_nr, r.einheit.lfd_nr);
-  b.kopf(anschrift ?? [r.nutzer.name, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
+  b.kopf(anschrift ?? [r.nutzer.name, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], heuteLokal());
   b.betreff(`Betriebs- und Heizkostenabrechnung ${jahr}`);
   b.y -= 4;
   b.y += b.klein(`${o.name}, ${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')} · Einheit ${r.einheit.nummer}${w ? ` (W-ID ${w})` : ''}${r.einheit.flaeche ? `, ${num(r.einheit.flaeche)} m²` : ''}\n`

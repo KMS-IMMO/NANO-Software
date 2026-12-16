@@ -10,8 +10,9 @@ import { FirmenPage, PersonenPage } from './Personen';
 import { TERMINARTEN, terminKlasse } from '../logic/termine';
 import { SchadensberichtDialog } from '../components/SchadensberichtDialog';
 import { DatumFeld } from '../components/DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const OBJEKTE_SQL = 'SELECT id, name FROM objekte ORDER BY name';
 
 function useObjekte() {

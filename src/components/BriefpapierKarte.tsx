@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FileUp, Eye, Trash2, X, Sparkles, Undo2 } from 'lucide-react';
 import { APP_NAME, appBriefpapierSetzen, briefpapierAusDatei, briefpapierLaden, briefpapierSpeichern, pdfSeitenAlsBilder, vorherigesBriefpapier, vorherigesWiederherstellen } from '../lib/briefpapier';
 import { Brief, absender } from '../lib/pdf';
+import { heuteLokal } from '../lib/heute';
 
 export function BriefpapierKarte() {
   const [erste, setErste] = useState('');
@@ -69,7 +70,7 @@ export function BriefpapierKarte() {
     try {
       await optionenSpeichern();
       const b = new Brief(await absender()).neuerBrief();
-      b.kopf(['Herrn', 'Max Mustermann', 'Musterstraße 1', '50667 Köln'], new Date().toISOString().slice(0, 10));
+      b.kopf(['Herrn', 'Max Mustermann', 'Musterstraße 1', '50667 Köln'], heuteLokal());
       b.betreff('Musterbrief: so sehen Abrechnungen und Mahnungen mit deinem Briefpapier aus');
       b.absatz('Sehr geehrter Herr Mustermann,');
       b.absatz('dieser Brief zeigt, wie Text und Tabellen auf deinem Briefpapier liegen. Anschrift und Datum stehen an den Stellen für einen Fensterumschlag (DIN lang). Ist der Platz unten zu knapp oder überdeckt der Text die Fußzeile, ändere den Rand unten.');

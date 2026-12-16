@@ -6,6 +6,7 @@ import { FileDown, Pencil, X } from 'lucide-react';
 import { db, insert, remove, update, type Row } from '../db';
 import { doppeltePerson, ibanFehler, ortZurPlz, plzFehler } from '../lib/pruefen';
 import { DatumFeld } from './DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
 export type FieldType = 'text' | 'number' | 'date' | 'time' | 'select' | 'textarea' | 'checkbox';
 
@@ -205,7 +206,7 @@ export function EntityTable({ title, table, fields, listSql, listParams = [], fi
     const { oeffnen, speichern } = await import('../lib/dateien');
     const heute = new Date().toLocaleDateString('de-DE');
     const bytes = await listePdf(title, `Stand ${heute} · ${body.length} Einträge${filter ? ` · Suche „${filter}“` : ''}`, nutz.map((i) => txt(ths[i])), body, fuss.length ? fuss : undefined, rechts);
-    oeffnen(await speichern(bytes, `${title} ${new Date().toISOString().slice(0, 10)}.pdf`, { bezug: 'Objekt', bezugId: 0, ordner: ['Berichte'] }));
+    oeffnen(await speichern(bytes, `${title} ${heuteLokal()}.pdf`, { bezug: 'Objekt', bezugId: 0, ordner: ['Berichte'] }));
   };
 
   return (

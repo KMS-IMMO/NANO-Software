@@ -7,6 +7,7 @@
 import { bankStart } from './kontostart';
 import { db, type Row } from '../db';
 import type { Pruefung } from './abschluss';
+import { heuteLokal } from '../lib/heute';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const eurT = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -62,7 +63,7 @@ export async function kontoabgleich(objekt: number, jahr: number): Promise<Konto
     const erfasstAb = k.saldo_datum && k.saldo_datum >= von && k.saldo_datum < bis
       ? new Date(new Date(k.saldo_datum + 'T12:00:00').getTime() + 864e5).toISOString().slice(0, 10) : null;
     const ersterMonat = erfasstAb ? Number(erfasstAb.slice(5, 7)) : 1;
-    const heute = new Date().toISOString().slice(0, 10);
+    const heute = heuteLokal();
     const monateOhne = (k.saldo_datum && k.saldo_datum >= bis) ? [] : MONATE.filter((_, i) => {
       const mm = `${jahr}-${String(i + 1).padStart(2, '0')}`;
       return i + 1 >= ersterMonat && `${mm}-31` < heute.slice(0, 7) + '-01' && !u.some((x) => String(x.datum).startsWith(mm));

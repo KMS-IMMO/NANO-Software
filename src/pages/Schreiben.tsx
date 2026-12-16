@@ -15,8 +15,9 @@ import {
   EMPFAENGER_ARTEN, SCHREIBEN_FELDER, VORGABE_TEXT, empfaengerLaden, empfaengerText, personenDerLiegenschaft, schreibenListe, schreibenPdf,
   schreibenSpeichern, vorlageAlsBrief, type Empfaenger, type Schreiben,
 } from '../logic/schreiben';
+import { heuteLokal } from '../lib/heute';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 
 export function SchreibenBereich({ objektId, objektName, weg, rest }: { objektId: number; objektName: string; weg: boolean; rest: string[] }) {
   const [liste, setListe] = useState<Row[]>([]);

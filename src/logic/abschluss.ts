@@ -4,6 +4,7 @@
 import { abgleichPruefungen, kontoabgleich } from './kontoabgleich';
 import { db, sicherheit, type Row } from '../db';
 import { BJ } from './buchung';
+import { heuteLokal } from '../lib/heute';
 
 export type AbschlussArt = 'WEG' | 'Nebenkosten';
 export const ABSCHLUSS_TEXT: Record<AbschlussArt, string> = { WEG: 'Hausgeldabrechnung', Nebenkosten: 'Nebenkostenabrechnung' };
@@ -17,7 +18,7 @@ export async function abschlussLaden(objekt: number, jahr: number, art: Abschlus
 
 export async function abschliessen(objekt: number, jahr: number, art: AbschlussArt, ergebnis: Record<string, unknown>) {
   await db.execute(`INSERT INTO abrechnungen (objekt_id, art, jahr, status, abgeschlossen_am, ergebnis) VALUES ($1, $2, $3, 'Abgeschlossen', $4, $5)`,
-    [objekt, art, jahr, new Date().toISOString().slice(0, 10), JSON.stringify(ergebnis)]);
+    [objekt, art, jahr, heuteLokal(), JSON.stringify(ergebnis)]);
 }
 
 /** Abschluss aufheben: nur mit Begründung, sie steht mit Datum am Abschluss und im Änderungsprotokoll */
@@ -25,7 +26,7 @@ export async function abschlussAufheben(objekt: number, jahr: number, art: Absch
   const g = String(grund ?? '').trim();
   if (g.length < 5) throw new Error('Bitte kurz begründen, warum der Abschluss aufgehoben wird.');
   await db.execute(`UPDATE abrechnungen SET status = 'Aufgehoben', aufhebung_grund = $4, aufgehoben_am = $5 WHERE objekt_id = $1 AND jahr = $2 AND art = $3 AND status = 'Abgeschlossen'`,
-    [objekt, jahr, art, g, new Date().toISOString().slice(0, 10)]);
+    [objekt, jahr, art, g, heuteLokal()]);
 }
 
 /** Offene Posten, die „Ergebnis buchen“ aus dem Abschluss erzeugt (WEG: Abrechnungsspitzen, Miete: NK-Nachzahlung/-Guthaben) */
@@ -71,7 +72,7 @@ export async function abschlussLoeschen(objekt: number, jahr: number, art: Absch
   const w = opWhere(o, j, art);
   const n = (await db.select(`SELECT COUNT(*) AS n, COALESCE(SUM(EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = s.id)), 0) AS bez FROM sollstellungen s WHERE ${w}`))[0] ?? {};
   const g = String(grund ?? '').trim() || 'Abschluss gelöscht, Jahr wird neu gebucht';
-  const heute = new Date().toISOString().slice(0, 10);
+  const heute = heuteLokal();
   const esc = (t: string) => t.replace(/'/g, "''");
   const sql = `BEGIN;
     DELETE FROM sollstellungen WHERE id IN (SELECT s.id FROM sollstellungen s WHERE ${w} AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = s.id));
@@ -149,7 +150,7 @@ export const sperrText = (name: string) => `Die ${name} ist abgeschlossen. Buchu
 
 /** Prüfungen vor dem Abschluss. `sperrt` = muss erfüllt sein, sonst nur Hinweis. */
 export async function pruefen(objekt: number, jahr: number, art: AbschlussArt, extra: Pruefung[] = []): Promise<Pruefung[]> {
-  const von = `${jahr}-01-01`, bis = `${jahr}-12-31`, heute = new Date().toISOString().slice(0, 10);
+  const von = `${jahr}-01-01`, bis = `${jahr}-12-31`, heute = heuteLokal();
   const out: Pruefung[] = [];
   out.push({ ok: heute > bis, sperrt: true, text: `Das Jahr ${jahr} ist abgelaufen`, hinweis: heute > bis ? undefined : `Abschließen geht ab dem 01.01.${jahr + 1}.` });
   const bank = Number((await db.select(`SELECT COUNT(*) AS n FROM bankumsaetze u JOIN bankkonten k ON k.id = u.bankkonto_id

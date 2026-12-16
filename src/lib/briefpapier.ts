@@ -5,6 +5,7 @@ import { pdfjsLaden } from './pdfjs';
 import { db } from '../db';
 import appErste from '../assets/briefpapier/kms-app-erste.jpg?url';
 import appFolge from '../assets/briefpapier/kms-app-folge.jpg?url';
+import { heuteLokal } from './heute';
 
 export interface Briefpapier {
   erste: string;            // JPEG als data-URL
@@ -90,7 +91,7 @@ export async function appBriefpapierSetzen() {
   const alt = Object.fromEntries((await db.select(`SELECT schluessel, wert FROM einstellungen WHERE schluessel IN (${SCHLUESSEL.map((_, i) => '$' + (i + 1)).join(',')})`, SCHLUESSEL))
     .map((r) => [r.schluessel, r.wert ?? '']));
   if (alt.briefpapier_erste && alt.briefpapier_name !== APP_NAME) {
-    const sicherung: Record<string, string> = { briefpapier_vorher_datum: new Date().toISOString().slice(0, 10) };
+    const sicherung: Record<string, string> = { briefpapier_vorher_datum: heuteLokal() };
     for (const k of SCHLUESSEL) sicherung[k.replace('briefpapier_', 'briefpapier_vorher_')] = alt[k] ?? '';
     await briefpapierSpeichern(sicherung);
   }

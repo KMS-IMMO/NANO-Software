@@ -4,6 +4,7 @@ import { Eraser, Eye, FileUp, PenLine, Trash2, X } from 'lucide-react';
 import { freistellen, unterschriftAusDatei, unterschriftLaden, unterschriftSpeichern } from '../lib/unterschrift';
 import { Brief, absender } from '../lib/pdf';
 import { pdfSeitenAlsBilder } from '../lib/briefpapier';
+import { heuteLokal } from '../lib/heute';
 
 export function UnterschriftKarte() {
   const [bild, setBild] = useState('');
@@ -77,7 +78,7 @@ export function UnterschriftKarte() {
   async function musterZeigen() {
     await angabenSpeichern();
     const b = new Brief(await absender()).neuerBrief();
-    b.kopf(['Herrn', 'Max Mustermann', 'Musterstraße 1', '50667 Köln'], new Date().toISOString().slice(0, 10));
+    b.kopf(['Herrn', 'Max Mustermann', 'Musterstraße 1', '50667 Köln'], heuteLokal());
     b.betreff('Musterbrief mit Unterschrift');
     b.absatz('Sehr geehrter Herr Mustermann,');
     b.absatz('so erscheint deine Unterschrift unter Briefen, Mahnungen, Abrechnungen und den PDF-Berichten.');

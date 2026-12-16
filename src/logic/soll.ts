@@ -3,6 +3,7 @@
 import { db, type Row } from '../db';
 import { buchungGesperrt, gesperrt, sperrText } from './abschluss';
 import { ablegen, artVon, bezeichnungVon, erfassen, loeschen as papierkorbLoeschen } from '../db/papierkorb';
+import { heuteLokal } from '../lib/heute';
 
 export function monate(von: string, bis: string): string[] {
   const out: string[] = [];
@@ -73,7 +74,7 @@ export async function sollStellen(bisMonat: string, opt: { von?: string; objektI
   // Hausgeld (WEG): Schuldner ist der jeweilige Eigentümer im Monat
   const hg = opt.vertragId ? [] : await db.select(`SELECT h.*, e.objekt_id, o.ruecklage_zahlweise FROM hausgeld h JOIN einheiten e ON e.id = h.einheit_id
     JOIN objekte o ON o.id = e.objekt_id WHERE o.verwaltungsart = 'WEG'${opt.objektId ? ` AND o.id = ${Number(opt.objektId)}` : ''} ORDER BY h.gueltig_ab`);
-  const eig = await db.select('SELECT * FROM eigentum ORDER BY anteil DESC');
+  const eig = await db.select('SELECT * FROM eigentum ORDER BY anteil DESC, id');
   const einheiten = [...new Set(hg.map((h) => h.einheit_id))];
   for (const eid of einheiten) {
     const saetze = hg.filter((h) => h.einheit_id === eid);
@@ -113,7 +114,7 @@ export async function stammdatenPosten(einheitIds: number[], monateListe: string
   const anp = vertraege.length ? await db.select(`SELECT * FROM mietanpassungen WHERE vertrag_id IN (${vertraege.map((v) => v.id).join(',')})`) : [];
   const hg = await db.select(`SELECT h.*, o.ruecklage_zahlweise FROM hausgeld h JOIN einheiten e ON e.id = h.einheit_id JOIN objekte o ON o.id = e.objekt_id
     WHERE h.einheit_id IN (${ids}) ORDER BY h.gueltig_ab`);
-  const eig = await db.select(`SELECT * FROM eigentum WHERE einheit_id IN (${ids}) ORDER BY anteil DESC`);
+  const eig = await db.select(`SELECT * FROM eigentum WHERE einheit_id IN (${ids}) ORDER BY anteil DESC, id`);
   const out: Posten[] = [];
   const will = (a: string) => art === ALLE_ARTEN || art === a;
   for (const eid of einheitIds) {
@@ -186,7 +187,7 @@ export const OP_SQL = `
 
 /** Zahldatum für „Als bezahlt buchen“: Posten aus einem früheren Jahr gelten am Fälligkeitstag als bezahlt, sonst heute.
  *  Sonst stünde z. B. Hausgeld 2025, das erst im November 2026 nachgetragen wird, zum 31.12.2025 noch als offene Forderung im Vermögensbericht. */
-export function zahldatumFuer(r: Row, heute = new Date().toISOString().slice(0, 10)): string {
+export function zahldatumFuer(r: Row, heute = heuteLokal()): string {
   const f = String(r.faellig ?? '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(f) && f.slice(0, 4) < heute.slice(0, 4) ? f : heute;
 }
@@ -265,7 +266,7 @@ export async function handzahlungenDatieren(objekt: number, jahr: number): Promi
 }
 
 /** Status eines Postens: bezahlt, erwartet (noch nicht fällig), fällig (überfällig in der Frist), mahnen, gemahnt */
-export function postenStatus(r: Row, mahnenAbTage = 14, heute = new Date().toISOString().slice(0, 10)): 'bezahlt' | 'erwartet' | 'fällig' | 'mahnen' | 'gemahnt' {
+export function postenStatus(r: Row, mahnenAbTage = 14, heute = heuteLokal()): 'bezahlt' | 'erwartet' | 'fällig' | 'mahnen' | 'gemahnt' {
   if (r.betrag - r.bezahlt <= 0.005) return 'bezahlt';
   if (r.faellig >= heute) return 'erwartet';
   if (Number(r.mahnstufe) > 0) return 'gemahnt';

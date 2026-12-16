@@ -17,8 +17,9 @@ import {
   teilnehmerAbgleichen, versammlungLaden, versammlungSpeichern, type Stimme, type Top, type Versammlung,
   MEHRHEITEN, type Mehrheit,
 } from '../logic/versammlung';
+import { heuteLokal } from '../lib/heute';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const jetztZeit = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const kuerzel = (t: Row) => ((t.vorname?.[0] ?? '') + (t.nachname?.[0] ?? t.firma?.[0] ?? t.name?.[0] ?? '')).toUpperCase() || '?';
 const nameKurz = (t: Row) => [t.vorname, t.nachname].filter(Boolean).join(' ') || t.firma || t.name;

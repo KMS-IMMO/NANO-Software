@@ -4,6 +4,7 @@ import { db, type Row } from '../db';
 import { AKTIV } from '../db/labels';
 import { Brief, absender, dDatum, type Absender } from '../lib/pdf';
 import { briefanrede, fuellen } from './ms365';
+import { heuteLokal } from '../lib/heute';
 
 export type EmpfaengerArt = 'person' | 'firma' | 'eigentuemer' | 'mieter' | 'frei';
 export const EMPFAENGER_ARTEN: { wert: EmpfaengerArt; label: string; nurWeg?: boolean }[] = [
@@ -129,7 +130,7 @@ export async function schreibenPdf(s: Schreiben, opt: { abs?: Absender; empfaeng
     b.neuerBrief();
     starts.push(b.doc.getNumberOfPages());
     const w = { Sachbearbeiter: sachbearbeiter, ...e.werte };
-    b.kopf(e.anschrift, s.datum || new Date().toISOString().slice(0, 10));
+    b.kopf(e.anschrift, s.datum || heuteLokal());
     if (s.betreff?.trim()) b.betreff(fuellen(s.betreff.trim(), w));
     const text = fuellen(String(s.text ?? '').replace(/\r/g, ''), w).replace(/\s+$/, '');
     for (const absatz of text.split(/\n{2,}/)) if (absatz.trim()) b.absatz(absatz.replace(/^\n+/, ''));

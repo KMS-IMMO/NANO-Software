@@ -35,6 +35,7 @@ import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
 import { AKTIV, EINHEIT_TYPEN, einheitLabel, HEIZUNGSARTEN, SCHLUESSEL, WARMWASSER, personLabel, personOptions, widSql } from '../db/labels';
 import { DatumFeld } from '../components/DatumFeld';
 import { SchreibenBereich } from './Schreiben';
+import { heuteLokal } from '../lib/heute';
 
 const adresse = (o: Row) => [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 const statusPill = (v: any) => <span className={'pill ' + String(v ?? 'Aktiv').toLowerCase()}>{v ?? 'Aktiv'}</span>;
@@ -355,7 +356,7 @@ function VorauszahlungenTab({ objektId, weg }: { objektId: number; weg: boolean 
         JOIN personen p ON p.id = v.mieter_id WHERE e.objekt_id = $1 AND ${AKTIV()} ORDER BY e.lfd_nr, e.nummer`, [objektId]);
       const a = await db.select(`SELECT a.* FROM mietanpassungen a JOIN mietvertraege v ON v.id = a.vertrag_id JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1`, [objektId]);
       const m = new Date().toISOString().slice(0, 7);
-      const heute = new Date().toISOString().slice(0, 10);
+      const heute = heuteLokal();
       // Seit wann gilt die Vorauszahlung? Letzte Anpassung von NK/HK bis heute, sonst Vertragsbeginn
       const seit = (x: Row) => a.filter((y) => y.vertrag_id === x.id && y.gueltig_ab <= heute && (y.nk_vorauszahlung != null || y.hk_vorauszahlung != null || y.kaltmiete != null))
         .map((y) => String(y.gueltig_ab)).sort().pop() ?? x.beginn;

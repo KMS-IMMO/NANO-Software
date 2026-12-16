@@ -89,6 +89,12 @@ try {
     const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
     melde('Einzelabrechnung: Direktkosten als eigene Zeile, Gesamt × Schlüssel = Anteil, Hinweis auf andere Einheiten', r.code === 0 && okN > 0 && !fail.length, `${okN} Prüfungen grün${fail.length ? `, ${fail.length} rot: ${fail.join(' | ').slice(0, 300)}` : ''}${r.code ? `, Abbruch (Code ${r.code})` : ''}`);
   }
+  // 9) Befunde der Prüfung vom 16.12.2026 (Miteigentümer, Rücklage, Auswertung, Eigentümerabrechnung, DATEV, Datum)
+  {
+    const r = await lauf('pruefung-1612.cjs'); writeFileSync(join(AUS, 'pruefung-1612.txt'), r.aus);
+    const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
+    melde('Prüfung 16.12.: Miteigentümer gemeinsam, Rücklage nach Zahltag, gleicher Rücklagenstand, nur bezahlte Rechnungen, DATEV-Konten, Ortszeit', r.code === 0 && okN > 0 && !fail.length, `${okN} Prüfungen grün${fail.length ? `, ${fail.length} rot: ${fail.join(' | ').slice(0, 300)}` : ''}${r.code ? `, Abbruch (Code ${r.code})` : ''}`);
+  }
 } catch { /* Ergebnis steht unten */ }
 const rot = ergebnis.filter((e) => !e.gut);
 const text = `Komplettest ${new Date().toLocaleString('de-DE')}: ${rot.length ? `${rot.length} von ${ergebnis.length} ROT` : `alle ${ergebnis.length} Teile grün`}\n` + ergebnis.map((e) => `${e.gut ? 'OK  ' : 'FAIL'} ${e.name}${e.info ? ' – ' + e.info : ''}`).join('\n') + '\n';

@@ -10,9 +10,10 @@ import { sollStellen } from '../logic/soll';
 import { eur } from './EntityTable';
 import { ibanFehler, kautionHinweis, ortZurPlz, plzFehler } from '../lib/pruefen';
 import { DatumFeld } from './DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 
 type Daten = Record<string, string>;
 

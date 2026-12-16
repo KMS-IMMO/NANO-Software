@@ -7,8 +7,9 @@ import { datum, eur } from '../components/EntityTable';
 import { alsBezahlt } from './Sollstellungen';
 import { OP_SQL, mahnenAbTage, postenStatus, loseZahlungenVerbinden } from '../logic/soll';
 import { STATUS_KLASSE } from './Sollstellungen';
+import { heuteLokal } from '../lib/heute';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const offen = (r: Row) => r.betrag - r.bezahlt > 0.005;
 
 type Gruppierung = 'Objekt' | 'Schuldner' | 'Monat' | 'Jahr';

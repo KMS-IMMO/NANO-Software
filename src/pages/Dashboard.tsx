@@ -9,6 +9,7 @@ import { Donut } from '../components/Donut';
 import { OP_SQL } from '../logic/soll';
 import { Zaehler } from '../components/Zaehler';
 import type { StadtObjekt } from '../components/Stadt3D';
+import { heuteLokal } from '../lib/heute';
 // 3D-Stadt (three.js) erst nachladen: Kennzahlen stehen sofort da, die Stadt erscheint einen Moment später
 const Stadt3D = lazy(() => import('../components/Stadt3D').then((m) => ({ default: m.Stadt3D })));
 
@@ -186,7 +187,7 @@ export function DashboardPage() {
               <div className="leit-termine">{d.termine.map((t, i) => (
                 <Link key={i} to={t.ziel}>
                   <span className="leit-datum"><b>{new Date(t.datum).getDate()}</b><small>{new Date(t.datum).toLocaleDateString('de-DE', { month: 'short' })}</small></span>
-                  <span><b>{t.titel}</b><small>{t.art}{t.uhrzeit ? ` · ${t.uhrzeit} Uhr` : ''}{wahl == null && t.objekt ? ` · ${t.objekt}` : ''}{t.datum < new Date().toISOString().slice(0, 10) ? ` · überfällig seit ${datum(t.datum)}` : ''}</small></span>
+                  <span><b>{t.titel}</b><small>{t.art}{t.uhrzeit ? ` · ${t.uhrzeit} Uhr` : ''}{wahl == null && t.objekt ? ` · ${t.objekt}` : ''}{t.datum < heuteLokal() ? ` · überfällig seit ${datum(t.datum)}` : ''}</small></span>
                 </Link>))}
               </div>)}
           </section>

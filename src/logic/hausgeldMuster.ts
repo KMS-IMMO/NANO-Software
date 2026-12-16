@@ -4,6 +4,7 @@
 // Ein Klick bucht sie auf 1010 und dieselbe Einheit, und zwar auf den Monat des Zahlungsdatums. Von selbst wird nie gebucht.
 import { db, insert, type Row } from '../db';
 import { handzahlungAufPosten, handzahlungText } from './handzahlung';
+import { heuteLokal } from '../lib/heute';
 
 export const MUSTER_ANZAHL = 3;
 const name = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -12,7 +13,7 @@ const iban = (s: unknown) => String(s ?? '').replace(/\s/g, '').toUpperCase();
 /** Merkt sich eine von Hand im Buchen-Fenster gebuchte Hausgeldzahlung aus dem Kontoauszug */
 export async function handGebuchtMerken(umsatzId: number, einheitId: number) {
   await db.execute(`INSERT INTO hausgeld_hand (bankumsatz_id, einheit_id, erstellt_am) VALUES ($1, $2, $3)
-    ON CONFLICT(bankumsatz_id) DO UPDATE SET einheit_id = excluded.einheit_id`, [umsatzId, einheitId, new Date().toISOString().slice(0, 10)]);
+    ON CONFLICT(bankumsatz_id) DO UPDATE SET einheit_id = excluded.einheit_id`, [umsatzId, einheitId, heuteLokal()]);
 }
 
 export interface HausgeldMuster { einheitId: number; einheit: string; kontoId: number; anzahl: number; monat: string }

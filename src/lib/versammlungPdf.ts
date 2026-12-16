@@ -5,6 +5,7 @@ import type { Row } from '../db';
 import { Brief, absender, dDatum, type Absender } from './pdf';
 import { SCHRIFT } from './pdfSchrift';
 import { ergebnis, einladenBis, type Versammlung } from '../logic/versammlung';
+import { heuteLokal } from './heute';
 
 const anschrift = (p: Row, o: Row) => {
   const name = [p.vorname, p.nachname].filter(Boolean).join(' ');
@@ -56,7 +57,7 @@ export async function einladungPdf(vs: Versammlung, nurPerson?: number, mitVollm
   const abs = await absender();
   const b = new Brief(abs);
   const { v } = vs;
-  const heute = new Date().toISOString().slice(0, 10);
+  const heute = heuteLokal();
   const liste = vs.teilnehmer.filter((t) => !nurPerson || t.person_id === nurPerson);
   for (const t of liste) {
     b.neuerBrief();
@@ -195,7 +196,7 @@ function vollmachtSeite(b: Brief, vs: Versammlung, t: Row, abs: Absender) {
   const name = [t.vorname, t.nachname].filter(Boolean).join(' ') || t.firma || t.name;
   b.neuerBrief();
   b.berichtKopf('Vollmacht', [`für die ${art(v)}`, `${weg(v)}, ${[v.o_strasse, [v.o_plz, v.o_ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')}`,
-    `am ${dDatum(v.datum)}${v.uhrzeit ? `, ${v.uhrzeit} Uhr` : ''}${v.ort ? `, ${v.ort}` : ''}`], new Date().toISOString().slice(0, 10));
+    `am ${dDatum(v.datum)}${v.uhrzeit ? `, ${v.uhrzeit} Uhr` : ''}${v.ort ? `, ${v.ort}` : ''}`], heuteLokal());
   b.abschnitt('Vollmachtgeber');
   b.y += 1;
   b.felder([['Eigentümer', name], ['Einheit', t.einheiten || '–'], ['Anschrift', [t.strasse, [t.plz, t.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ') || '–'], ['Miteigentumsanteil', t.mea ? `${zahl(Number(t.mea))} MEA` : '–']]);

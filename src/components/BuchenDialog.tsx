@@ -14,10 +14,11 @@ import { HausgeldMonate } from './HausgeldMonate';
 import { handGebuchtMerken } from '../logic/hausgeldMuster';
 import { loseZahlungenVerbinden } from '../logic/soll';
 import { KontoKarten } from './KontoBlaetter';
+import { heuteLokal } from '../lib/heute';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 
 /** Teil einer Splittbuchung: Konto, Betrag, eigener Text und § 35a-Anteil */
 type Teil = { konto: number | null; betrag: string; text: string; a35: string };

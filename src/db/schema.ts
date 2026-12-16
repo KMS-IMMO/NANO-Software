@@ -1072,4 +1072,8 @@ ALTER TABLE ruecklage_auszug ADD COLUMN soli REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN kapest REAL;
 UPDATE ruecklage_auszug SET zufuehrung = NULL, zinsen = NULL;
 `,
+  // DATEV (Prüfung 16.12.2026): eigene DATEV-Kontonummer je Buchungskonto (vom Steuerberater, leer = NEOSS-Nummer). NEOSS-Nummern sind kein SKR03/SKR04.
+  `
+ALTER TABLE buchungskonten ADD COLUMN datev_konto TEXT;
+`,
 ];

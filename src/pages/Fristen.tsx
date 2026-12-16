@@ -7,6 +7,7 @@ import { EntityTable, datum } from '../components/EntityTable';
 import { useObjektKontext } from '../logic/objektKontext';
 import { plusMonate } from '../logic/wiederkehrend';
 import { DatumFeld } from '../components/DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
 export const FRIST_VORLAGEN: { titel: string; art: string; monate: number | null }[] = [
   { titel: 'Rauchmelder-Wartung', art: 'Wartung', monate: 12 },
@@ -25,7 +26,7 @@ export const FRIST_VORLAGEN: { titel: string; art: string; monate: number | null
 ];
 export const FRIST_ARTEN = ['Wartung', 'Prüfung', 'Versicherung', 'Vertrag', 'Sonstiges'];
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const tageBis = (d: string) => Math.round((new Date(d + 'T12:00:00').getTime() - new Date(heute() + 'T12:00:00').getTime()) / 86400000);
 
 /** Alle offenen Fristen (eigene und automatisch aus Mietverträgen), sortiert nach Fälligkeit */

@@ -11,8 +11,9 @@ import { einheitPerson } from '../db/labels';
 import { eur } from './EntityTable';
 import { letztesDokument, speichern } from '../lib/dateien';
 import { DatumFeld } from './DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 

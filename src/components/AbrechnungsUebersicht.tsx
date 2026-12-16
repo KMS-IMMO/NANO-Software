@@ -13,6 +13,7 @@ import { BJ, buchungLoeschen, loeschHinweis } from '../logic/buchung';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { nurNkKosten } from '../logic/nebenkosten';
 import { DatumFeld } from './DatumFeld';
+import { heuteLokal } from '../lib/heute';
 
 const datum = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE') : '');
 
@@ -137,7 +138,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
   const [fuer, setFuer] = useState('');
   const [fehler, setFehler] = useState('');
   const bearbeitbar = !!onChanged;
-  const neuDatum = `${jahr}-12-31` < new Date().toISOString().slice(0, 10) ? `${jahr}-12-31` : new Date().toISOString().slice(0, 10);
+  const neuDatum = `${jahr}-12-31` < heuteLokal() ? `${jahr}-12-31` : heuteLokal();
 
   async function speichern(b: Row | null) {
     if (!e) return;

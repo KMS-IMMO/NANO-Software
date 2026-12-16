@@ -8,6 +8,7 @@ import { Brief, absender, dDatum, geld } from '../lib/pdf';
 import { lesen, oeffnen, speichern } from '../lib/dateien';
 import { Mail } from 'lucide-react';
 import { MailFenster, personWerte, type MailStart } from '../components/MailFenster';
+import { heuteLokal } from '../lib/heute';
 
 export const STUFEN = ['', 'Zahlungserinnerung', '1. Mahnung', '2. Mahnung'];
 /** Mietrecht: ersatzfähig sind nur die tatsächlichen Kosten eines Mahnschreibens (Porto, Material), keine Pauschale für Arbeitszeit.
@@ -16,7 +17,7 @@ export const MIETE_GEBUEHR_MAX = 2.5;
 export const GEBUEHR_HINWEIS = 'Mieter: Verlangt werden darf nur der tatsächliche Aufwand eines Mahnschreibens (Porto, Material), keine Pauschale für Arbeitszeit. '
   + 'Gerichte erkennen meist 1 bis 2,50 € an, NEOSS setzt bei Mietern deshalb höchstens 2,50 € je Mahnung an. '
   + 'Eigentümer (WEG): Mahngebühren dürfen nur verlangt werden, wenn die Gemeinschaft sie beschlossen hat.';
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const plusTage = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 interface Fall { key: string; person_id: number; einheit_id: number; schuldner: string; objekt: string; objekt_id: number; einheit: string;
