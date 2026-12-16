@@ -1,3 +1,4 @@
+import { heuteLokal } from './heute';
 import { pdfjsLaden } from './pdfjs';
 // Briefpapier: eigene Vorlage (PDF oder Bild) als Hintergrund für alle Briefe und Abrechnungen.
 // Die Vorlage wird beim Hochladen in ein A4-Bild umgewandelt (Seite 1 = erste Seite, Seite 2 = Folgeseiten)
@@ -5,7 +6,6 @@ import { pdfjsLaden } from './pdfjs';
 import { db } from '../db';
 import appErste from '../assets/briefpapier/kms-app-erste.jpg?url';
 import appFolge from '../assets/briefpapier/kms-app-folge.jpg?url';
-import { heuteLokal } from './heute';
 
 export interface Briefpapier {
   erste: string;            // JPEG als data-URL

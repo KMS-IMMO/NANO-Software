@@ -1,5 +1,6 @@
 // WEG-Jahresabrechnung (Gesamtabrechnung, Einzelabrechnungen, Vermögensbericht)
 // und jährliche Eigentümerabrechnung für die Mietverwaltung.
+import { heuteLokal } from '../lib/heute';
 import { Fragment, useEffect, useState } from 'react';
 import { BJ } from '../logic/buchung';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -28,7 +29,6 @@ import { RlEingabe } from '../components/RlEingabe';
 import { vermoegenHandLesen, vermoegenHandSpeichern } from '../logic/vermoegenHand';
 import { HEIZ_HINWEIS, heizkostenOhneMessung, nkBerechnen } from '../logic/nebenkosten';
 import { JahrWahl } from '../components/DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 // Zuführung (1260) und Zinsen (1262) sind keine Kosten. Die Entnahme (1261) zählt wie jedes Konto mit EÜR-Häkchen:
 // Sie steht als Zeile bei den nicht umlagefähigen Kosten und mindert die Summe (gegen die daraus bezahlten Rechnungen).

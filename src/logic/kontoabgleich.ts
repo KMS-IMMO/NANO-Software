@@ -4,10 +4,10 @@
 //  2. Stand 31.12. laut echtem Kontoauszug (von Hand eingetragen) gegen den errechneten Stand: so fallen fehlende Umsätze auf
 //  3. Jeder Umsatz des Jahres ist gebucht (oder bewusst ignoriert), und die Buchungen ergeben genau den Umsatzbetrag
 //  4. Monate ohne einen einzigen Umsatz (Hinweis auf fehlende Kontoauszüge)
+import { heuteLokal } from '../lib/heute';
 import { bankStart } from './kontostart';
 import { db, type Row } from '../db';
 import type { Pruefung } from './abschluss';
-import { heuteLokal } from '../lib/heute';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const eurT = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });

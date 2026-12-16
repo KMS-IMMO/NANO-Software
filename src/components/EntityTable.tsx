@@ -1,4 +1,5 @@
 // Wiederverwendbare Liste mit Formular zum Anlegen, Bearbeiten und Löschen.
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { betragZahl, euro } from '../lib/betrag';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -6,7 +7,6 @@ import { FileDown, Pencil, X } from 'lucide-react';
 import { db, insert, remove, update, type Row } from '../db';
 import { doppeltePerson, ibanFehler, ortZurPlz, plzFehler } from '../lib/pruefen';
 import { DatumFeld } from './DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 export type FieldType = 'text' | 'number' | 'date' | 'time' | 'select' | 'textarea' | 'checkbox';
 

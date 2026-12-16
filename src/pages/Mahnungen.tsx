@@ -1,4 +1,5 @@
 // Mahnwesen: Zahlungserinnerung, 1. Mahnung, 2. Mahnung als PDF mit einstellbaren Gebühren.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useState } from 'react';
 import { db, insert, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
@@ -8,7 +9,6 @@ import { Brief, absender, dDatum, geld } from '../lib/pdf';
 import { lesen, oeffnen, speichern } from '../lib/dateien';
 import { Mail } from 'lucide-react';
 import { MailFenster, personWerte, type MailStart } from '../components/MailFenster';
-import { heuteLokal } from '../lib/heute';
 
 export const STUFEN = ['', 'Zahlungserinnerung', '1. Mahnung', '2. Mahnung'];
 /** Mietrecht: ersatzfähig sind nur die tatsächlichen Kosten eines Mahnschreibens (Porto, Material), keine Pauschale für Arbeitszeit.

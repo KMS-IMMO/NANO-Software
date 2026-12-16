@@ -1,9 +1,9 @@
 // Einstellungen: Briefpapier-Vorlage hochladen. Wird in allen Briefen, Mahnungen und Abrechnungen als Hintergrund genutzt.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, Eye, Trash2, X, Sparkles, Undo2 } from 'lucide-react';
 import { APP_NAME, appBriefpapierSetzen, briefpapierAusDatei, briefpapierLaden, briefpapierSpeichern, pdfSeitenAlsBilder, vorherigesBriefpapier, vorherigesWiederherstellen } from '../lib/briefpapier';
 import { Brief, absender } from '../lib/pdf';
-import { heuteLokal } from '../lib/heute';
 
 export function BriefpapierKarte() {
   const [erste, setErste] = useState('');

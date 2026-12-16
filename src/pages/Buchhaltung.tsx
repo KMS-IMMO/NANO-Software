@@ -1,4 +1,5 @@
 // Buchhaltung: Buchungsjournal mit manueller Buchung, Buchungsregeln, Kontenübersicht (GuV) und Berichte.
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from '../components/BetragFeld';
 import { kontoWechselNachfragen } from '../logic/kontoPosten';
 import { betragZahl } from '../lib/betrag';
@@ -28,7 +29,6 @@ import { DatumFeld, JahrWahl } from '../components/DatumFeld';
 import { KontostandLeiste, type StatusFilter } from '../components/KontostandLeiste';
 import { KontoumsaetzeAnsicht } from '../components/KontoumsaetzeAnsicht';
 import { STATUS_TEXT, bankStatus, barSetzen, passendeUmsaetze, saldoDatum, verbinden } from '../logic/kontostand';
-import { heuteLokal } from '../lib/heute';
 
 // Konten der Erhaltungsrücklage: bei einer WEG nicht in der GuV, sondern im eigenen Rücklagen-Ausweis
 const RL_KONTEN = ['1260', '1261', '1262'];

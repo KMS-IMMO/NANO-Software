@@ -1,4 +1,5 @@
 // Nebenkostenabrechnung je Objekt und Kalenderjahr (Mietverwaltung und vermietete WEG-Einheiten).
+import { heuteLokal } from '../lib/heute';
 import { ZaehlerstaendeKnopf } from '../components/Zaehlerstaende';
 import { BetragFeld, MengeFeld } from '../components/BetragFeld';
 import { MASSEINHEITEN } from '../components/SchluesselWahl';
@@ -18,7 +19,6 @@ import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkEr
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { JahrWahl } from '../components/DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 const einheitText: Record<string, string> = { Fläche: 'm²', MEA: 'MEA', Einheiten: 'Einh.', Personen: 'Pers.-Tage', Verbrauch: 'Verbr.', Messdienst: '€ lt. Messdienst', Direkt: '€', Summe: '€' };
 const basisFmt = (s: Schluessel, v: number) => (s === 'Personen' ? num(v, 0) : s === 'Einheiten' ? num(v, 3) : num(v, 2));

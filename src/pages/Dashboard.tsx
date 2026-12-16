@@ -1,5 +1,6 @@
 // Dashboard: 3D-Stadt mit dem KMS HQ in der Mitte. Über die Suche oder per Klick wird eine Liegenschaft gewählt,
 // die Kamera fährt hin und rundherum erscheinen Zahlungsübersicht, offene Aufgaben, Liegenschaftsübersicht und Termine.
+import { heuteLokal } from '../lib/heute';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, BarChart3, CheckCircle2, Building2, CalendarDays, ChevronRight, DoorOpen, ListTodo, MapPin, Search, Users, Wallet, X } from 'lucide-react';
@@ -9,7 +10,6 @@ import { Donut } from '../components/Donut';
 import { OP_SQL } from '../logic/soll';
 import { Zaehler } from '../components/Zaehler';
 import type { StadtObjekt } from '../components/Stadt3D';
-import { heuteLokal } from '../lib/heute';
 // 3D-Stadt (three.js) erst nachladen: Kennzahlen stehen sofort da, die Stadt erscheint einen Moment später
 const Stadt3D = lazy(() => import('../components/Stadt3D').then((m) => ({ default: m.Stadt3D })));
 

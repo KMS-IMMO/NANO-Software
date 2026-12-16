@@ -1,4 +1,5 @@
 // Fristen-Wächter: Wartungen, Prüfungen, Versicherungen und Vertragsenden mit Ampel.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock, Check, Plus } from 'lucide-react';
@@ -7,7 +8,6 @@ import { EntityTable, datum } from '../components/EntityTable';
 import { useObjektKontext } from '../logic/objektKontext';
 import { plusMonate } from '../logic/wiederkehrend';
 import { DatumFeld } from '../components/DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 export const FRIST_VORLAGEN: { titel: string; art: string; monate: number | null }[] = [
   { titel: 'Rauchmelder-Wartung', art: 'Wartung', monate: 12 },

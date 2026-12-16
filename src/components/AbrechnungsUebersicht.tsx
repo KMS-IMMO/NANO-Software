@@ -2,6 +2,7 @@
 // und zeigt die einzelnen Rechnungen und Buchungen, aus denen sich der Betrag zusammensetzt.
 // Der Verteilerschlüssel wird je Konto für das Abrechnungsjahr gewählt.
 // Beträge lassen sich hier direkt ändern, löschen und neu hinzufügen (als Buchung auf das Konto der Liegenschaft).
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { loeschen as inPapierkorb } from '../db/papierkorb';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
@@ -13,7 +14,6 @@ import { BJ, buchungLoeschen, loeschHinweis } from '../logic/buchung';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { nurNkKosten } from '../logic/nebenkosten';
 import { DatumFeld } from './DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 const datum = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE') : '');
 

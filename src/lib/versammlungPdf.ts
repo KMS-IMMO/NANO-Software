@@ -1,11 +1,11 @@
 // PDFs zur Eigentümerversammlung auf dem Briefpapier: Einladung mit Tagesordnung und Vollmacht,
 // Protokoll und Beschluss-Niederschrift je Eigentümer mit Feld zur Kenntnisnahme.
+import { heuteLokal } from './heute';
 import autoTable from 'jspdf-autotable';
 import type { Row } from '../db';
 import { Brief, absender, dDatum, type Absender } from './pdf';
 import { SCHRIFT } from './pdfSchrift';
 import { ergebnis, einladenBis, type Versammlung } from '../logic/versammlung';
-import { heuteLokal } from './heute';
 
 const anschrift = (p: Row, o: Row) => {
   const name = [p.vorname, p.nachname].filter(Boolean).join(' ');

@@ -1,9 +1,9 @@
 // Soll-Stellung: erzeugt die monatlichen Forderungen (offene Posten)
 // für Mietverträge (inkl. Staffel-/Index-/Erhöhungen und USt) und für Hausgeld (WEG).
+import { heuteLokal } from '../lib/heute';
 import { db, type Row } from '../db';
 import { buchungGesperrt, gesperrt, sperrText } from './abschluss';
 import { ablegen, artVon, bezeichnungVon, erfassen, loeschen as papierkorbLoeschen } from '../db/papierkorb';
-import { heuteLokal } from '../lib/heute';
 
 export function monate(von: string, bis: string): string[] {
   const out: string[] = [];

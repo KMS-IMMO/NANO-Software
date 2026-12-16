@@ -1,4 +1,5 @@
 // Briefvorlage (angelehnt an DIN 5008) für Mahnungen und Abrechnungen.
+import { heuteLokal } from './heute';
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { db } from '../db';
@@ -7,7 +8,6 @@ import { unterschriftLaden, type Unterschrift } from './unterschrift';
 import { logoPng } from '../components/logoPfade';
 import { SCHRIFT, pdfSchriftLaden, schriftEinbinden } from './pdfSchrift';
 import { summeTeile, zahlungText, zahlungVerrechnung, zahlungenBuendeln } from '../logic/zahlungGruppen';
-import { heuteLokal } from './heute';
 
 export interface Absender { name: string; strasse?: string; plz?: string; ort?: string; telefon?: string; email?: string; ustId?: string; briefpapier?: Briefpapier | null; unterschrift?: Unterschrift | null; logo?: string | null }
 

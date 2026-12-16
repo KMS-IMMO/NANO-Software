@@ -1,4 +1,5 @@
 // WEG-Module: Beschlüsse und Versammlungen, Erhaltungsrücklage, Wirtschaftsplan; Instandhaltung (WEG und Miete).
+import { heuteLokal } from '../lib/heute';
 import { PdfVorschau } from '../components/PdfVorschau';
 import { BetragFeld, MengeFeld } from '../components/BetragFeld';
 import { betragZahl } from '../lib/betrag';
@@ -18,7 +19,6 @@ import { RlEingabe } from '../components/RlEingabe';
 import { RuecklageScanDialog } from '../components/RuecklageScanDialog';
 import { useNavigate } from 'react-router-dom';
 import { JahrWahl } from '../components/DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 const pill = (v: any, map: Record<string, string>) => v ? <span className={'pill ' + (map[v] ?? '')}>{v}</span> : '';
 const STATUS_B: Record<string, string> = { 'Geplant': 'künftig', 'In Umsetzung': 'teil', 'Erledigt': 'bezahlt' };

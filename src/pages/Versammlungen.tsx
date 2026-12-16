@@ -1,5 +1,6 @@
 // Eigentümerversammlung (WEG): Liste, Einberufen-Assistent (Termin → Tagesordnung → Einladung)
 // und Live-Versammlung (Anwesenheit → Abstimmung → Niederschrift mit Unterschrift zur Kenntnisnahme).
+import { heuteLokal } from '../lib/heute';
 import './versammlung.css';
 import { loeschen as inPapierkorb } from '../db/papierkorb';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,7 +18,6 @@ import {
   teilnehmerAbgleichen, versammlungLaden, versammlungSpeichern, type Stimme, type Top, type Versammlung,
   MEHRHEITEN, type Mehrheit,
 } from '../logic/versammlung';
-import { heuteLokal } from '../lib/heute';
 
 const heute = () => heuteLokal();
 const jetztZeit = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };

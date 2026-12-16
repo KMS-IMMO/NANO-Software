@@ -1,10 +1,10 @@
 // Schreiben je Liegenschaft: Brief auf dem Briefpapier an eine Person, einen Dienstleister, eine freie Anschrift
 // oder als Serienbrief an alle aktuellen Eigentümer bzw. Mieter der Liegenschaft (ein Brief je Empfänger in einer PDF).
+import { heuteLokal } from '../lib/heute';
 import { db, type Row } from '../db';
 import { AKTIV } from '../db/labels';
 import { Brief, absender, dDatum, type Absender } from '../lib/pdf';
 import { briefanrede, fuellen } from './ms365';
-import { heuteLokal } from '../lib/heute';
 
 export type EmpfaengerArt = 'person' | 'firma' | 'eigentuemer' | 'mieter' | 'frei';
 export const EMPFAENGER_ARTEN: { wert: EmpfaengerArt; label: string; nurWeg?: boolean }[] = [

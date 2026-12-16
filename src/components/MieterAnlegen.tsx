@@ -1,3 +1,4 @@
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { betragZahl } from '../lib/betrag';
 import { MonatWahl } from './MonatWahl';
@@ -10,7 +11,6 @@ import { sollStellen } from '../logic/soll';
 import { eur } from './EntityTable';
 import { ibanFehler, kautionHinweis, ortZurPlz, plzFehler } from '../lib/pruefen';
 import { DatumFeld } from './DatumFeld';
-import { heuteLokal } from '../lib/heute';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const heute = () => heuteLokal();

@@ -1,3 +1,4 @@
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from '../components/BetragFeld';
 import { betragZahl, betragText } from '../lib/betrag';
 import { MieterAnlegen } from '../components/MieterAnlegen';
@@ -35,7 +36,6 @@ import { oeffnen, speichern as dateiSpeichern } from '../lib/dateien';
 import { AKTIV, EINHEIT_TYPEN, einheitLabel, HEIZUNGSARTEN, SCHLUESSEL, WARMWASSER, personLabel, personOptions, widSql } from '../db/labels';
 import { DatumFeld } from '../components/DatumFeld';
 import { SchreibenBereich } from './Schreiben';
-import { heuteLokal } from '../lib/heute';
 
 const adresse = (o: Row) => [o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 const statusPill = (v: any) => <span className={'pill ' + String(v ?? 'Aktiv').toLowerCase()}>{v ?? 'Aktiv'}</span>;

@@ -1,10 +1,10 @@
 // Abschluss einer Hausgeld- (WEG) oder Nebenkostenabrechnung je Liegenschaft und Jahr.
 // Vor dem Abschluss prüft das Programm, ob das Jahr vorbei ist und alles gebucht wurde.
 // Nach dem Abschluss sind Buchungen und Rechnungen des Jahres für diese Liegenschaft gesperrt, bis der Abschluss aufgehoben wird.
+import { heuteLokal } from '../lib/heute';
 import { abgleichPruefungen, kontoabgleich } from './kontoabgleich';
 import { db, sicherheit, type Row } from '../db';
 import { BJ } from './buchung';
-import { heuteLokal } from '../lib/heute';
 
 export type AbschlussArt = 'WEG' | 'Nebenkosten';
 export const ABSCHLUSS_TEXT: Record<AbschlussArt, string> = { WEG: 'Hausgeldabrechnung', Nebenkosten: 'Nebenkostenabrechnung' };

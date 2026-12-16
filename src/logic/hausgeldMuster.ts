@@ -2,9 +2,9 @@
 // Hat Serkan eine Hausgeldzahlung aus dem Kontoauszug 3 Mal von Hand im Buchen-Fenster gebucht (1010 Hausgeld, eine Einheit),
 // und kommt wieder eine Zahlung mit genau gleichem Namen, gleicher IBAN und gleichem Betrag, schlägt NEOSS „Übernehmen“ vor.
 // Ein Klick bucht sie auf 1010 und dieselbe Einheit, und zwar auf den Monat des Zahlungsdatums. Von selbst wird nie gebucht.
+import { heuteLokal } from '../lib/heute';
 import { db, insert, type Row } from '../db';
 import { handzahlungAufPosten, handzahlungText } from './handzahlung';
-import { heuteLokal } from '../lib/heute';
 
 export const MUSTER_ANZAHL = 3;
 const name = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
