@@ -19,6 +19,7 @@ import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkEr
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
 import { JahrWahl } from '../components/DatumFeld';
+import { RueckgaengigKnoepfe, useRueckgaengig } from '../components/Rueckgaengig';
 
 const einheitText: Record<string, string> = { Fläche: 'm²', MEA: 'MEA', Einheiten: 'Einh.', Personen: 'Pers.-Tage', Verbrauch: 'Verbr.', Messdienst: '€ lt. Messdienst', Direkt: '€', Summe: '€' };
 const basisFmt = (s: Schluessel, v: number) => (s === 'Personen' ? num(v, 0) : s === 'Einheiten' ? num(v, 3) : num(v, 2));
@@ -40,6 +41,7 @@ export function NebenkostenPage() {
   const [zu, setZu] = useState<Row | null>(null);
   const [stand, setStand] = useState(0);
   const [eigene, setEigene] = useState<Set<number>>(new Set());
+  const rueck = useRueckgaengig(objekt, jahr);
 
   useEffect(() => {
     db.select(`SELECT * FROM objekte ORDER BY verwaltungsart, name`).then((o) => { setObjekte(o); if (o.length && !fix) setObjekt(o[0].id); });
@@ -59,6 +61,7 @@ export function NebenkostenPage() {
 
   async function rechnen() {
     if (objekt === '') return;
+    await rueck.merken();   // Änderung seit der letzten Berechnung als Schritt für „Rückgängig“ merken
     // Zahlungen aus der Transaktionsliste automatisch mit ihren Posten verbinden, damit sie als Vorauszahlung zählen
     const v = await loseZahlungenVerbinden(Number(objekt)).catch(() => null);
     if (v && (v.verbunden || v.doppelt)) setInfo(verbindenText(v));
@@ -257,6 +260,7 @@ export function NebenkostenPage() {
         vorschau={vorschauPdf} ablegen={pdfs} buchen={buchen} buchenText="Ergebnis als offene Posten buchen"
         ergebnis={() => ({ kosten: Math.round(kosten * 100) / 100, saldo: Math.round(mieter.reduce((a, r) => a + r.saldo, 0) * 100) / 100, mieter: mieter.length })}
         onStatus={(a, t) => { setZu(a); if (t) setInfo(t); }} />}
+      {objekt !== '' && <RueckgaengigKnoepfe r={rueck} gesperrt={!!zu} fertig={(t) => { setInfo(t); setStand((x) => x + 1); laden(); }} />}
     </>
   );
 }

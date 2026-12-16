@@ -1072,6 +1072,20 @@ ALTER TABLE ruecklage_auszug ADD COLUMN soli REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN kapest REAL;
 UPDATE ruecklage_auszug SET zufuehrung = NULL, zinsen = NULL;
 `,
+  // Rückgängig in der Abrechnung (Wunsch 16.12.2026): Verlauf je Liegenschaft und Jahr, unbegrenzt bis zur Erstellung, übersteht Neustarts.
+  // liste: 'zurueck' (Rückgängig), 'vor' (Wiederherstellen), 'stand' (zuletzt gemerkter Stand der Eingaben). daten: JSON, siehe logic/rueckgaengig.ts
+  `
+CREATE TABLE IF NOT EXISTS abrechnung_verlauf (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  objekt_id INTEGER NOT NULL REFERENCES objekte(id) ON DELETE CASCADE,
+  jahr INTEGER NOT NULL,
+  liste TEXT NOT NULL,
+  was TEXT,
+  zeit TEXT,
+  daten TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS abrechnung_verlauf_jahr ON abrechnung_verlauf (objekt_id, jahr, liste, id);
+`,
   // Nicht gezahlte NK-/HK-Vorauszahlungen (Wunsch 16.12.2026): stecken schon in der Nachzahlung der Nebenkostenabrechnung.
   // Beim Buchen der Abrechnung wird der offene Rest des Postens geschlossen (betrag = gezahlt), damit er nicht zusätzlich gemahnt wird.
   // abgerechnet = z. B. '2025-NK', betrag_vorher = ursprünglicher Betrag (für Anzeige und zum Wiederöffnen beim Löschen des Abschlusses).
