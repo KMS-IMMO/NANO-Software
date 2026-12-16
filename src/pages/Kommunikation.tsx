@@ -1,5 +1,5 @@
 // Kommunikation: Postfach wie in Outlook (eigenes Konto und freigegebene Postfächer), Textvorlagen, Verbindung zu Microsoft 365.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Archive, ChevronDown, ChevronRight, FileText, Folder, FolderInput, Forward, Inbox, Mail as MailIcon, MailOpen, Paperclip, Pencil, Plus, RefreshCw,
@@ -8,7 +8,7 @@ import {
 import { db, type Row } from '../db';
 import {
   abgelegt, abmelden, adrText, anhaenge, anhangLaden, anmelden, antwortenAblegen, basis, einstellung, endgueltigLoeschen, freigegebene, gelesen, graph,
-  istDemo, kalenderAbgleich, mail as mailLaden, mails as mailsLaden, MS_EVENT, ordner as ordnerLaden, postfaecher, PLATZHALTER, setzeEinstellung, status,
+  htmlSicher, istDemo, kalenderAbgleich, mail as mailLaden, mailHtml, mails as mailsLaden, MS_EVENT, ordner as ordnerLaden, postfaecher, PLATZHALTER, setzeEinstellung, status,
   unterordner, verschieben, zuordnen, zurAkte, type Anhang, type Konto, type Mail, type Ordner, type Postfach, type Zuordnung,
 } from '../logic/ms365';
 import { MailFenster, type MailStart } from '../components/MailFenster';
@@ -38,6 +38,29 @@ function ordnerSymbol(n: string) {
   if (/junk/i.test(n)) return <TriangleAlert size={15} />;
   if (/^archiv/i.test(n)) return <Archive size={15} />;
   return <Folder size={15} />;
+}
+
+/** Mail mit Formatierung und Bildern wie in Outlook. Eigener, abgeschotteter Rahmen: keine Skripte, Bilder aus dem Internet bleiben gesperrt
+ *  (wie in Outlook „Bilder herunterladen“, schützt vor Lesebestätigungen über Zählpixel). Links öffnen im Browser. */
+function MailInhalt({ html }: { html: string }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  const doc = useMemo(() => htmlSicher(html, 'body{margin:0;font:14px/1.6 -apple-system,"Segoe UI",Montserrat,sans-serif;color:#24262b;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}a{color:#8a5a2b}'), [html]);
+  function geladen() {
+    const f = ref.current, d = f?.contentDocument;
+    if (!f || !d) return;
+    const hoehe = () => { f.style.height = `${Math.max(d.documentElement.scrollHeight, d.body?.scrollHeight ?? 0) + 4}px`; };
+    hoehe(); d.querySelectorAll('img').forEach((i) => i.addEventListener('load', hoehe));
+    d.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).closest?.('a');
+      const url = a?.getAttribute('href') ?? '';
+      if (!a) return;
+      e.preventDefault();
+      if (!/^(https?:|mailto:)/i.test(url)) return;
+      if (isTauri) import('@tauri-apps/plugin-opener').then(({ openUrl }) => openUrl(url)).catch(() => {});
+      else window.open(url, '_blank', 'noopener');
+    });
+  }
+  return <iframe ref={ref} className="ol-html" title="Inhalt der Mail" sandbox="allow-same-origin" srcDoc={doc} onLoad={geladen} />;
 }
 
 /** Hinweis, wenn noch keine Verbindung besteht */
@@ -71,6 +94,8 @@ export function PostfachPage() {
   const [suche, setSuche] = useState('');
   const [aktiv, setAktiv] = useState<string | null>(null);
   const [voll, setVoll] = useState<Mail | null>(null);
+  const [html, setHtml] = useState<string | null>(null);
+  const [nurText, setNurText] = useState(false);
   const [anh, setAnh] = useState<Anhang[]>([]);
   const [zu, setZu] = useState<Zuordnung | null>(null);
   const [inAkte, setInAkte] = useState<Set<string>>(new Set());
@@ -146,10 +171,10 @@ export function PostfachPage() {
   }
   async function oeffneMail(m: Mail) {
     if (!wahl) return;
-    setAktiv(m.id); setVoll(null); setAnh([]); setZu(null); setVerschiebenOffen(false); setLoeschFrage(false); setPersonWahl(false);
+    setAktiv(m.id); setVoll(null); setHtml(null); setAnh([]); setZu(null); setVerschiebenOffen(false); setLoeschFrage(false); setPersonWahl(false);
     try {
-      const v = await mailLaden(wahl.postfach, m.id);
-      setVoll(v);
+      const [v, h] = await Promise.all([mailLaden(wahl.postfach, m.id), mailHtml(wahl.postfach, m.id).catch(() => null)]);
+      setVoll(v); setHtml(h);
       if (!m.isRead) { gelesen(wahl.postfach, m.id).catch(() => {}); setListe((l) => l.map((x) => (x.id === m.id ? { ...x, isRead: true } : x))); }
       if (v.hasAttachments) setAnh(await anhaenge(wahl.postfach, m.id).catch(() => []));
       const gesendet = istGesendet(wahl.name) || istEntwurf(wahl.name);
@@ -362,7 +387,8 @@ export function PostfachPage() {
                     {/\.pdf$/i.test(a.name) && <button className="link" onClick={() => anhangAktion(a, 'ausgabe')}>Als Ausgabe erfassen</button>}
                   </div>))}
               </div>}
-              <pre className="ol-text">{voll.body?.content ?? ''}</pre>
+              {html && <div className="ol-textwahl"><button className="link small" onClick={() => setNurText(!nurText)}>{nurText ? 'Mit Formatierung anzeigen' : 'Nur Text anzeigen'}</button></div>}
+              {html && !nurText ? <MailInhalt html={html} /> : <pre className="ol-text">{voll.body?.content ?? ''}</pre>}
             </>)}
         </article>
       </div>
@@ -495,6 +521,8 @@ export function Microsoft365Page() {
   const [kalId, setKalId] = useState('');
   const [kalStand, setKalStand] = useState('');
   const [trennenFrage, setTrennenFrage] = useState(false);
+  const [sig, setSig] = useState('');
+  const [sigGespeichert, setSigGespeichert] = useState('');
 
   const laden = async () => {
     const k = await status().catch(() => null);
@@ -504,6 +532,8 @@ export function Microsoft365Page() {
     setBoxen(await freigegebene());
     setSchalter({ ms_kalender: (await einstellung('ms_kalender')) !== '0', ms_akte_auto: (await einstellung('ms_akte_auto')) !== '0' });
     setKalId((await einstellung('ms_kalender_id')) ?? '');
+    const sg = (await einstellung('ms_signatur')) ?? '';
+    setSig(sg); setSigGespeichert(sg);
     const s = await einstellung('ms_kalender_stand'), f = await einstellung('ms_kalender_fehler');
     setKalStand(f ? `Letzter Abgleich mit Fehler: ${f}` : s ? `Zuletzt abgeglichen: ${new Date(s).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : '');
     if (k) graph<{ value: Row[] }>('GET', '/me/calendars?$select=id,name,isDefaultCalendar').then((r) => setKalender(r.value ?? [])).catch(() => setKalender([]));
@@ -610,6 +640,17 @@ export function Microsoft365Page() {
           <div className="row end"><span className="muted small grow">{kalStand}</span>
             <button disabled={!konto || busy === 'kalender' || !schalter.ms_kalender} onClick={abgleichen}><RefreshCw size={15} />{busy === 'kalender' ? 'Gleicht ab …' : 'Kalender jetzt abgleichen'}</button></div>
           <p className="muted small">Ändert oder löscht du einen Termin in NEOSS, passiert das beim nächsten Abgleich auch in Outlook. Der Abgleich läuft beim Start und alle 15 Minuten von selbst.</p>
+        </section>
+
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>Signatur</h2>
+          <p className="muted small">Steht unter jeder Mail, die du aus NEOSS schreibst. Beim Schreiben lässt sie sich für eine einzelne Mail abschalten.</p>
+          <textarea id="ms-signatur" className="ms-sig-feld" value={sig} onChange={(e) => setSig(e.target.value)}
+            placeholder={'Mit freundlichen Grüßen\n\nMax Mustermann\nKMS Immobilienverwaltung\nTelefon …'} />
+          <div className="row end">
+            {sig !== sigGespeichert && <span className="muted small grow">Noch nicht gespeichert</span>}
+            <button disabled={sig === sigGespeichert} onClick={async () => { await setzeEinstellung('ms_signatur', sig); setSigGespeichert(sig); setInfo('Signatur gespeichert.'); }}>Signatur speichern</button>
+          </div>
         </section>
       </div>
       {konto !== undefined && <Anleitung key={String(!!konto)} offen={!konto} />}

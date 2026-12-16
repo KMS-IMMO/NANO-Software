@@ -36,7 +36,7 @@ export async function abmelden() {
 export async function graph<T = any>(methode: 'GET' | 'POST' | 'PATCH' | 'DELETE', pfad: string, body?: unknown, text = false): Promise<T> {
   if (istDemo) {
     if (!demoVerbunden) throw new Error('Nicht mit Microsoft 365 verbunden.');
-    return demoGraph(methode, pfad, body) as T;
+    return demoGraph(methode, pfad, body, text) as T;
   }
   return invoke<T>('ms_graph', { methode, pfad, body: body ?? null, text });
 }
@@ -96,6 +96,40 @@ export async function mails(postfach: string, ordnerId: string, suche = ''): Pro
 export async function mail(postfach: string, id: string): Promise<Mail> {
   return graph<Mail>('GET', `${basis(postfach)}/messages/${id}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,conversationId,isRead,isDraft`, undefined, true);
 }
+/** Inhalt einer Mail mit Formatierung (HTML) wie in Outlook; eingebettete Bilder (cid:) werden direkt eingesetzt */
+export async function mailHtml(postfach: string, id: string): Promise<string> {
+  const r = await graph<{ body?: { contentType: string; content: string } }>('GET', `${basis(postfach)}/messages/${id}?$select=body`);
+  const b = r.body;
+  if (!b) return '';
+  if (!/html/i.test(b.contentType)) return `<pre style="white-space:pre-wrap;font-family:inherit;margin:0">${escHtml(b.content)}</pre>`;
+  let html = b.content;
+  if (/src=["']?cid:/i.test(html)) {
+    const l = await graph<{ value: { id: string; isInline?: boolean }[] }>('GET', `${basis(postfach)}/messages/${id}/attachments?$select=id,isInline`).catch(() => ({ value: [] }));
+    for (const a of (l.value ?? []).filter((x) => x.isInline)) {
+      const v = await graph<{ contentId?: string; contentType?: string; contentBytes?: string }>('GET', `${basis(postfach)}/messages/${id}/attachments/${a.id}`).catch(() => null);
+      if (!v?.contentId || !v.contentBytes) continue;
+      const cid = v.contentId.replace(/^<|>$/g, '');
+      html = html.split(`cid:${cid}`).join(`data:${v.contentType || 'image/png'};base64,${v.contentBytes}`);
+    }
+  }
+  return html;
+}
+export const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Mail-HTML entschärfen: keine Skripte, keine eingebetteten Fenster, keine Formulare, keine Ereignis-Attribute */
+export function htmlSicher(html: string, css = ''): string {
+  const d = new DOMParser().parseFromString(html, 'text/html');
+  d.querySelectorAll('script, iframe, frame, frameset, object, embed, form, base, meta[http-equiv], link[rel="import"]').forEach((x) => x.remove());
+  d.querySelectorAll('*').forEach((el) => {
+    for (const a of [...el.attributes]) {
+      const n = a.name.toLowerCase();
+      if (n.startsWith('on') || ((n === 'href' || n === 'src' || n === 'action' || n === 'xlink:href') && /^\s*(javascript|vbscript):/i.test(a.value))) el.removeAttribute(a.name);
+    }
+  });
+  if (css) { const st = d.createElement('style'); st.textContent = css; d.head.prepend(st); }
+  return '<!doctype html>' + d.documentElement.outerHTML;
+}
+
 export const gelesen = (p: string, id: string, ja = true) => graph('PATCH', `${basis(p)}/messages/${id}`, { isRead: ja });
 export const verschieben = (p: string, id: string, ziel: string) => graph('POST', `${basis(p)}/messages/${id}/move`, { destinationId: ziel });
 export const endgueltigLoeschen = (p: string, id: string) => graph('DELETE', `${basis(p)}/messages/${id}`);
@@ -129,7 +163,7 @@ export const adressen = (t: string): Adresse[] => t.split(/[;,]/).map((x) => x.t
 export const GRENZE = 3 * 1024 * 1024;
 
 export type Entwurf = {
-  postfach: string; an: string; cc?: string; betreff: string; text: string; dateien: Datei[];
+  postfach: string; an: string; cc?: string; bcc?: string; betreff: string; text: string; dateien: Datei[];
   modus?: 'neu' | 'antworten' | 'allen' | 'weiterleiten'; bezugId?: string;
 };
 /** Sendet die Mail (oder legt sie als Entwurf in Outlook ab) und liefert die Unterhaltung, falls bekannt */
@@ -143,14 +177,15 @@ export async function senden(e: Entwurf, nurEntwurf = false): Promise<{ conversa
     const body: Row = { comment: e.text };
     if (modus === 'weiterleiten') body.toRecipients = adressen(e.an);
     const d = await graph<{ id: string; conversationId?: string }>('POST', `${b}/messages/${e.bezugId}/${art}`, body);
-    if (modus !== 'weiterleiten' && e.an.trim()) await graph('PATCH', `${b}/messages/${d.id}`, { toRecipients: adressen(e.an), ...(e.cc?.trim() ? { ccRecipients: adressen(e.cc) } : {}) });
+    if (modus !== 'weiterleiten' && e.an.trim()) await graph('PATCH', `${b}/messages/${d.id}`, { toRecipients: adressen(e.an), ...(e.cc?.trim() ? { ccRecipients: adressen(e.cc) } : {}), ...(e.bcc?.trim() ? { bccRecipients: adressen(e.bcc) } : {}) });
+    else if (e.cc?.trim() || e.bcc?.trim()) await graph('PATCH', `${b}/messages/${d.id}`, { ...(e.cc?.trim() ? { ccRecipients: adressen(e.cc) } : {}), ...(e.bcc?.trim() ? { bccRecipients: adressen(e.bcc) } : {}) });
     for (const f of e.dateien) await graph('POST', `${b}/messages/${d.id}/attachments`, anhangJson(f));
     if (!nurEntwurf) await graph('POST', `${b}/messages/${d.id}/send`);
     return { conversationId: d.conversationId, id: d.id };
   }
   const nachricht = {
     subject: e.betreff, body: { contentType: 'Text', content: e.text },
-    toRecipients: adressen(e.an), ...(e.cc?.trim() ? { ccRecipients: adressen(e.cc) } : {}),
+    toRecipients: adressen(e.an), ...(e.cc?.trim() ? { ccRecipients: adressen(e.cc) } : {}), ...(e.bcc?.trim() ? { bccRecipients: adressen(e.bcc) } : {}),
     attachments: e.dateien.map(anhangJson),
   };
   if (nurEntwurf) {
@@ -226,6 +261,63 @@ export async function antwortenAblegen(postfach: string, liste: Mail[]) {
   }
   return n;
 }
+
+/* ---------------- Adressen aus den Stammdaten ---------------- */
+export type Vorschlag = { name: string; adresse: string; info: string; gruppe?: string[] };
+const heute = () => new Date().toISOString().slice(0, 10);
+/** Vorschläge beim Tippen einer Adresse: Personen, Firmen und ganze Gruppen (alle Eigentümer / Mieter einer Liegenschaft) */
+export async function adressVorschlaege(eingabe: string): Promise<Vorschlag[]> {
+  const q = eingabe.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const like = `%${q}%`;
+  const personen = await db.select(`SELECT p.rolle, p.email, COALESCE(NULLIF(TRIM(COALESCE(p.vorname, '') || ' ' || COALESCE(p.nachname, '')), ''), p.firma) AS name,
+      COALESCE((SELECT o.name FROM eigentum ei JOIN einheiten e ON e.id = ei.einheit_id JOIN objekte o ON o.id = e.objekt_id WHERE ei.person_id = p.id LIMIT 1),
+               (SELECT o.name FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id JOIN objekte o ON o.id = e.objekt_id WHERE v.mieter_id = p.id OR v.mieter2_id = p.id ORDER BY v.beginn DESC LIMIT 1)) AS objekt
+    FROM personen p WHERE TRIM(COALESCE(p.email, '')) <> ''
+      AND (LOWER(COALESCE(p.vorname, '') || ' ' || COALESCE(p.nachname, '')) LIKE $1 OR LOWER(COALESCE(p.nachname, '')) LIKE $1 OR LOWER(COALESCE(p.firma, '')) LIKE $1 OR LOWER(p.email) LIKE $1)
+    ORDER BY name LIMIT 8`, [like]);
+  const firmen = await db.select(`SELECT name, email, gewerk FROM firmen WHERE TRIM(COALESCE(email, '')) <> '' AND (LOWER(name) LIKE $1 OR LOWER(email) LIKE $1) ORDER BY name LIMIT 5`, [like]);
+  const objekte = await db.select(`SELECT id, name FROM objekte WHERE LOWER(name) LIKE $1 OR LOWER(COALESCE(strasse, '')) LIKE $1 ORDER BY name LIMIT 3`, [like]);
+  const aus: Vorschlag[] = [];
+  for (const o of objekte) {
+    const eig = await db.select(`SELECT DISTINCT p.email, COALESCE(NULLIF(TRIM(COALESCE(p.vorname, '') || ' ' || COALESCE(p.nachname, '')), ''), p.firma) AS name
+      FROM eigentum ei JOIN einheiten e ON e.id = ei.einheit_id JOIN personen p ON p.id = ei.person_id
+      WHERE e.objekt_id = $1 AND TRIM(COALESCE(p.email, '')) <> '' AND (ei.bis IS NULL OR ei.bis = '' OR ei.bis >= $2)`, [o.id, heute()]);
+    const mie = await db.select(`SELECT DISTINCT p.email, COALESCE(NULLIF(TRIM(COALESCE(p.vorname, '') || ' ' || COALESCE(p.nachname, '')), ''), p.firma) AS name
+      FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id JOIN personen p ON p.id IN (v.mieter_id, v.mieter2_id)
+      WHERE e.objekt_id = $1 AND TRIM(COALESCE(p.email, '')) <> '' AND (v.ende IS NULL OR v.ende = '' OR v.ende >= $2)`, [o.id, heute()]);
+    const liste = (l: Row[]) => [...new Map(l.map((x) => [String(x.email).toLowerCase(), x.name ? `${x.name} <${x.email}>` : x.email])).values()] as string[];
+    if (eig.length) aus.push({ name: `Alle Eigentümer · ${o.name}`, adresse: eig.length === 1 ? '1 Adresse' : `${eig.length} Adressen`, info: 'Gruppe', gruppe: liste(eig) });
+    if (mie.length) aus.push({ name: `Alle Mieter · ${o.name}`, adresse: mie.length === 1 ? '1 Adresse' : `${mie.length} Adressen`, info: 'Gruppe', gruppe: liste(mie) });
+  }
+  for (const p of personen) aus.push({ name: p.name ?? p.email, adresse: p.email, info: [p.rolle, p.objekt].filter(Boolean).join(' · ') });
+  for (const f of firmen) aus.push({ name: f.name, adresse: f.email, info: f.gewerk ? `Dienstleister · ${f.gewerk}` : 'Dienstleister' });
+  return aus;
+}
+
+/* ---------------- Dokumente aus NEOSS ---------------- */
+/** Abgelegte Dateien (Abrechnungen, Kontoumsätze, Schreiben, Belege …), neueste zuerst, für „Aus NEOSS anhängen“ */
+export async function neossDokumente(suche = '', objektId?: number | null): Promise<Row[]> {
+  const like = `%${suche.trim().toLowerCase()}%`;
+  return db.select(`SELECT d.*,
+      CASE d.bezug WHEN 'Objekt' THEN (SELECT name FROM objekte WHERE id = d.bezug_id)
+        WHEN 'Einheit' THEN (SELECT o.name || ' · ' || e.nummer FROM einheiten e JOIN objekte o ON o.id = e.objekt_id WHERE e.id = d.bezug_id)
+        WHEN 'Person' THEN (SELECT COALESCE(NULLIF(TRIM(COALESCE(vorname, '') || ' ' || COALESCE(nachname, '')), ''), firma) FROM personen WHERE id = d.bezug_id)
+        WHEN 'Firma' THEN (SELECT name FROM firmen WHERE id = d.bezug_id)
+        WHEN 'Mietvertrag' THEN (SELECT o.name || ' · ' || e.nummer FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id JOIN objekte o ON o.id = e.objekt_id WHERE v.id = d.bezug_id)
+      END AS wozu,
+      CASE d.bezug WHEN 'Objekt' THEN d.bezug_id
+        WHEN 'Einheit' THEN (SELECT objekt_id FROM einheiten WHERE id = d.bezug_id)
+        WHEN 'Mietvertrag' THEN (SELECT e.objekt_id FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE v.id = d.bezug_id)
+        WHEN 'Person' THEN COALESCE((SELECT e.objekt_id FROM eigentum ei JOIN einheiten e ON e.id = ei.einheit_id WHERE ei.person_id = d.bezug_id LIMIT 1),
+          (SELECT e.objekt_id FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE v.mieter_id = d.bezug_id OR v.mieter2_id = d.bezug_id ORDER BY v.beginn DESC LIMIT 1))
+      END AS objekt_id
+    FROM dokumente d WHERE (LOWER(d.dateiname) LIKE $1 OR LOWER(COALESCE(d.ordner, '')) LIKE $1)
+    ORDER BY d.hinzugefuegt DESC, d.id DESC LIMIT 300`, [like]).then((l) => (objektId ? l.filter((d) => d.objekt_id === objektId) : l));
+}
+
+/* ---------------- Signatur ---------------- */
+export async function signatur(): Promise<string> { return (await einstellung('ms_signatur')) ?? ''; }
 
 /* ---------------- Textvorlagen ---------------- */
 export async function vorlagen(): Promise<Row[]> { return db.select(`SELECT * FROM mail_vorlagen ORDER BY id`); }

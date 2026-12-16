@@ -2,12 +2,13 @@
 // Gesendet wird über Outlook (Microsoft 365); die Mail landet in „Gesendete Elemente“ und auf Wunsch in der Akte.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Paperclip, Send, X } from 'lucide-react';
+import { FolderOpen, Paperclip, Search, Send, Users, X } from 'lucide-react';
 import { db, type Row } from '../db';
 import {
-  adressen, fuellen, GRENZE, postfaecher, senden, status, vorlagen, zuordnen, zurAkte,
-  type Datei, type Entwurf, type Konto, type Postfach, type Zuordnung,
+  adressen, adressVorschlaege, fuellen, GRENZE, neossDokumente, postfaecher, senden, signatur, status, vorlagen, zuordnen, zurAkte,
+  type Datei, type Entwurf, type Konto, type Postfach, type Vorschlag, type Zuordnung,
 } from '../logic/ms365';
+import { lesen } from '../lib/dateien';
 
 export type MailStart = Partial<Entwurf> & {
   /** Name einer Textvorlage, die beim Öffnen eingesetzt wird */
@@ -25,13 +26,18 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
   const [konto, setKonto] = useState<Konto | null | undefined>(undefined);
   const [boxen, setBoxen] = useState<Postfach[]>([]);
   const [vl, setVl] = useState<Row[]>([]);
-  const [e, setE] = useState<Entwurf>({ postfach: start.postfach ?? 'me', an: start.an ?? '', cc: start.cc ?? '', betreff: start.betreff ?? '', text: start.text ?? '', dateien: start.dateien ?? [], modus: start.modus ?? 'neu', bezugId: start.bezugId });
+  const [e, setE] = useState<Entwurf>({ postfach: start.postfach ?? 'me', an: start.an ?? '', cc: start.cc ?? '', bcc: start.bcc ?? '', betreff: start.betreff ?? '', text: start.text ?? '', dateien: start.dateien ?? [], modus: start.modus ?? 'neu', bezugId: start.bezugId });
   const [vorlage, setVorlage] = useState(start.vorlage ?? '');
   const [akte, setAkte] = useState<Zuordnung | null>(null);
   const [ablegen, setAblegen] = useState(true);
   const [busy, setBusy] = useState('');
   const [fehler, setFehler] = useState('');
   const datei = useRef<HTMLInputElement>(null);
+  const [sig, setSig] = useState('');
+  const [mitSig, setMitSig] = useState(true);
+  const [bccZeigen, setBccZeigen] = useState(!!start.bcc);
+  const [neossWahl, setNeossWahl] = useState(false);
+  const [hinweis, setHinweis] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -40,6 +46,7 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
       if (k) setBoxen(await postfaecher(k));
       const v = await vorlagen();
       setVl(v);
+      setSig(await signatur().catch(() => ''));
       const w = { ...(start.werte ?? {}), Sachbearbeiter: start.werte?.Sachbearbeiter || k?.name || '' };
       const t = v.find((x) => x.name === start.vorlage);
       if (t) setE((x) => ({ ...x, betreff: x.betreff || fuellen(t.betreff ?? '', w), text: x.text || fuellen(t.text ?? '', w) }));
@@ -77,18 +84,19 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
 
   async function los(nurEntwurf: boolean) {
     setFehler('');
-    if (e.modus !== 'antworten' && e.modus !== 'allen' && !e.an.trim()) { setFehler('Bitte einen Empfänger eintragen.'); return; }
+    if (e.modus !== 'antworten' && e.modus !== 'allen' && !e.an.trim() && !e.bcc?.trim()) { setFehler('Bitte einen Empfänger eintragen.'); return; }
     if (e.modus === 'neu' && !e.betreff.trim()) { setFehler('Bitte einen Betreff eintragen.'); return; }
     if (groesse > GRENZE) { setFehler('Die Anhänge sind zusammen größer als 3 MB.'); return; }
     setBusy(nurEntwurf ? 'entwurf' : 'senden');
     try {
-      const r = await senden(e, nurEntwurf);
+      const mitText = { ...e, text: mitSig && sig.trim() ? `${e.text.replace(/\s+$/, '')}\n\n${sig}` : e.text };
+      const r = await senden(mitText, nurEntwurf);
       const box = boxen.find((b) => b.adresse === e.postfach);
       let info = nurEntwurf ? 'Als Entwurf in Outlook abgelegt.' : 'Gesendet.';
       if (!nurEntwurf && ablegen && akte) {
         await zurAkte({
           postfach: e.postfach, conversation_id: r.conversationId ?? null, richtung: 'aus',
-          von: box?.eigen ? konto?.mail ?? '' : e.postfach, an: e.an, betreff: e.betreff || (start.titel ?? ''), datum: new Date().toISOString(), text: e.text,
+          von: box?.eigen ? konto?.mail ?? '' : e.postfach, an: [e.an, e.bcc].filter((x) => x?.trim()).join('; '), betreff: e.betreff || (start.titel ?? ''), datum: new Date().toISOString(), text: mitText.text,
           anhaenge: e.dateien.map((d) => d.name),
           person_id: akte.art === 'person' ? akte.id : null, firma_id: akte.art === 'firma' ? akte.id : null, objekt_id: akte.objekt_id ?? start.akte?.objekt_id ?? null,
         });
@@ -113,19 +121,28 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
             <select value={e.postfach} onChange={(x) => setE({ ...e, postfach: x.target.value })} disabled={e.modus !== 'neu'}>
               {(boxen.length ? boxen : [{ adresse: 'me', name: 'Mein Postfach', eigen: true }]).map((b) => <option key={b.adresse} value={b.adresse}>{b.eigen ? `${b.name}${konto?.mail ? ` <${konto.mail}>` : ''}` : b.adresse}</option>)}
             </select></label>
-          <label><span>An</span><input value={e.an} onChange={(x) => setE({ ...e, an: x.target.value })} placeholder={e.modus === 'antworten' || e.modus === 'allen' ? 'wie in der ursprünglichen Mail' : 'name@beispiel.de; weitere mit Semikolon'} /></label>
-          <label><span>Cc</span><input value={e.cc ?? ''} onChange={(x) => setE({ ...e, cc: x.target.value })} /></label>
+          <label><span>An</span><AdressFeld wert={e.an} setze={(v) => setE((x) => ({ ...x, an: v }))} gruppe={gruppeDazu}
+            platzhalter={e.modus === 'antworten' || e.modus === 'allen' ? 'wie in der ursprünglichen Mail' : 'Name, Firma, Liegenschaft oder Adresse tippen'} /></label>
+          <label><span>Cc</span><div className="mail-cc"><AdressFeld wert={e.cc ?? ''} setze={(v) => setE((x) => ({ ...x, cc: v }))} gruppe={gruppeDazu} />
+            {!bccZeigen && <button type="button" className="link small" onClick={() => setBccZeigen(true)}>Bcc</button>}</div></label>
+          {bccZeigen && <label><span>Bcc</span><AdressFeld wert={e.bcc ?? ''} setze={(v) => setE((x) => ({ ...x, bcc: v }))} gruppe={gruppeDazu} platzhalter="Empfänger sehen sich gegenseitig nicht" /></label>}
+          {hinweis && <p className="muted small mail-hinweis">{hinweis}</p>}
           {e.modus === 'neu' && <label><span>Betreff</span><input value={e.betreff} onChange={(x) => setE({ ...e, betreff: x.target.value })} /></label>}
           {e.modus === 'neu' && vl.length > 0 && <label><span>Vorlage</span>
             <select value={vorlage} onChange={(x) => vorlageSetzen(x.target.value)}><option value="">– ohne Vorlage –</option>{vl.map((v) => <option key={v.id} value={v.name}>{v.name}</option>)}</select></label>}
         </div>
         <textarea className="mail-text" rows={12} value={e.text} onChange={(x) => setE({ ...e, text: x.target.value })} placeholder="Text der E-Mail" />
+        {sig.trim() && <div className={'mail-sig' + (mitSig ? '' : ' aus')}>
+          <label className="inline small"><input type="checkbox" checked={mitSig} onChange={(x) => setMitSig(x.target.checked)} />Signatur anfügen</label>
+          {mitSig && <pre>{sig}</pre>}</div>}
         {(e.modus === 'antworten' || e.modus === 'allen' || e.modus === 'weiterleiten') && <p className="muted small">Die ursprüngliche Mail wird wie in Outlook unten angehängt.</p>}
         <div className="mail-anhaenge">
           {e.dateien.map((d, i) => (
             <span key={i} className="mail-datei"><b className="mail-pdf">{(d.name.split('.').pop() ?? '').toUpperCase().slice(0, 4)}</b>{d.name} · {kb(d.bytes.length)}
               <button className="icon-btn" title="Anhang entfernen" onClick={() => setE({ ...e, dateien: e.dateien.filter((_, k) => k !== i) })}><X size={14} /></button></span>))}
-          <button className="small-btn" onClick={() => datei.current?.click()}><Paperclip size={14} />Datei anhängen</button>
+          <button className="small-btn" onClick={() => setNeossWahl(true)}><FolderOpen size={14} />Aus NEOSS anhängen</button>
+          <button className="small-btn" onClick={() => datei.current?.click()}><Paperclip size={14} />Datei vom Rechner</button>
+          {groesse > 0 && <span className={'muted small' + (groesse > GRENZE ? ' neg' : '')}>zusammen {kb(groesse)} von 3 MB</span>}
           <input ref={datei} type="file" multiple hidden onChange={(x) => dateienDazu(x.target.files)} />
         </div>
         {fehler && <p className="info mail-fehler">{fehler}</p>}
@@ -138,6 +155,102 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
           <button onClick={onClose}>Abbrechen</button>
           <button disabled={!!busy || !konto} onClick={() => los(true)}>{busy === 'entwurf' ? 'Wird abgelegt …' : 'Als Entwurf in Outlook'}</button>
           <button className="primary" disabled={!!busy || !konto} onClick={() => los(false)}><Send size={15} />{busy === 'senden' ? 'Wird gesendet …' : 'Senden'}</button>
+        </div>
+        {neossWahl && <NeossAnhang objektId={start.akte?.objekt_id ?? akte?.objekt_id ?? null} onClose={() => setNeossWahl(false)}
+          onWahl={(d) => { setE((v) => ({ ...v, dateien: [...v.dateien, d] })); setNeossWahl(false); }} />}
+      </div>
+    </div>
+  );
+
+  /** Gruppe (alle Eigentümer / Mieter) immer in Bcc, damit sich die Empfänger nicht gegenseitig sehen */
+  function gruppeDazu(v: Vorschlag) {
+    const l = v.gruppe ?? [];
+    setE((x) => {
+      const da = new Set(adressen(x.bcc ?? '').map((a) => a.emailAddress.address.toLowerCase()));
+      const neu = l.filter((a) => !da.has((a.match(/<([^>]+)>/)?.[1] ?? a).toLowerCase()));
+      return { ...x, bcc: [x.bcc?.trim().replace(/;$/, ''), ...neu].filter(Boolean).join('; ') };
+    });
+    setBccZeigen(true);
+    setHinweis(`${v.name}: ${l.length} Adressen stehen in Bcc, damit sich die Empfänger nicht gegenseitig sehen.`);
+  }
+}
+
+/** Eingabefeld für Adressen mit Vorschlägen aus Eigentümern, Mietern, Firmen und ganzen Liegenschaften */
+function AdressFeld({ wert, setze, gruppe, platzhalter }: { wert: string; setze: (v: string) => void; gruppe: (v: Vorschlag) => void; platzhalter?: string }) {
+  const [liste, setListe] = useState<Vorschlag[]>([]);
+  const [pos, setPos] = useState(0);
+  const [offen, setOffen] = useState(false);
+  const letztes = wert.split(/[;,]/).pop() ?? '';
+  useEffect(() => {
+    if (!offen) return;
+    const t = setTimeout(() => { adressVorschlaege(letztes).then((l) => { setListe(l); setPos(0); }).catch(() => setListe([])); }, 150);
+    return () => clearTimeout(t);
+  }, [letztes, offen]);
+  function nimm(v: Vorschlag) {
+    const vorne = wert.slice(0, wert.length - letztes.length).trim();
+    if (v.gruppe) { setze(vorne); gruppe(v); }
+    else setze(`${vorne ? vorne + ' ' : ''}${v.name && v.name !== v.adresse ? `${v.name} <${v.adresse}>` : v.adresse}; `);
+    setListe([]);
+  }
+  return (
+    <div className="adr-feld">
+      <input value={wert} placeholder={platzhalter} onFocus={() => setOffen(true)} onBlur={() => setTimeout(() => setOffen(false), 150)}
+        onChange={(x) => { setze(x.target.value); setOffen(true); }}
+        onKeyDown={(x) => {
+          if (!offen || !liste.length) return;
+          if (x.key === 'ArrowDown') { x.preventDefault(); setPos((p) => Math.min(p + 1, liste.length - 1)); }
+          else if (x.key === 'ArrowUp') { x.preventDefault(); setPos((p) => Math.max(p - 1, 0)); }
+          else if (x.key === 'Enter' || x.key === 'Tab') { x.preventDefault(); nimm(liste[pos]); }
+          else if (x.key === 'Escape') { x.stopPropagation(); setListe([]); }
+        }} />
+      {offen && liste.length > 0 && <div className="adr-pop">
+        {liste.map((v, i) => (
+          <button type="button" key={v.name + v.adresse} className={i === pos ? 'an' : ''} onMouseEnter={() => setPos(i)} onMouseDown={(x) => { x.preventDefault(); nimm(v); }}>
+            <span className={'adr-ic' + (v.gruppe ? ' gruppe' : '')}>{v.gruppe ? <Users size={14} /> : (v.name || '?').split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
+            <span className="adr-t"><b>{v.name}</b><small>{v.adresse}{v.info && !v.gruppe ? ` · ${v.info}` : ''}</small></span>
+          </button>))}
+      </div>}
+    </div>
+  );
+}
+
+/** Auswahl einer Datei aus der NEOSS-Ablage: Abrechnungen, Kontoumsätze, Schreiben, Belege … */
+function NeossAnhang({ objektId, onWahl, onClose }: { objektId: number | null; onWahl: (d: Datei) => void; onClose: () => void }) {
+  const [suche, setSuche] = useState('');
+  const [objekt, setObjekt] = useState<number | ''>(objektId ?? '');
+  const [objekte, setObjekte] = useState<Row[]>([]);
+  const [liste, setListe] = useState<Row[] | null>(null);
+  const [fehler, setFehler] = useState('');
+  useEffect(() => { db.select(`SELECT id, name FROM objekte ORDER BY name`).then(setObjekte).catch(() => {}); }, []);
+  useEffect(() => {
+    const t = setTimeout(() => { neossDokumente(suche, objekt || null).then(setListe).catch(() => setListe([])); }, 150);
+    return () => clearTimeout(t);
+  }, [suche, objekt]);
+  async function nimm(d: Row) {
+    setFehler('');
+    const bytes = await lesen(d.pfad);
+    if (!bytes) { setFehler(`„${d.dateiname}“ wurde in der Ablage nicht gefunden.`); return; }
+    onWahl({ name: d.dateiname, bytes });
+  }
+  return (
+    <div className="modal-bg" onClick={(x) => { x.stopPropagation(); onClose(); }}>
+      <div className="modal neoss-anhang" onClick={(x) => x.stopPropagation()}>
+        <div className="card-head"><h3>Aus NEOSS anhängen</h3><button className="icon-btn" title="Schließen" onClick={onClose}><X size={18} /></button></div>
+        <p className="muted small" style={{ marginTop: 0 }}>Alles, was NEOSS als PDF abgelegt hat: Abrechnungen, Kontoumsätze, Schreiben, Mahnungen, Einladungen, Belege.</p>
+        <div className="row neoss-filter">
+          <div className="ol-suche grow"><Search size={15} /><input autoFocus placeholder="Suchen, z. B. Hausgeldabrechnung 2025" value={suche} onChange={(x) => setSuche(x.target.value)} /></div>
+          <select value={objekt} onChange={(x) => setObjekt(x.target.value ? Number(x.target.value) : '')}>
+            <option value="">Alle Liegenschaften</option>{objekte.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+        </div>
+        {fehler && <p className="info mail-fehler">{fehler}</p>}
+        <div className="neoss-liste">
+          {!liste ? <p className="muted small">Lädt …</p> : !liste.length ? <p className="muted small">Keine passende Datei in der Ablage.</p>
+            : liste.map((d) => (
+              <button key={d.id} onClick={() => nimm(d)}>
+                <b className="mail-pdf">{(String(d.dateiname).split('.').pop() ?? '').toUpperCase().slice(0, 4)}</b>
+                <span className="neoss-t"><b>{d.dateiname}</b><small>{[d.wozu, d.ordner].filter(Boolean).join(' · ')}</small></span>
+                <span className="muted small">{d.hinzugefuegt ? new Date(d.hinzugefuegt).toLocaleDateString('de-DE') : ''}</span>
+              </button>))}
         </div>
       </div>
     </div>
