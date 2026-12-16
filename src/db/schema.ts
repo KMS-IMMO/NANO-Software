@@ -1072,4 +1072,11 @@ ALTER TABLE ruecklage_auszug ADD COLUMN soli REAL;
 ALTER TABLE ruecklage_auszug ADD COLUMN kapest REAL;
 UPDATE ruecklage_auszug SET zufuehrung = NULL, zinsen = NULL;
 `,
+  // Nicht gezahlte NK-/HK-Vorauszahlungen (Wunsch 16.12.2026): stecken schon in der Nachzahlung der Nebenkostenabrechnung.
+  // Beim Buchen der Abrechnung wird der offene Rest des Postens geschlossen (betrag = gezahlt), damit er nicht zusätzlich gemahnt wird.
+  // abgerechnet = z. B. '2025-NK', betrag_vorher = ursprünglicher Betrag (für Anzeige und zum Wiederöffnen beim Löschen des Abschlusses).
+  `
+ALTER TABLE sollstellungen ADD COLUMN abgerechnet TEXT;
+ALTER TABLE sollstellungen ADD COLUMN betrag_vorher REAL;
+`,
 ];
