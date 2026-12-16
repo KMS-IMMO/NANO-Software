@@ -28,6 +28,7 @@ import { RlEingabe } from '../components/RlEingabe';
 import { vermoegenHandLesen, vermoegenHandSpeichern } from '../logic/vermoegenHand';
 import { HEIZ_HINWEIS, heizkostenOhneMessung, nkBerechnen } from '../logic/nebenkosten';
 import { JahrWahl } from '../components/DatumFeld';
+import { RueckgaengigKnoepfe, useRueckgaengig } from '../components/Rueckgaengig';
 
 // Zuführung (1260) und Zinsen (1262) sind keine Kosten. Die Entnahme (1261) zählt wie jedes Konto mit EÜR-Häkchen:
 // Sie steht als Zeile bei den nicht umlagefähigen Kosten und mindert die Summe (gegen die daraus bezahlten Rechnungen).
@@ -115,6 +116,7 @@ export function WegAbrechnungPage() {
   const [spaet, setSpaet] = useState<Row[]>([]);
   const [vorjahr, setVorjahr] = useState<Record<string, Record<string, number>>>({});
   const nichtVerteilt = nichtVerteilteKosten(pos, erg);
+  const rueck = useRueckgaengig(objekt, jahr);
   const anteile = (kontoId: number) => {
     const m: Record<number, number> = {};
     for (const r of erg) for (const z of r.zeilen) if (z.pos.konto_id === kontoId) m[r.nutzer.einheit_id] = (m[r.nutzer.einheit_id] ?? 0) + z.betrag;
@@ -123,6 +125,7 @@ export function WegAbrechnungPage() {
 
   async function rechnen() {
     if (objekt === '') return;
+    await rueck.merken();   // Änderung seit der letzten Berechnung als Schritt für „Rückgängig“ merken
     const { einheiten, nutzer } = await nutzerErmitteln(Number(objekt), jahr, 'Eigentümer');
     setEinheiten(einheiten);
     const eigene = await eigeneSchluessel(Number(objekt), jahr);
@@ -639,6 +642,7 @@ export function WegAbrechnungPage() {
         buchen={buchen} buchenText="Abrechnungsspitzen als offene Posten buchen"
         ergebnis={() => ({ ausgaben: r2(pos.reduce((a, p) => a + p.betrag, 0)), spitzen: r2(erg.reduce((a, r) => a + r.spitze, 0)), einheiten: erg.length })}
         onStatus={(a, t) => { setZu(a); if (t) setInfo(t); }} />}
+      {objekt !== '' && <RueckgaengigKnoepfe r={rueck} gesperrt={!!zu} fertig={(t) => { setInfo(t); setStand((x) => x + 1); rechnen(); }} />}
     </>
   );
 }
