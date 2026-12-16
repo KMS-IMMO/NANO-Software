@@ -64,9 +64,11 @@ const { chromium } = require('playwright');
     await bank.importieren(bk, [{ datum: '2025-01-10', betrag: 1500, gegenpartei: 'Dana Differenz', verwendungszweck: 'Kaution', gegen_iban: 'DE02370501980000000033' }]);
     const u = (await db.select("SELECT * FROM bankumsaetze WHERE bankkonto_id = $1 AND verwendungszweck = 'Kaution'", [bk]))[0];
     await bank.zuordnenKonto(u, await k('1020'));`, 'konto', 1500);
-  // 3) Rechnung erfasst, aber noch nicht bezahlt
-  await fall('Rechnung noch offen', `
-    await insert('rechnungen', { objekt_id: o, rechnungsnr: 'OFFEN-1', datum: '2025-11-20', betrag: 99.5, buchungskonto_id: await k('1243') });`, 'rechnungen', 99.5);
+  // 3) Rechnung als bezahlt eingetragen (Feld „Bezahlt am“), aber ohne Buchung und Kontoumsatz. Eine noch offene Rechnung zählt seit der Prüfung
+  //    vom 16.12.2026 nicht mehr als Kosten (§ 11 EStG) und ist deshalb auch kein Grund für eine Differenz.
+  await fall('Rechnung bezahlt eingetragen, ohne Buchung', `
+    await insert('rechnungen', { objekt_id: o, rechnungsnr: 'OFFEN-0', datum: '2025-11-28', betrag: 777, buchungskonto_id: await k('1243') });
+    await insert('rechnungen', { objekt_id: o, rechnungsnr: 'BAR-1', datum: '2025-11-20', betrag: 99.5, buchungskonto_id: await k('1243'), bezahlt_am: '2025-11-21' });`, 'rechnungen', 99.5);
   // 4) Kontoumsatz ignoriert
   await fall('Kontoumsatz ignoriert', `
     await bank.importieren(bk, [{ datum: '2025-08-08', betrag: -12.34, gegenpartei: 'Bank', verwendungszweck: 'Gebühr', gegen_iban: '' }]);
