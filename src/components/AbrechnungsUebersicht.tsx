@@ -5,6 +5,7 @@
 import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { loeschen as inPapierkorb } from '../db/papierkorb';
+import { aenderungMerken, loeschenMerken, neuMerken, type ZeilenTabelle } from '../logic/rueckgaengig';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { db, type Row } from '../db';
@@ -46,6 +47,8 @@ const zahl = (s: string) => Number(String(s).replace(/\s|€/g, '').replace(/\.(
 const fmt = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 type Entwurf = { key: string; datum: string; text: string; betrag: string };
 const keyVon = (b: Row) => (b.nk ? 'n' : b.quelle?.startsWith('Rechnung, Zahlung') ? 'r' : 'b') + b.id;
+/** Tabelle des Belegs (für Rückgängig) */
+const tabelleVon = (b: Row): ZeilenTabelle => (b.nk ? 'nk_kosten' : keyVon(b)[0] === 'r' ? 'rechnungen' : 'buchungen');
 
 /** Beleg ändern oder löschen. Ausgaben stehen in der Buchhaltung negativ, Einnahmen positiv. */
 async function belegSpeichern(b: Row, e: Entwurf, ausgabe: boolean) {
@@ -64,8 +67,8 @@ async function belegLoeschen(b: Row) {
 
 /** Kosten nur für die Nebenkostenabrechnung einer Einheit speichern (keine Buchung) */
 async function nurNkSpeichern(objekt: number, einheit: number, konto: number, datum: string, betrag: number, text: string | null) {
-  await db.execute('INSERT INTO nk_kosten (objekt_id, einheit_id, jahr, buchungskonto_id, datum, betrag, text) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-    [objekt, einheit, Number(datum.slice(0, 4)), konto, datum, Math.round(betrag * 100) / 100, text]);
+  return (await db.execute('INSERT INTO nk_kosten (objekt_id, einheit_id, jahr, buchungskonto_id, datum, betrag, text) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [objekt, einheit, Number(datum.slice(0, 4)), konto, datum, Math.round(betrag * 100) / 100, text])).lastInsertId;
 }
 
 /** Auswahl in der WEG-Nebenkostenabrechnung: nur für den Mieter einer Einheit (z. B. Grundsteuer laut Bescheid) oder als Buchung der Gemeinschaft */
@@ -148,10 +151,13 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
     if (b?.bankumsatz_id && !window.confirm('Diese Buchung stammt aus dem Bankimport. Wenn du den Betrag änderst, passt er nicht mehr zum Kontoauszug. Trotzdem ändern?')) return;
     if (!b && nkEinheiten && !fuer) { setFehler('Bitte wählen, wofür der Betrag gilt: nur für den Mieter einer Einheit oder für die ganze Gemeinschaft.'); return; }
     const nurNk = !b && !!nkEinheiten && fuer !== 'g';
-    if (b) await belegSpeichern(b, e, ausgabe);
-    else if (nurNk) await nurNkSpeichern(objekt, Number(fuer), kontoId, e.datum, betrag, e.text.trim() || null);
-    else await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
-      [e.datum, Math.round((ausgabe ? -betrag : betrag) * 100) / 100, kontoId, objekt, e.text.trim() || 'Korrektur Abrechnung']);
+    // Jede Änderung kommt in den Verlauf für „Rückgängig“
+    if (b) await aenderungMerken(objekt, jahr, `${keyVon(b)[0] === 'r' ? 'Rechnung' : 'Beleg'} ${eur(Math.abs(Number(b.betrag)))} → ${eur(betrag)}${b.text ? ` (${b.text})` : ''}`,
+      tabelleVon(b), Number(b.id), () => belegSpeichern(b, e, ausgabe));
+    else if (nurNk) await neuMerken(objekt, jahr, `${eur(betrag)} nur NK-Abrechnung hinzugefügt`, 'nk_kosten',
+      () => nurNkSpeichern(objekt, Number(fuer), kontoId, e.datum, betrag, e.text.trim() || null));
+    else await neuMerken(objekt, jahr, `Betrag ${eur(betrag)} hinzugefügt`, 'buchungen', async () => (await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
+      [e.datum, Math.round((ausgabe ? -betrag : betrag) * 100) / 100, kontoId, objekt, e.text.trim() || 'Korrektur Abrechnung'])).lastInsertId);
     setE(null); setFehler(''); setFuer('');
     onChanged?.(b ? `Betrag geändert auf ${eur(betrag)}.` : nurNk ? `${eur(betrag)} nur für die Nebenkostenabrechnung von ${nkEinheiten?.find((x) => x.id === Number(fuer))?.nummer ?? ''} hinzugefügt.` : `Betrag ${eur(betrag)} hinzugefügt.`);
   }
@@ -159,7 +165,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
     const was = keyVon(b)[0] === 'r' ? 'Rechnung' : 'Buchung';
     const h = keyVon(b)[0] === 'b' ? loeschHinweis(b, true) : '', zusatz = h ? ' ' + h : '';
     if (!window.confirm(`${was} über ${eur(b.betrag)} vom ${datum(b.datum)} löschen?${zusatz}`)) return;
-    await belegLoeschen(b);
+    await loeschenMerken(objekt, jahr, `${was} ${eur(Math.abs(Number(b.betrag)))} gelöscht`, tabelleVon(b), Number(b.id), () => belegLoeschen(b));
     onChanged?.(`${was} über ${eur(b.betrag)} gelöscht.`);
   }
   const zeile = (b: Row | null) => e && (
@@ -329,10 +335,11 @@ export function AbrechnungsUebersicht({ objekt, jahr, pos, schluessel, stand = 0
     if (!neu.datum || neu.datum.slice(0, 4) !== String(jahr)) { setNeuFehler(`Das Datum muss im Abrechnungsjahr ${jahr} liegen.`); return; }
     if (nkEinheiten && !neu.fuer) { setNeuFehler('Bitte wählen, wofür die Kosten gelten: nur für den Mieter einer Einheit oder für die ganze Gemeinschaft.'); return; }
     const nurNk = !!nkEinheiten && neu.fuer !== 'g';
-    if (nurNk) await nurNkSpeichern(objekt, Number(neu.fuer), Number(neu.konto), neu.datum, betrag, neu.text.trim() || null);
-    else await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
-      [neu.datum, -Math.round(betrag * 100) / 100, Number(neu.konto), objekt, neu.text.trim() || 'Nachtrag Abrechnung']);
     const k = konten.find((x) => x.id === Number(neu.konto));
+    if (nurNk) await neuMerken(objekt, jahr, `${k?.nummer ?? ''} ${eur(betrag)} nur NK-Abrechnung hinzugefügt`, 'nk_kosten',
+      () => nurNkSpeichern(objekt, Number(neu.fuer), Number(neu.konto), neu.datum, betrag, neu.text.trim() || null));
+    else await neuMerken(objekt, jahr, `Kostenposition ${k?.nummer ?? ''} ${eur(betrag)} hinzugefügt`, 'buchungen', async () => (await db.execute('INSERT INTO buchungen (datum, betrag, buchungskonto_id, objekt_id, text) VALUES ($1, $2, $3, $4, $5)',
+      [neu.datum, -Math.round(betrag * 100) / 100, Number(neu.konto), objekt, neu.text.trim() || 'Nachtrag Abrechnung'])).lastInsertId);
     setNeu(null); setNeuFehler(''); setOffen(new Set([...offen, 'a' + neu.konto]));
     geaendert?.(nurNk ? `${k?.nummer ?? ''} ${k?.name ?? ''} mit ${eur(betrag)} nur für die Nebenkostenabrechnung von ${nkEinheiten?.find((x) => x.id === Number(neu.fuer))?.nummer ?? ''} hinzugefügt.`
       : `Kostenposition ${k?.nummer ?? ''} ${k?.name ?? ''} mit ${eur(betrag)} hinzugefügt.`);

@@ -89,7 +89,13 @@ try {
     const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
     melde('Einzelabrechnung: Direktkosten als eigene Zeile, Gesamt × Schlüssel = Anteil, Hinweis auf andere Einheiten', r.code === 0 && okN > 0 && !fail.length, `${okN} Prüfungen grün${fail.length ? `, ${fail.length} rot: ${fail.join(' | ').slice(0, 300)}` : ''}${r.code ? `, Abbruch (Code ${r.code})` : ''}`);
   }
-  // 9) Befunde der Prüfung vom 16.12.2026 (Miteigentümer, Rücklage, Auswertung, Eigentümerabrechnung, DATEV, Datum)
+  // 9) Rückgängig-Pfeil in der Abrechnung: Eingaben Schritt für Schritt zurücknehmen und wiederherstellen
+  {
+    const r = await lauf('rueckgaengig.cjs'); writeFileSync(join(AUS, 'rueckgaengig.txt'), r.aus);
+    const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
+    melde('Abrechnung: Rückgängig-Pfeil nimmt Änderungen Schritt für Schritt zurück, Wiederherstellen, ⌘Z, Buchungen bleiben', r.code === 0 && okN > 0 && !fail.length, `${okN} Prüfungen grün${fail.length ? `, ${fail.length} rot: ${fail.join(' | ').slice(0, 300)}` : ''}${r.code ? `, Abbruch (Code ${r.code})` : ''}`);
+  }
+  // 10) Befunde der Prüfung vom 16.12.2026 (Miteigentümer, Rücklage, Auswertung, Eigentümerabrechnung, DATEV, Datum)
   {
     const r = await lauf('pruefung-1612.cjs'); writeFileSync(join(AUS, 'pruefung-1612.txt'), r.aus);
     const okN = (r.aus.match(/^OK /gm) ?? []).length, fail = r.aus.split('\n').filter((z) => /^(FAIL|FEHL)/.test(z));
