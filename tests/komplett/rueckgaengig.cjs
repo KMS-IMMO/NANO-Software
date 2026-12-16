@@ -72,13 +72,49 @@ const { chromium } = require('playwright');
   await zeile('1215').locator('select').selectOption('Einheiten'); await p.waitForTimeout(1500);
   ok('Neue Änderung: Wiederherstellen ausgegraut, Rückgängig wieder möglich', await vor.isDisabled() && !(await zurueck.isDisabled()));
   const nachher = await buchungen();
-  ok('Buchungen unverändert', nachher.n === vorher.n && Math.abs(nachher.s - vorher.s) < 0.001, JSON.stringify(nachher));
+  ok('Eingaben zurücknehmen lässt Buchungen unverändert', nachher.n === vorher.n && Math.abs(nachher.s - vorher.s) < 0.001, JSON.stringify(nachher));
+
+  // Buchungen in der Übersicht: Betrag ändern und löschen, dann Schritt für Schritt zurück
+  const wasser = async () => (await q('SELECT id, betrag FROM buchungen WHERE objekt_id = $1 AND buchungskonto_id = $2', [d.o, d.wasser]));
+  await zeile('1215').locator('button.aufklapp').click(); await p.waitForTimeout(500);
+  await p.locator('.belege-zeile button[title="Betrag ändern"]').first().click();
+  await p.locator('.beleg-edit .betrag-feld input, .beleg-edit input.cell').last().fill('500');
+  await p.locator('.beleg-edit button[title="Speichern"]').click(); await p.waitForTimeout(1500);
+  ok('Buchung Wasser auf 500,00 geändert', (await wasser())[0]?.betrag === -500, JSON.stringify(await wasser()));
+  if (!(await p.locator('.belege-zeile').count())) { await zeile('1215').locator('button.aufklapp').click(); await p.waitForTimeout(500); }
+  await p.locator('.belege-zeile button[title="Löschen"]').first().click(); await p.waitForTimeout(1500);
+  ok('Buchung Wasser gelöscht (Papierkorb)', (await wasser()).length === 0);
+  await leiste.scrollIntoViewIfNeeded(); await bild('rueckgaengig-3-buchung-geloescht.png');
+  await zurueck.click(); await p.waitForTimeout(1500);
+  ok('Zurück: gelöschte Buchung wieder da (500,00)', (await wasser())[0]?.betrag === -500, JSON.stringify(await wasser()));
+  await zurueck.click(); await p.waitForTimeout(1500);
+  ok('Zurück: Betrag wieder 400,00', (await wasser())[0]?.betrag === -400, JSON.stringify(await wasser()));
+  await vor.click(); await p.waitForTimeout(1500);
+  ok('Wiederherstellen: wieder 500,00', (await wasser())[0]?.betrag === -500);
+  await zurueck.click(); await p.waitForTimeout(1500);
+
+  // Verlauf bleibt: Seite verlassen und wiederkommen
+  await p.goto('http://localhost:5179/#/'); await p.waitForTimeout(1200);
+  await p.goto('http://localhost:5179/#/weg-abrechnung'); await p.waitForTimeout(1500);
+  await p.locator('select').filter({ has: p.locator('option', { hasText: 'Rückgängig Testhaus' }) }).first().selectOption({ label: 'Rückgängig Testhaus' }); await p.waitForTimeout(500);
+  await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(1500);
+  const n = Number((await zurueck.innerText()).replace(/\D/g, '')) || 0;
+  ok('Nach Verlassen der Seite: Schritte noch da (Anpassung, Schlüssel Einheiten)', n === 2, n);
+  // Bis zum Anfang zurück
+  let klicks = 0;
+  while (!(await zurueck.isDisabled()) && klicks < 40) { await zurueck.click(); await p.waitForTimeout(900); klicks++; }
+  ok(`Bis zum Anfang zurück (${klicks} Schritte)`, klicks === n, klicks);
+  ok('Am Anfang: keine Anpassung, kein eigener Schlüssel für Wasser, Buchungen wie vorher',
+    (await betraege()).length === 0 && await schluessel() === null && (await wasser())[0]?.betrag === -400 && (await buchungen()).n === vorher.n,
+    JSON.stringify([await betraege(), await schluessel(), await wasser()]));
+  ok('Wiederherstellen hat alle zurückgenommenen Schritte (2 + 2 Buchungsschritte)', Number((await vor.innerText()).replace(/\D/g, '')) === n + 2, await vor.innerText());
+  await bild('rueckgaengig-4-am-anfang.png');
 
   // Verlauf gilt je Jahr: anderes Jahr hat keinen Schritt
   await p.locator('label:has-text("Jahr") select').first().selectOption('2024'); await p.waitForTimeout(1500);
   ok('Anderes Jahr: kein Schritt zum Zurücknehmen', await zurueck.isDisabled());
   await p.locator('label:has-text("Jahr") select').first().selectOption('2025'); await p.waitForTimeout(1500);
-  ok('Zurück im Jahr 2025: Schritte noch da', !(await zurueck.isDisabled()));
+  ok('Zurück im Jahr 2025: Wiederherstellen noch da', !(await vor.isDisabled()));
   ok('Keine Fehler in der Konsole', errs.length === 0, errs.slice(0, 2).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FEHL ' + e.message.split('\n').slice(0, 2).join(' ')); process.exit(1); });
