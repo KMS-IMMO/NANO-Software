@@ -161,7 +161,8 @@ export async function hausgeldNeuStellen(objektId: number, abMonat: string): Pro
 export async function mieteNeuStellen(vertragId: number): Promise<number> {
   const bis = (await db.select(`SELECT MAX(monat) AS m FROM sollstellungen WHERE vertrag_id = $1 AND art IN ('Kaltmiete', 'NK', 'HK', 'USt')`, [vertragId]))[0]?.m;
   if (!bis) return 0;
-  const offen = `vertrag_id = $1 AND art IN ('Kaltmiete', 'NK', 'HK', 'USt') AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = sollstellungen.id)`;
+  // In die NK-Abrechnung übernommene Reste (abgerechnet) bleiben, sonst kämen sie mit vollem Betrag wieder
+  const offen = `vertrag_id = $1 AND art IN ('Kaltmiete', 'NK', 'HK', 'USt') AND abgerechnet IS NULL AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = sollstellungen.id)`;
   const vorher = (await db.select(`SELECT COUNT(*) AS n FROM sollstellungen WHERE ${offen}`, [vertragId]))[0]?.n ?? 0;
   await db.execute(`DELETE FROM sollstellungen WHERE ${offen}`, [vertragId]);
   await sollStellen(bis, { vertragId });

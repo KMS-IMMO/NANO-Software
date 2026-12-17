@@ -14,6 +14,7 @@ import { useObjektKontext } from '../logic/objektKontext';
 import { eur, farbe, num, datum } from '../components/EntityTable';
 import { direktHinweis, eigeneSchluessel, nichtVerteilteKosten, tageImJahr, zeileTeile, type Position, type Schluessel } from '../logic/verteilung';
 import { loseZahlungenVerbinden, verbindenText } from '../logic/soll';
+import { vorauszahlungenSchliessen } from '../logic/nkOffen';
 import { HEIZ_HINWEIS, HEIZ_KONTO, heizkostenOhneMessung, nkBerechnen, type NkErgebnis } from '../logic/nebenkosten';
 import { Brief, GRUEN, ROT, absender, dDatum, geld } from '../lib/pdf';
 import { oeffnen, speichern } from '../lib/dateien';
@@ -120,8 +121,12 @@ export function NebenkostenPage() {
       n += res.rowsAffected;
     }
     await db.execute(`INSERT INTO abrechnungen (objekt_id, art, jahr, status) VALUES ($1, 'Nebenkosten', $2, 'Gebucht')`, [objekt, jahr]);
+    // Nicht gezahlte NK-/HK-Vorauszahlungen stecken schon in der Nachzahlung: offene Reste schließen, damit nichts doppelt gefordert wird
+    const zu = await vorauszahlungenSchliessen(Number(objekt), jahr,
+      erg.filter((x) => x.nutzer.art === 'Mieter' && !x.ueberEigentuemer && x.nutzer.vertrag_id).map((x) => Number(x.nutzer.vertrag_id)));
     const ueber = erg.filter((x) => x.ueberEigentuemer).length;
     setInfo((n ? `${n} Nachzahlungen/Guthaben als offene Posten gebucht (fällig in 30 Tagen).` : 'Keine neuen offenen Posten.') +
+      (zu.posten ? ` ${eur(zu.summe)} nicht gezahlte Vorauszahlungen (${zu.posten} Posten) sind in der Abrechnung enthalten und wurden in den Sollstellungen geschlossen, damit sie nicht doppelt gefordert werden.` : '') +
       (ueber ? ` ${ueber} Mieter zahlen an ihren Eigentümer, deren Ergebnis wird dort verrechnet und nicht bei uns gebucht.` : ''));
   }
 
@@ -235,7 +240,9 @@ export function NebenkostenPage() {
                   : <>{r.nutzer.name}{r.ueberEigentuemer && <div className="muted small">zahlt an Eigentümer · Vorauszahlung laut Vertrag</div>}</>}</td>
                 <td className="small">{datum(r.nutzer.von)} – {datum(r.nutzer.bis)} ({r.nutzer.tage} T.)</td>
                 <td className="num">{eur(r.summe)}</td>
-                <td className="num">{r.nutzer.art === 'Mieter' ? eur(r.vz) : ''}</td>
+                <td className="num">{r.nutzer.art === 'Mieter' ? eur(r.vz) : ''}{r.nutzer.art === 'Mieter' && r.vzOffen > 0.005 && <div className="small neg nk-vz-offen"
+                  title={r.vzOffenGeschlossen ? 'Diese Beträge sind in den Sollstellungen geschlossen und werden nur noch über die Nachzahlung gefordert.' : 'Beim Buchen des Ergebnisses werden diese offenen Vorauszahlungen in den Sollstellungen geschlossen, damit sie nicht doppelt gefordert werden.'}>
+                  {eur(r.vzOffen)} nicht gezahlt, im Ergebnis enthalten</div>}</td>
                 <td className={'num ' + (r.saldo > 0 ? 'neg' : 'pos')}>{r.nutzer.art === 'Mieter' ? <b>{r.saldo > 0 ? 'Nachzahlung ' : 'Guthaben '}{eur(Math.abs(r.saldo))}</b> : ''}</td>
                 <td className="num small">{eur(r.hdl)} / {eur(r.hwl)}</td>
               </tr>))}
@@ -301,7 +308,9 @@ function abrechnungPdf(b: Brief, o: Row, jahr: number, r: NkErgebnis, eigentueme
   b.abschnitt('So entsteht Ihr Ergebnis'); b.y += 2;
   b.rechnung([
     { text: `Ihre Kosten ${jahr}`, betrag: geld(r.summe), erklaerung: 'Ihr Anteil an den umlagefähigen Kosten des Hauses, einzeln aufgeführt auf der nächsten Seite' },
-    { text: 'minus Ihre Vorauszahlungen', betrag: '− ' + geld(r.vz), erklaerung: r.ueberEigentuemer ? 'Ihre Nebenkosten-Vorauszahlungen laut Mietvertrag' : 'Ihre Nebenkosten-Vorauszahlungen im Mietzeitraum' },
+    { text: 'minus Ihre Vorauszahlungen', betrag: '− ' + geld(r.vz), erklaerung: r.ueberEigentuemer ? 'Ihre Nebenkosten-Vorauszahlungen laut Mietvertrag'
+      : r.vzOffen > 0.005 ? `Ihre gezahlten Nebenkosten-Vorauszahlungen im Mietzeitraum. ${geld(r.vzOffen)} Vorauszahlungen wurden nicht gezahlt und sind deshalb in diesem Ergebnis enthalten. Sie werden nicht zusätzlich gefordert.`
+      : 'Ihre Nebenkosten-Vorauszahlungen im Mietzeitraum' },
     { text: nach ? '= Ihre Nachzahlung' : gut ? '= Ihr Guthaben' : '= Ergebnis', betrag: geld(Math.abs(r.saldo)),
       erklaerung: nach ? 'Die Vorauszahlungen haben nicht ganz gereicht.' : gut ? 'Sie haben mehr vorausgezahlt, als an Kosten angefallen ist.' : 'Vorauszahlungen und Kosten sind gleich.' },
   ], farbe);

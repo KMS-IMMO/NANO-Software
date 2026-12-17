@@ -3,6 +3,7 @@
 import { db, type Row } from '../db';
 import { eigeneSchluessel, kostenErmitteln, nutzerErmitteln, verteilen, vorauszahlungen, type Ergebnis, type Position } from './verteilung';
 import { mieteImMonat, monate } from './soll';
+import { offeneVorauszahlungen } from './nkOffen';
 
 export const HEIZ_KONTO = '1200';
 
@@ -18,6 +19,10 @@ export type NkErgebnis = Ergebnis & {
   vz: number;            // Vorauszahlungen NK + HK im Jahr
   saldo: number;         // > 0 Nachzahlung, < 0 Guthaben
   ueberEigentuemer: boolean; // Mieter zahlt an den Eigentümer (vermietete WEG-Einheit): Vorauszahlung laut Vertrag (Soll)
+  /** Nicht gezahlte NK-/HK-Vorauszahlungen im Jahr: sind in der Nachzahlung enthalten (nicht zusätzlich fordern) */
+  vzOffen: number;
+  /** Diese Reste sind schon geschlossen (Ergebnis gebucht) */
+  vzOffenGeschlossen: boolean;
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -50,6 +55,7 @@ export async function nkBerechnen(objektId: number, jahr: number): Promise<{ ein
   const v = await db.select(`SELECT v.* FROM verbrauch v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1 AND v.jahr = $2`, [objektId, jahr]);
   const verbrauch = Object.fromEntries(v.map((x) => [`${x.einheit_id}-${x.buchungskonto_id}`, Number(x.menge)]));
   const vz = await vorauszahlungen(jahr, ['NK', 'HK']);
+  const offenVz = await offeneVorauszahlungen(objektId, jahr);
   const vertraege = await db.select(`SELECT v.* FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1`, [objektId]);
   const anp = await db.select(`SELECT a.* FROM mietanpassungen a JOIN mietvertraege v ON v.id = a.vertrag_id JOIN einheiten e ON e.id = v.einheit_id WHERE e.objekt_id = $1`, [objektId]);
   // Konto 1200 Heizkosten bleibt eine Gesamtsumme und wird komplett nach dem gewählten Schlüssel verteilt (keine 70/30-Aufteilung)
@@ -59,7 +65,8 @@ export async function nkBerechnen(objektId: number, jahr: number): Promise<{ ein
     const gezahlt = !vertrag ? 0 : ueber
       ? vorauszahlungSoll(vertrag, anp.filter((a) => a.vertrag_id === vertrag.id), jahr)
       : vz.filter((x) => x.vertrag_id === vertrag.id).reduce((a, x) => a + Number(x.gezahlt), 0);
-    return { ...r, vz: r2(gezahlt), saldo: r2(r.summe - gezahlt), ueberEigentuemer: ueber };
+    const ov = vertrag && !ueber ? offenVz.get(Number(vertrag.id)) : undefined;
+    return { ...r, vz: r2(gezahlt), saldo: r2(r.summe - gezahlt), ueberEigentuemer: ueber, vzOffen: ov?.offen ?? 0, vzOffenGeschlossen: !!ov?.geschlossen };
   });
   return { einheiten, positionen, erg };
 }
