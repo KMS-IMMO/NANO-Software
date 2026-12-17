@@ -71,6 +71,7 @@ export function SollstellungenPage() {
   const [konfl, setKonfl] = useState<KontoKonflikt[]>([]);
   const [monatFuer, setMonatFuer] = useState<number | null>(null);   // Hausgeld-Zahlung, für die gerade der Monat gewählt wird
   const [monatWahl, setMonatWahl] = useState<string[]>([]);
+  const [zahlerWahl, setZahlerWahl] = useState<number | null>(null);
 
   useEffect(() => { db.select('SELECT id, name FROM objekte ORDER BY name').then(setObjekte); mahnenAbTage().then(setGrenze); }, []);
   const load = async () => {
@@ -123,13 +124,13 @@ export function SollstellungenPage() {
   }
 
   /** Zahlungen ohne Posten auf die offenen Posten ihrer Einheit verteilen */
-  async function abwVerteilen(ids: number[], monate?: string[]) {
+  async function abwVerteilen(ids: number[], monate?: string[], zahler?: number | null) {
     const texte: string[] = [];
     let n = 0;
     setMonatFuer(null); setMonatWahl([]);
     for (const id of ids) {
       try {
-        const v = await handzahlungAufPosten(id, monate);
+        const v = await handzahlungAufPosten(id, monate, zahler);
         if (v && !v.keinPosten) { n++; if (ids.length === 1) texte.push(handzahlungText(v)); }
       } catch (e) { texte.push(String((e as Error)?.message ?? e)); }
     }
@@ -254,8 +255,8 @@ export function SollstellungenPage() {
                   : <button className="link" onClick={() => abwVerteilen([a.id])}>Auf Posten verteilen</button>)}</td>
               </tr>
               {monatFuer === a.id && <tr className="abw-monat"><td colSpan={7}>
-                <HausgeldMonate einheitId={a.einheit_id} kontoNummer={a.nummer} wert={monatWahl} onChange={setMonatWahl} />
-                <div className="row"><button className="primary small-btn" disabled={!monatWahl.length} onClick={() => abwVerteilen([a.id], monatWahl)}>Auf gewählte Monate buchen</button>
+                <HausgeldMonate einheitId={a.einheit_id} kontoNummer={a.nummer} wert={monatWahl} onChange={setMonatWahl} zahler={zahlerWahl} onZahler={setZahlerWahl} />
+                <div className="row"><button className="primary small-btn" disabled={!monatWahl.length} onClick={() => abwVerteilen([a.id], monatWahl, zahlerWahl)}>Auf gewählte Monate buchen</button>
                   <button className="link" onClick={() => setMonatFuer(null)}>Abbrechen</button></div>
               </td></tr>}
             </Fragment>))}</tbody>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loeschen as inPapierkorb } from '../db/papierkorb';
-import { FileText, FileUp, Paperclip, Trash2, IdCard } from 'lucide-react';
+import { ArrowLeftRight, FileText, FileUp, Paperclip, Trash2, IdCard } from 'lucide-react';
+import { MieterwechselDialog } from '../components/Mieterwechsel';
 import { StammdatenKarte, personFelder, personWerte, personAenderungen, type SGruppe } from '../components/Stammdaten';
 import { speichern } from '../lib/dateien';
 import { basisOrdner } from './Dokumente';
@@ -62,19 +63,32 @@ export function VertraegePage() {
   const fix = useObjektKontext();
   const felder = fix ? vertragFields.map((f) => f.key === 'einheit_id'
     ? { ...f, optionsSql: `SELECT e.id AS value, ${einheitLabel('e')} || ' (' || e.typ || ')' AS label FROM einheiten e WHERE e.objekt_id = ${fix.id} ORDER BY e.lfd_nr, e.nummer` } : f) : vertragFields;
+  // Mieterwechsel: aus dem Kopf (Vertrag wählen) oder aus einer Zeile (dieser Vertrag)
+  const [wechsel, setWechsel] = useState<{ vertragId?: number } | null>(null);
+  const [version, setVersion] = useState(0);
+  const [meldung, setMeldung] = useState('');
   return (
+    <>
+    {meldung && <p className="info wechsel-meldung">{meldung}</p>}
+    {wechsel && <MieterwechselDialog vertragId={wechsel.vertragId} objektId={fix?.id} onClose={() => setWechsel(null)}
+      onSaved={(t) => { setWechsel(null); setMeldung(t); setVersion((x) => x + 1); }} />}
     <EntityTable
+      version={version}
+      kopfKnoepfe={<button className="wechsel-knopf" onClick={() => setWechsel({})} title="Neuen Mieter ab einem Datum aktiv schalten, Sollstellungen anpassen"><ArrowLeftRight size={16} />Mieterwechsel</button>}
       rowClass={() => 'zeile-mie'}
       title={fix ? 'Mieter und Mietverträge' : 'Mietverträge'}
       table="mietvertraege"
       fields={[...felder,
         { key: 'warm', label: 'Miete aktuell', computed: true, type: 'number', format: (_v, r) => <AktuelleMiete v={r} /> },
-        { key: 'status', label: 'Status', computed: true, format: (v) => <span className={'pill ' + v}>{v}</span> },
+        { key: 'status', label: 'Status', computed: true, format: (v, r) => <span className="status-zelle"><span className={'pill ' + v}>{v}</span>
+          <button className="icon-btn wechsel-zeile" title={v === 'aktiv' ? 'Mieterwechsel: neuen Mieter ab einem Datum aktiv schalten' : 'Diesen Mieter ab einem Datum aktiv schalten (Mieterwechsel)'}
+            onClick={(e) => { e.stopPropagation(); setWechsel({ vertragId: Number(r.id) }); }}><ArrowLeftRight size={14} /></button></span> },
         { key: 'doks', label: 'Vertrag', computed: true, format: (v, r) => <VertragSymbol anzahl={Number(v) || 0} v={r} oeffnen={() => nav(fix ? `/objekte/${fix.id}/vertrag/${r.id}` : `/vertraege/${r.id}`)} /> }]}
       listSql={listSql(fix ? `o.id = ${fix.id}` : undefined)}
       onOpen={(r) => nav(fix ? `/objekte/${fix.id}/vertrag/${r.id}` : `/vertraege/${r.id}`)}
       emptyText="Noch keine Mietverträge. Lege zuerst Einheit und Mieter an."
     />
+    </>
   );
 }
 
@@ -190,6 +204,7 @@ export function VertragDetailPage({ vertragId }: { vertragId?: number }) {
   const [p1, setP1] = useState<Row | undefined>();
   const [p2, setP2] = useState<Row | undefined>();
   const [wo, setWo] = useState('');
+  const [wechsel, setWechsel] = useState(false);
   const reload = async () => {
     const vv = (await db.select(listSql('v.id = $1'), [id]))[0] ?? null;
     setV(vv);
@@ -211,7 +226,8 @@ export function VertragDetailPage({ vertragId }: { vertragId?: number }) {
     <>
       <div className="page-head">
         <p className="muted small"><Link to={fix ? `/objekte/${fix.id}/mieter` : '/vertraege'}>{fix ? 'Mieter und Mietverträge' : 'Mietverträge'}</Link> ›</p>
-        <h1>{v.mieter_id_label} <span className={'pill ' + v.status}>{v.status}</span></h1>
+        <h1>{v.mieter_id_label} <span className={'pill ' + v.status}>{v.status}</span>
+          <button className="wechsel-knopf" style={{ marginLeft: 12, verticalAlign: 'middle' }} onClick={() => setWechsel(true)}><ArrowLeftRight size={16} />Mieterwechsel …</button></h1>
         <p className="muted">{v.einheit_id_label} · Einzug {datum(v.beginn)}{v.ende ? ` · Auszug ${datum(v.ende)}` : ''} · {v.mietart}
           {v.personenzahl != null ? ` · ${v.personenzahl} Pers.` : ''}</p>
       </div>
@@ -231,6 +247,7 @@ export function VertragDetailPage({ vertragId }: { vertragId?: number }) {
           vorab: { titel: 'Miete aktuell', felder: [['Kaltmiete', eur(jetzt.kalt)], ['NK / HK-Vorauszahlung', `${eur(jetzt.nk)} / ${eur(jetzt.hk)}`], ...(jetzt.ust > 0 ? [[`USt ${v.ust_satz} %`, eur(jetzt.ust)] as [string, string]] : []), ['Gesamt / Monat', eur(jetzt.kalt + jetzt.nk + jetzt.hk + jetzt.ust)], ['Kaution', eur(v.kaution ?? 0)]] } }} />
       <VertragDokumente vertragId={id} />
       {hinweis && <p className="info">{hinweis}</p>}
+      {wechsel && <MieterwechselDialog vertragId={id} objektId={fix?.id} onClose={() => setWechsel(false)} onSaved={async (t) => { setWechsel(false); setHinweis(t); await reload(); }} />}
       <EntityTable
         title={v.mietart === 'Staffelmiete' ? 'Mietstaffeln und Änderungen' : v.mietart === 'Indexmiete' ? 'Indexanpassungen und Änderungen' : 'Mietänderungen'}
         table="mietanpassungen"

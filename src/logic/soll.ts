@@ -37,6 +37,39 @@ export function mieteImMonat(v: Row, anpassungen: Row[], monat: string) {
 
 const faelligAm = (monat: string, tag: number) => `${monat}-${String(Math.min(Math.max(tag || 3, 1), 28)).padStart(2, '0')}`;
 
+// Ein- oder Auszug mitten im Monat (Wunsch 17.12.2026, Mieterwechsel): der Monat wird taggenau anteilig gefordert,
+// z. B. Einzug am 16.10. → 16 von 31 Tagen. Schaltjahre zählen mit (Februar 2028 hat 29 Tage). Gerundet wird je Art auf Cent.
+
+/** Tage im Monat (YYYY-MM), mit Schaltjahr */
+export const tageImMonat = (monat: string) => { const [y, m] = monat.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+
+/** Mietzeit eines Vertrags in einem Monat: Tage mit Vertrag und Tage des Monats. Ganzer Monat → tage = monatTage. */
+export function vertragsTage(v: Row, monat: string): { tage: number; monatTage: number; von: number; bis: number } {
+  const monatTage = tageImMonat(monat);
+  const b = String(v.beginn ?? '').slice(0, 10), e = String(v.ende ?? '').slice(0, 10);
+  const von = b.slice(0, 7) === monat ? Number(b.slice(8, 10)) || 1 : b.slice(0, 7) > monat ? monatTage + 1 : 1;
+  const bis = e && e.slice(0, 7) === monat ? Number(e.slice(8, 10)) || monatTage : e && e.slice(0, 7) < monat ? 0 : monatTage;
+  return { tage: Math.max(0, Math.min(bis, monatTage) - Math.max(von, 1) + 1), monatTage, von, bis };
+}
+
+/** Miete eines Vertrags in einem Monat, bei Ein- oder Auszug im Monat taggenau anteilig */
+export function mieteAnteilig(v: Row, anpassungen: Row[], monat: string) {
+  const voll = mieteImMonat(v, anpassungen, monat);
+  const t = vertragsTage(v, monat);
+  if (t.tage >= t.monatTage) return { ...voll, anteilig: false as const, tage: t.tage, monatTage: t.monatTage };
+  const f = (x: number) => r2((x * t.tage) / t.monatTage);
+  const kalt = f(voll.kalt), nk = f(voll.nk), hk = f(voll.hk);
+  const satz = Number(v.ust_satz) || 0;
+  const ust = satz ? r2(((kalt + nk + hk) * satz) / 100) : 0;
+  return { kalt, nk, hk, ust, anteilig: true as const, tage: t.tage, monatTage: t.monatTage };
+}
+
+/** Fälligkeit eines Miet-Postens: Fälligkeitstag, bei Einzug nach diesem Tag der Einzugstag */
+export const faelligMiete = (v: Row, monat: string, tag?: number) => {
+  const f = faelligAm(monat, tag ?? v.faellig_tag), b = String(v.beginn ?? '').slice(0, 10);
+  return b.slice(0, 7) === monat && b > f ? b : f;
+};
+
 export async function soll(row: Row): Promise<number> {
   const r = await db.execute(
     `INSERT OR IGNORE INTO sollstellungen (vertrag_id, einheit_id, person_id, monat, art, betrag, faellig)
@@ -62,8 +95,9 @@ export async function sollStellen(bisMonat: string, opt: { von?: string; objektI
     const ende = v.ende ? String(v.ende).slice(0, 7) : bisMonat;
     const last = ende < bisMonat ? ende : bisMonat;
     for (const monat of monate(start, last).filter(imZeitraum)) {
-      const m = mieteImMonat(v, anp, monat);
-      const base = { vertrag_id: v.id, einheit_id: v.einheit_id, person_id: v.mieter_id, monat, faellig: faelligAm(monat, v.faellig_tag) };
+      const m = mieteAnteilig(v, anp, monat);
+      if (!m.tage) continue;
+      const base = { vertrag_id: v.id, einheit_id: v.einheit_id, person_id: v.mieter_id, monat, faellig: faelligMiete(v, monat) };
       for (const [art, betrag] of [['Kaltmiete', m.kalt], ['NK', m.nk], ['HK', m.hk], ['USt', m.ust]] as const) {
         if (betrag) n += await soll({ ...base, art, betrag });
       }
@@ -119,10 +153,11 @@ export async function stammdatenPosten(einheitIds: number[], monateListe: string
   for (const eid of einheitIds) {
     for (const monat of monateListe) {
       const anfang = `${monat}-01`, ende = `${monat}-31`;
-      const v = [...vertraege].reverse().find((x) => x.einheit_id === eid && String(x.beginn) <= ende && (!x.ende || String(x.ende) >= anfang));
-      if (v) {
-        const m = mieteImMonat(v, anp.filter((a) => a.vertrag_id === v.id), monat);
-        const f = faelligAm(monat, faelligTag ?? v.faellig_tag);
+      // Beim Mieterwechsel im Monat gibt es zwei Verträge: jeder bekommt seinen taggenauen Anteil
+      for (const v of vertraege.filter((x) => x.einheit_id === eid && String(x.beginn) <= ende && (!x.ende || String(x.ende) >= anfang))) {
+        const m = mieteAnteilig(v, anp.filter((a) => a.vertrag_id === v.id), monat);
+        if (!m.tage) continue;
+        const f = faelligMiete(v, monat, faelligTag);
         for (const [a, b] of [['Kaltmiete', m.kalt], ['NK', m.nk], ['HK', m.hk], ['USt', m.ust]] as const)
           if (b && will(a)) out.push({ einheit_id: eid, monat, art: a, betrag: b, person_id: v.mieter_id, vertrag_id: v.id, faellig: f });
       }

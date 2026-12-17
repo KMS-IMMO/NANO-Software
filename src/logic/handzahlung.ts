@@ -34,12 +34,12 @@ export const artenFuerHand = (nummer: string | null | undefined) => (String(numm
 export const HAUSGELD_ARTEN = ['Hausgeld', 'Rücklage'];
 export const istHausgeld = (arten: string[]) => arten.some((a) => HAUSGELD_ARTEN.includes(a));
 
-/** Monate mit offenen Posten einer Einheit für ein Konto (zum Auswählen), älteste zuerst */
-export async function offeneMonate(einheitId: number, kontoNummer: string | null | undefined): Promise<{ monat: string; offen: number }[]> {
+/** Monate mit offenen Posten einer Einheit für ein Konto (zum Auswählen), älteste zuerst. Mit `personId` nur die Posten dieses Zahlers. */
+export async function offeneMonate(einheitId: number, kontoNummer: string | null | undefined, personId?: number | null): Promise<{ monat: string; offen: number }[]> {
   const arten = artenFuerHand(kontoNummer);
   if (!arten.length || !einheitId) return [];
   const m = new Map<string, number>();
-  for (const o of await offenePosten(einheitId, arten, null)) m.set(String(o.monat), r2((m.get(String(o.monat)) ?? 0) + Number(o.offen)));
+  for (const o of await offenePosten(einheitId, arten, null, personId)) m.set(String(o.monat), r2((m.get(String(o.monat)) ?? 0) + Number(o.offen)));
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([monat, offen]) => ({ monat, offen }));
 }
 
@@ -54,13 +54,41 @@ export interface HandVerteilung {
   aeltereOffen: { art: string; monat: string; offen: number }[];
 }
 
-/** Offene Posten einer Einheit für die Arten, bis einschließlich Jahr `jahr` (null = alle Jahre) */
-async function offenePosten(einheitId: number, arten: string[], jahr: string | null): Promise<Row[]> {
+/** Offene Posten einer Einheit für die Arten, bis einschließlich Jahr `jahr` (null = alle Jahre); mit `personId` nur die dieses Schuldners */
+async function offenePosten(einheitId: number, arten: string[], jahr: string | null, personId?: number | null): Promise<Row[]> {
   const l = arten.map((a) => `'${a.replace(/'/g, "''")}'`).join(',');
-  return (await db.select(`SELECT s.id, s.art, s.monat, s.faellig, s.betrag,
+  return (await db.select(`SELECT s.id, s.art, s.monat, s.faellig, s.betrag, s.person_id,
       ROUND(s.betrag - COALESCE((SELECT SUM(x.betrag) FROM buchungen x WHERE x.sollstellung_id = s.id), 0), 2) AS offen
     FROM sollstellungen s WHERE s.einheit_id = $1 AND s.art IN (${l}) AND ($2 IS NULL OR substr(s.monat, 1, 4) <= $2)
-    ORDER BY s.faellig, s.monat, s.id`, [einheitId, jahr])).filter((o) => Number(o.offen) > 0.005);
+      AND ($3 IS NULL OR s.person_id = $3)
+    ORDER BY s.faellig, s.monat, s.id`, [einheitId, jahr, personId ?? null])).filter((o) => Number(o.offen) > 0.005);
+}
+
+// Mieterwechsel (Wunsch 17.12.2026): Eine Mietzahlung geht nur auf die Posten des Mieters, der zahlt. Haben in der Einheit
+// zwei Mieter offene Posten (alter und neuer Mieter), fragt das Buchen-Fenster „Wer zahlt?“. Kommt das Geld über die Bank,
+// wird der Zahler an der IBAN erkannt.
+
+export interface Zahler { personId: number; name: string; monate: string[] }
+
+/** Mieter mit offenen Miet-Posten in der Einheit (nur Mietkonten). Mehr als einer → nachfragen, wer zahlt. */
+export async function zahlerDerEinheit(einheitId: number, kontoNummer: string | null | undefined): Promise<Zahler[]> {
+  const arten = artenFuerHand(kontoNummer);
+  if (!einheitId || !arten.length || istHausgeld(arten)) return [];
+  const ops = await offenePosten(einheitId, arten, null);
+  const ids = [...new Set(ops.map((o) => Number(o.person_id)).filter((x) => x > 0))];
+  if (!ids.length) return [];
+  const p = await db.select(`SELECT id, TRIM(COALESCE(firma, '') || CASE WHEN firma IS NOT NULL AND nachname IS NOT NULL THEN ', ' ELSE '' END ||
+      COALESCE(nachname, '') || CASE WHEN vorname IS NOT NULL THEN ', ' || vorname ELSE '' END) AS name FROM personen WHERE id IN (${ids.join(',')})`);
+  return ids.map((id) => ({ personId: id, name: String(p.find((x) => Number(x.id) === id)?.name ?? 'Mieter'),
+    monate: [...new Set(ops.filter((o) => Number(o.person_id) === id).map((o) => String(o.monat)))].sort() }));
+}
+
+/** Zahler einer Bankzahlung an der IBAN erkennen (nur unter den möglichen Zahlern), sonst null */
+export async function zahlerAusIban(ibanText: unknown, kandidaten: number[]): Promise<number | null> {
+  const i = String(ibanText ?? '').replace(/\s/g, '').toUpperCase();
+  if (!i || !kandidaten.length) return null;
+  const r = await db.select(`SELECT id FROM personen WHERE id IN (${kandidaten.map(Number).join(',')}) AND UPPER(REPLACE(COALESCE(iban, ''), ' ', '')) = $1`, [i]);
+  return r.length === 1 ? Number(r[0].id) : null;
 }
 
 /** Text der Buchung ohne vorangestellte Art und Monat */
@@ -82,7 +110,7 @@ async function geeignet(buchungId: number): Promise<Row | null> {
  * zusammen bleiben; bei Bankzahlungen hält der Kontoumsatz sie zusammen). Ein Rest bleibt als „Überzahlung / Guthaben“.
  * Gibt null zurück, wenn die Buchung nicht passt (anderes Konto, keine Einheit, schon verbunden, Jahr abgeschlossen).
  */
-export async function handzahlungAufPosten(buchungId: number, monate?: string[]): Promise<HandVerteilung | null> {
+export async function handzahlungAufPosten(buchungId: number, monate?: string[], zahlerId?: number | null): Promise<HandVerteilung | null> {
   const b = await geeignet(buchungId);
   if (!b) return null;
   const arten = artenFuerHand(b.nummer);
@@ -92,10 +120,20 @@ export async function handzahlungAufPosten(buchungId: number, monate?: string[])
   const datumMonat = String(b.datum).slice(0, 7);
   const jahr = String(b.jahr || String(b.datum).slice(0, 4));
   const gewaehlt = monate?.length ? [...new Set(monate)].sort() : null;
-  const ops = gewaehlt ? (await offenePosten(Number(b.einheit_id), arten, null)).filter((o) => gewaehlt.includes(String(o.monat)))
-    : await offenePosten(Number(b.einheit_id), arten, jahr);
+  // Mieten: nur die Posten des zahlenden Mieters. Ohne Angabe wird er bei zwei Mietern an der IBAN des Kontoumsatzes erkannt.
+  let person = zahlerId ?? null;
+  if (!person && !istHausgeld(arten)) {
+    const alle = (await offenePosten(Number(b.einheit_id), arten, null)).filter((o) => !gewaehlt || gewaehlt.includes(String(o.monat)));
+    const ids = [...new Set(alle.map((o) => Number(o.person_id)).filter((x) => x > 0))];
+    if (ids.length > 1 && b.bankumsatz_id) {
+      const u = (await db.select('SELECT gegen_iban FROM bankumsaetze WHERE id = $1', [b.bankumsatz_id]))[0];
+      person = await zahlerAusIban(u?.gegen_iban, ids);
+    }
+  }
+  const ops = gewaehlt ? (await offenePosten(Number(b.einheit_id), arten, null, person)).filter((o) => gewaehlt.includes(String(o.monat)))
+    : await offenePosten(Number(b.einheit_id), arten, jahr, person);
   const betrag = r2(Number(b.betrag));
-  const aeltere = async () => (await offenePosten(Number(b.einheit_id), arten, jahr))
+  const aeltere = async () => (await offenePosten(Number(b.einheit_id), arten, jahr, person))
     .filter((o) => String(o.monat).slice(0, 4) === jahr && String(o.monat) < (datumMonat.slice(0, 4) === jahr ? datumMonat : `${jahr}-13`))
     .map((o) => ({ art: String(o.art), monat: String(o.monat), offen: r2(Number(o.offen)) }));
   if (!ops.length) return { arten, teile: [], ueber: betrag, keinPosten: true, aeltereOffen: [] };

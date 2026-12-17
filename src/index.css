@@ -1877,3 +1877,31 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .rueckgaengig button small { font-size: 11.5px; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; }
 .rueckgaengig button:disabled { opacity: .45; cursor: default; }
 .rueckgaengig-meldung { font-size: 13px; color: var(--text); padding: 0 6px; }
+
+/* Mieterwechsel (17.12.2026) */
+.wechsel-modal { width: min(880px, 96vw); }
+.wechsel-modal .mieter-inhalt { max-height: 72vh; overflow: auto; }
+.wechsel-modal select { max-width: 100%; }
+.wechsel-datum { gap: 12px; align-items: center; flex-wrap: wrap; }
+.wechsel-modal .seg { margin-bottom: 10px; }
+.wechsel-tabelle { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.wechsel-tabelle table.list { margin: 0; }
+.wechsel-tabelle thead th { position: sticky; top: 0; background: var(--card, #fff); z-index: 1; }
+.wechsel-tabelle tr.erste td { border-top: 1px solid var(--line); }
+.wechsel-tabelle tr.wechsel-monat td { background: rgba(176,138,74,.10); }
+.wechsel-tabelle td.neu { color: #2f6b3a; font-weight: 600; }
+.wechsel-tabelle td.weniger { color: #9a5b12; }
+.wechsel-tabelle .entfaellt { color: #b23b3b; text-decoration: line-through; font-size: 12px; }
+.wechsel-tabelle tfoot td { font-weight: 600; }
+.wechsel-pill { margin-left: 6px; background: #b08a4a; color: #fff; font-size: 10.5px; }
+.bezahlt-pill { margin-left: 6px; background: #e3f1e5; color: #2f6b3a; font-size: 10.5px; }
+.wechsel-hinweise { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fff6e6; border: 1px solid #f0d9a8; color: #6b4b12; font-size: 12.5px; }
+.wechsel-hinweise b { display: flex; gap: 6px; align-items: center; }
+.wechsel-hinweise ul { margin: 6px 0 0 18px; padding: 0; }
+.status-zelle { display: inline-flex; align-items: center; gap: 6px; }
+.status-zelle .wechsel-zeile { opacity: .35; width: 26px; height: 26px; }
+tr:hover .status-zelle .wechsel-zeile { opacity: 1; }
+.zahler-wahl { margin-bottom: 8px; }
+.zahler-knopf b { white-space: nowrap; }
+.zahler-wahl .bf-titel { display: block; margin-bottom: 4px; }
+.zahler-wahl .bf-titel .muted { margin-left: 6px; }

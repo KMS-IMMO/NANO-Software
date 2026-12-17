@@ -173,6 +173,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   const [bar, setBar] = useState(false);                       // ohne Bankumsatz: bar bezahlt bzw. ohne Bankkonto
   const [vorgeschlagen, setVorgeschlagen] = useState('');
   const [monate, setMonate] = useState<string[]>([]);          // Hausgeld: von Hand gewählte Monate
+  const [zahler, setZahler] = useState<number | null>(null);     // Miete beim Mieterwechsel: wer zahlt
   const einheitVorlage = useRef(vorlage.einheitId ?? null);
   const rgRef = useRef<HTMLInputElement>(null);
 
@@ -269,7 +270,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   // Hausgeld (1010) auf eine Einheit: Monat(e) von Hand wählen, nichts wird automatisch zugeordnet
   const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && artenFuerHand(k.nummer).length > 0;
   const istHg = !!k && istHausgeld(artenFuerKonto(k.nummer));
-  useEffect(() => { setMonate([]); }, [wahl.join(','), k?.nummer, split, richtung]);
+  useEffect(() => { setMonate([]); setZahler(null); }, [wahl.join(','), k?.nummer, split, richtung]);
 
   async function buchen() {
     setFehler('');
@@ -339,7 +340,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
       // Miete/Hausgeld auf eine Einheit: gleich mit den Sollstellungen verbinden und Abweichungen melden
       const verteilt: string[] = [];
       if (vz > 0) for (const [i, id] of neueIds.entries()) {
-        const t = handzahlungText(await handzahlungAufPosten(id, hausgeldMonat ? monate : undefined).catch(() => null));
+        const t = handzahlungText(await handzahlungAufPosten(id, hausgeldMonat ? monate : undefined, hausgeldMonat ? zahler : null).catch(() => null));
         if (t) verteilt.push(eTeile.length > 1 ? `${einheiten.find((x) => Number(x.id) === eTeile[i][0])?.nummer ?? 'Einheit'}: ${t}` : t);
       }
       if (vz > 0 && hausgeldMonat && !monate.length) verteilt.push('Keinem Monat zugeordnet: die Zahlung steht unter Sollstellungen › Abweichungen, dort kannst du den Monat wählen.');
@@ -418,7 +419,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
             })}
           </div>}
           {hausgeldMonat && <div className="bf-monate"><div className="bf-titel small">Für welchen Monat? <span className="muted small">{istHg ? 'Hausgeld' : 'Die Miete'} wird nur auf die Monate gebucht, die du anklickst</span></div>
-            <HausgeldMonate einheitId={Number(wahl[0])} kontoNummer={String(k!.nummer)} wert={monate} onChange={setMonate} /></div>}
+            <HausgeldMonate einheitId={Number(wahl[0])} kontoNummer={String(k!.nummer)} wert={monate} onChange={setMonate} zahler={zahler} onZahler={setZahler} iban={u?.gegen_iban} /></div>}
           {wahl.length > 1 && <p className={'small ' + (Math.abs(summe - gesamt) > 0.005 ? 'warn' : 'muted')}>{wahl.length} Einheiten · Summe {eur(summe)} von {eur(gesamt)}, gleichmäßig aufgeteilt und änderbar.</p>}
         </div>
 

@@ -75,11 +75,13 @@ interface Props {
   editExtra?: (row: Row) => ReactNode;
   /** Kopf des Bearbeiten-Fensters (z. B. Name mit Kürzel und Rolle), bekommt die aktuellen Eingaben */
   kopf?: (werte: Row) => ReactNode;
+  /** Weitere Knöpfe im Kopf der Liste, links neben „+ Neu“ (z. B. „Mieterwechsel“) */
+  kopfKnoepfe?: ReactNode;
 }
 
 type Opt = { value: string | number; label: string };
 
-export function EntityTable({ title, table, fields, listSql, listParams = [], fixed, onOpen, emptyText, onChange, groupBy, newLabel, icon, onNew, onDelete, loeschSperre, version, rowClass, editExtra, kopf }: Props) {
+export function EntityTable({ title, table, fields, listSql, listParams = [], fixed, onOpen, emptyText, onChange, groupBy, newLabel, icon, onNew, onDelete, loeschSperre, version, rowClass, editExtra, kopf, kopfKnoepfe }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [editing, setEditing] = useState<Row | null>(null);
   const [opts, setOpts] = useState<Record<string, Opt[]>>({});
@@ -215,6 +217,7 @@ export function EntityTable({ title, table, fields, listSql, listParams = [], fi
         <div className="row">
           <input className="search" placeholder="Suchen…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {visible.length > 0 && <button onClick={alsPdf} title="Liste als PDF"><FileDown size={16} />PDF</button>}
+          {kopfKnoepfe}
           <button className="primary" onClick={() => (onNew ? onNew() : neu())}>+ {newLabel ?? 'Neu'}</button>
         </div>
       </div>
