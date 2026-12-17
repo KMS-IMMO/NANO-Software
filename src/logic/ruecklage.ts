@@ -2,20 +2,13 @@
 // + Sonderzuführungen (Buchungen auf Konto 1260, z. B. Antennenmiete laut Beschluss) − Entnahmen (Konto 1261) + Zinsen (Konto 1262). Bewegungen zählen erst nach dem Stichtag des Übernahmebestands.
 import { db } from '../db';
 
-export interface Bewegung { zufuehrung: number; zufuehrungIst: number; sonder: number; entnahme: number; zinsen: number }
+export interface Bewegung { zufuehrung: number; zufuehrungIst: number; sonder: number; entnahme: number; zinsen: number; offen: number }
 
-/** Bewegungen im Zeitraum (von exklusiv, bis inklusiv, jeweils JJJJ-MM-TT) */
-async function bewegungen(objektId: number, nach: string, bis: string): Promise<Bewegung> {
-  const zuf = Number((await db.select(`SELECT COALESCE(SUM(h.davon_ruecklage), 0) AS x FROM sollstellungen s
-      JOIN hausgeld h ON h.id = (SELECT h2.id FROM hausgeld h2 WHERE h2.einheit_id = s.einheit_id AND h2.gueltig_ab <= s.monat || '-01' ORDER BY h2.gueltig_ab DESC LIMIT 1)
-      JOIN einheiten e ON e.id = s.einheit_id
-      WHERE s.art = 'Hausgeld' AND e.objekt_id = $1 AND s.monat || '-01' > $2 AND s.monat || '-01' <= $3`, [objektId, nach, bis]))[0].x);
-  const konto = async (nr: string) => Math.abs(Number((await db.select(`SELECT COALESCE(SUM(b.betrag), 0) AS x FROM buchungen b
-      JOIN buchungskonten k ON k.id = b.buchungskonto_id WHERE k.nummer = $1 AND b.objekt_id = $2 AND b.datum > $3 AND b.datum <= $4`,
-    [nr, objektId, nach, bis]))[0].x));
-  // Tatsächlich gezahlt: Rücklagenanteil jedes Hausgeld-Postens im Verhältnis der bis zum Stichtag gezahlten Summe
-  // Wird die Rücklage getrennt überwiesen (eigener Posten „Rücklage“ im Monat), zählt, was auf diesen Posten gezahlt ist.
-  const zufIst = Number((await db.select(`SELECT COALESCE(SUM(CASE WHEN r.id IS NOT NULL
+/** Gezahlter Rücklagen-Anteil aller Hausgeld-Posten (Monat nach dem Übernahme-Stichtag, optional nur bis `monatBis`) mit Zahlungen bis zum Tag `d`.
+ *  Rücklagenanteil jedes Hausgeld-Postens im Verhältnis der gezahlten Summe; wird die Rücklage getrennt überwiesen (eigener Posten „Rücklage“
+ *  im Monat), zählt, was auf diesen Posten gezahlt ist. */
+async function gezahltBis(objektId: number, stichtag: string, d: string, monatBis?: string): Promise<number> {
+  return Number((await db.select(`SELECT COALESCE(SUM(CASE WHEN r.id IS NOT NULL
         THEN MIN(r.betrag, MAX(0.0, COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = r.id AND b.datum <= $3), 0)))
         ELSE h.davon_ruecklage * MIN(1.0, MAX(0.0, COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id AND b.datum <= $3), 0)) / s.betrag) END), 0) AS x
       FROM sollstellungen s
@@ -23,21 +16,35 @@ async function bewegungen(objektId: number, nach: string, bis: string): Promise<
       JOIN einheiten e ON e.id = s.einheit_id
       LEFT JOIN sollstellungen r ON r.id = (SELECT r2.id FROM sollstellungen r2 WHERE r2.einheit_id = s.einheit_id AND COALESCE(r2.person_id, 0) = COALESCE(s.person_id, 0)
         AND r2.monat = s.monat AND r2.art = 'Rücklage' AND r2.vertrag_id IS NULL AND r2.betrag > 0 LIMIT 1)
-      WHERE s.art = 'Hausgeld' AND s.betrag > 0 AND e.objekt_id = $1 AND s.monat || '-01' > $2 AND s.monat || '-01' <= $3`, [objektId, nach, bis]))[0].x);
-  return { zufuehrung: zuf, zufuehrungIst: Math.round(zufIst * 100) / 100, sonder: await konto('1260'), entnahme: await konto('1261'), zinsen: await konto('1262') };
+      WHERE s.art = 'Hausgeld' AND s.betrag > 0 AND e.objekt_id = $1 AND s.monat || '-01' > $2 AND ($4 IS NULL OR s.monat || '-01' <= $4)`,
+  [objektId, stichtag, d, monatBis ?? null]))[0].x);
+}
+
+/** Bewegungen im Zeitraum (von exklusiv, bis inklusiv, jeweils JJJJ-MM-TT). `stichtag` = Tag des Übernahmebestands.
+ *  Zuführung (Soll) nach dem Monat des Hausgeld-Postens; Zuführung gezahlt (Ist) nach dem Zahltag: Hausgeld für Dezember, das erst im
+ *  Januar kommt, ist eine Zuführung des neuen Jahres (so wie es auch erst dann auf dem Konto ist). */
+async function bewegungen(objektId: number, nach: string, bis: string, stichtag = nach): Promise<Bewegung> {
+  const zuf = Number((await db.select(`SELECT COALESCE(SUM(h.davon_ruecklage), 0) AS x FROM sollstellungen s
+      JOIN hausgeld h ON h.id = (SELECT h2.id FROM hausgeld h2 WHERE h2.einheit_id = s.einheit_id AND h2.gueltig_ab <= s.monat || '-01' ORDER BY h2.gueltig_ab DESC LIMIT 1)
+      JOIN einheiten e ON e.id = s.einheit_id
+      WHERE s.art = 'Hausgeld' AND e.objekt_id = $1 AND s.monat || '-01' > $2 AND s.monat || '-01' <= $3`, [objektId, nach, bis]))[0].x);
+  const konto = async (nr: string) => Math.abs(Number((await db.select(`SELECT COALESCE(SUM(b.betrag), 0) AS x FROM buchungen b
+      JOIN buchungskonten k ON k.id = b.buchungskonto_id WHERE k.nummer = $1 AND b.objekt_id = $2 AND b.datum > $3 AND b.datum <= $4`,
+    [nr, objektId, nach, bis]))[0].x));
+  const zufIst = (await gezahltBis(objektId, stichtag, bis)) - (await gezahltBis(objektId, stichtag, nach));
+  // Noch nicht gezahlter Rücklagen-Anteil am Stichtag bis: Soll aller fälligen Monate seit der Übernahme minus darauf bis dahin gezahlt
+  const sollBis = Number((await db.select(`SELECT COALESCE(SUM(h.davon_ruecklage), 0) AS x FROM sollstellungen s
+      JOIN hausgeld h ON h.id = (SELECT h2.id FROM hausgeld h2 WHERE h2.einheit_id = s.einheit_id AND h2.gueltig_ab <= s.monat || '-01' ORDER BY h2.gueltig_ab DESC LIMIT 1)
+      JOIN einheiten e ON e.id = s.einheit_id
+      WHERE s.art = 'Hausgeld' AND s.betrag > 0 AND e.objekt_id = $1 AND s.monat || '-01' > $2 AND s.monat || '-01' <= $3`, [objektId, stichtag, bis]))[0].x);
+  const offen = Math.max(0, sollBis - (await gezahltBis(objektId, stichtag, bis, bis)));
+  return { zufuehrung: zuf, zufuehrungIst: Math.round(zufIst * 100) / 100, sonder: await konto('1260'), entnahme: await konto('1261'), zinsen: await konto('1262'),
+    offen: Math.round(offen * 100) / 100 };
 }
 
 async function basis(objektId: number) {
   const o = (await db.select('SELECT ruecklage_anfang, ruecklage_stichtag FROM objekte WHERE id = $1', [objektId]))[0] ?? {};
   return { anfang: Number(o.ruecklage_anfang) || 0, stichtag: (o.ruecklage_stichtag || '0000-00-00') as string };
-}
-
-/** Bestand der Rücklage am Stichtag bis */
-export async function ruecklageStand(objektId: number, bis: string): Promise<number> {
-  const { anfang, stichtag } = await basis(objektId);
-  if (bis < stichtag) return 0;
-  const b = await bewegungen(objektId, stichtag, bis);
-  return anfang + b.zufuehrung + b.sonder - b.entnahme + b.zinsen;
 }
 
 /** Erhaltungsrücklage eines Kalenderjahres als eigener Bereich, getrennt von der Buchhaltung (Wunsch 07.12.2026, alle Werte von Hand 15.12.2026):
@@ -55,8 +62,8 @@ export async function ruecklageJahr(objektId: number, jahr: number, ab?: number)
   const { anfang: ueb, stichtag } = await basis(objektId);
   const start = `${jahr - 1}-12-31`, ende = `${jahr}-12-31`;
   const h = await auszugLesen(objektId, jahr);
-  const leer = { zufuehrung: 0, zufuehrungIst: 0, sonder: 0, entnahme: 0, zinsen: 0 };
-  const b = ende < stichtag ? leer : await bewegungen(objektId, stichtag > start ? stichtag : start, ende);
+  const leer = { zufuehrung: 0, zufuehrungIst: 0, sonder: 0, entnahme: 0, zinsen: 0, offen: 0 };
+  const b = ende < stichtag ? leer : await bewegungen(objektId, stichtag > start ? stichtag : start, ende, stichtag);
   // Frühestes Jahr mit Daten (Hausgeld oder Eingaben), damit die Kette der Vorjahre endet
   const erstes = ab ?? Number((await db.select(`SELECT MIN(j) AS j FROM (
       SELECT CAST(substr(s.monat, 1, 4) AS INTEGER) AS j FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id WHERE e.objekt_id = $1 AND s.art = 'Hausgeld'
@@ -77,7 +84,7 @@ export async function ruecklageJahr(objektId: number, jahr: number, ab?: number)
   const rechnerisch = r2(ohneZinsen + (zinsenHand ? zinsen : 0));
   const bestand = endeHand ?? r2(ohneZinsen + zinsen);
   const differenz = zinsenHand && endeHand !== null ? r2(endeHand - rechnerisch) : null;
-  const offen = r2(b.zufuehrung - b.zufuehrungIst);
+  const offen = b.offen;
   return { anfangsbestand, uebernahme, zufuehrung: b.zufuehrung, zufuehrungIst, zufuehrungAuto, sonder, entnahme, zinsen, zinsenHand, soli, kapest,
     bestand, bestandIst: bestand, offen, rechnerisch, endeHand, differenz, hand: h };
 }
@@ -111,16 +118,34 @@ export async function ruecklageMonate(objektId: number, jahr: number): Promise<n
   return Array.from({ length: 12 }, (_, i) => Number(r.find((y) => Number(y.m) === i + 1)?.x) || 0);
 }
 
-/** Entwicklung der Rücklage in einem beliebigen Zeitraum (von, bis inklusiv, JJJJ-MM-TT) */
+/** Entwicklung der Rücklage in einem beliebigen Zeitraum (von, bis inklusiv, JJJJ-MM-TT), z. B. für die Auswertung.
+ *  Ganze Kalenderjahre (01.01. bis 31.12.) rechnen genau wie die Jahresabrechnung und die Rücklagen-Seite (ruecklageJahr, mit den Werten von Hand).
+ *  Andere Zeiträume beginnen mit dem Anfangsbestand des Jahres laut ruecklageJahr und zählen dann die tatsächlich gezahlten Zuführungen
+ *  (nach Zahltag) und die Buchungen auf 1260 bis 1262. */
 export async function ruecklageZeitraum(objektId: number, von: string, bis: string) {
   const { anfang, stichtag } = await basis(objektId);
   const d = new Date(von + 'T12:00:00'); d.setDate(d.getDate() - 1);
-  const vorTag = d.toISOString().slice(0, 10);
-  const anfangsbestand = await ruecklageStand(objektId, vorTag);
+  const vorTag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const j1 = Number(von.slice(0, 4)), j2 = Number(bis.slice(0, 4));
+  if (von.endsWith('-01-01') && bis.endsWith('-12-31') && j2 >= j1 && j2 - j1 < 50) {
+    const l: RuecklageJahr[] = [];
+    for (let y = j1; y <= j2; y++) l.push(await ruecklageJahr(objektId, y));
+    const s = (f: (x: RuecklageJahr) => number) => r2(l.reduce((a, x) => a + f(x), 0));
+    return { vorTag, anfangsbestand: l[0].anfangsbestand, uebernahme: s((x) => x.uebernahme), zufuehrung: s((x) => x.zufuehrung), zufuehrungIst: s((x) => x.zufuehrungIst),
+      sonder: s((x) => x.sonder), entnahme: s((x) => x.entnahme), zinsen: s((x) => x.zinsen), soli: s((x) => x.soli), kapest: s((x) => x.kapest),
+      offen: l[l.length - 1].offen, bestand: l[l.length - 1].bestand };
+  }
+  const J = await ruecklageJahr(objektId, j1);
+  const jahrStart = `${j1 - 1}-12-31`;
+  // Stand am Vortag: Anfangsbestand des Jahres (+ Übernahme, wenn sie davor liegt) + Bewegungen vom 01.01. bis zum Vortag
+  let anfangsbestand = r2(J.anfangsbestand + (stichtag > jahrStart && stichtag <= vorTag ? J.uebernahme : 0));
+  if (vorTag > jahrStart && vorTag >= stichtag) {
+    const v = await bewegungen(objektId, stichtag > jahrStart ? stichtag : jahrStart, vorTag, stichtag);
+    anfangsbestand = r2(anfangsbestand + v.zufuehrungIst + v.sonder - v.entnahme + v.zinsen);
+  }
   const uebernahme = stichtag > vorTag && stichtag <= bis ? anfang : 0;
-  const b = bis < stichtag ? { zufuehrung: 0, zufuehrungIst: 0, sonder: 0, entnahme: 0, zinsen: 0 } : await bewegungen(objektId, stichtag > vorTag ? stichtag : vorTag, bis);
-  // Sonderzuführungen (Konto 1260) gehören wie im Vermögensbericht zum Bestand
-  return { vorTag, anfangsbestand, uebernahme, ...b, bestand: anfangsbestand + uebernahme + b.zufuehrung + b.sonder - b.entnahme + b.zinsen };
+  const b = bis < stichtag ? { zufuehrung: 0, zufuehrungIst: 0, sonder: 0, entnahme: 0, zinsen: 0, offen: 0 } : await bewegungen(objektId, stichtag > vorTag ? stichtag : vorTag, bis, stichtag);
+  return { vorTag, anfangsbestand, uebernahme, ...b, soli: 0, kapest: 0, bestand: r2(anfangsbestand + uebernahme + b.zufuehrungIst + b.sonder - b.entnahme + b.zinsen) };
 }
 
 /* ---------- Rücklagenkonto laut Kontoauszug (Anfangs- und Endbestand von Hand je Jahr) ----------

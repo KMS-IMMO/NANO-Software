@@ -1,4 +1,5 @@
 // Fristen-Wächter: Wartungen, Prüfungen, Versicherungen und Vertragsenden mit Ampel.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock, Check, Plus } from 'lucide-react';
@@ -25,7 +26,7 @@ export const FRIST_VORLAGEN: { titel: string; art: string; monate: number | null
 ];
 export const FRIST_ARTEN = ['Wartung', 'Prüfung', 'Versicherung', 'Vertrag', 'Sonstiges'];
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const tageBis = (d: string) => Math.round((new Date(d + 'T12:00:00').getTime() - new Date(heute() + 'T12:00:00').getTime()) / 86400000);
 
 /** Alle offenen Fristen (eigene und automatisch aus Mietverträgen), sortiert nach Fälligkeit */

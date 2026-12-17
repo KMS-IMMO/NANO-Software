@@ -28,6 +28,7 @@ export interface Nutzer {
   von: string; bis: string; tage: number;
   personen: number;       // Personenzahl (für Schlüssel Personen)
   anteil: number;         // Eigentumsanteil in % (WEG mit mehreren Eigentümern)
+  personIds?: number[];   // Miteigentümer, die gemeinsam abgerechnet werden (z. B. Ehepaar je 50 %); person_id ist der erste davon
 }
 
 export interface Position {
@@ -197,11 +198,21 @@ export async function nutzerErmitteln(objektId: number, jahr: number, modus: 'Mi
     } else {
       const es = await db.select(`SELECT ei.*, p.vorname, p.nachname, p.firma FROM eigentum ei JOIN personen p ON p.id = ei.person_id
         WHERE ei.einheit_id = $1 ORDER BY ei.von`, [e.id]);
+      // Miteigentümer mit gleichem Zeitraum (z. B. Ehepaar je 50 %) bilden einen Nutzer: Sie bekommen eine gemeinsame Einzelabrechnung,
+      // so wie das Hausgeld nur einmal je Wohnung gefordert wird (beim Miteigentümer mit dem größten Anteil).
+      const gruppen = new Map<string, { z: { von: string; bis: string; tage: number }; l: Row[] }>();
       for (const x of es) {
         const z = tageIn(x.von, x.bis, jahr);
         if (!z) continue;
-        nutzer.push({ key: `e${x.id}`, art: 'Eigentümer', einheit_id: e.id, person_id: x.person_id, name: name(x), ...z, personen: e.personenzahl != null ? Number(e.personenzahl) : 1,
-          anteil: Number(x.anteil) || 100 });
+        const k = `${z.von}|${z.bis}`;
+        if (!gruppen.has(k)) gruppen.set(k, { z, l: [] });
+        gruppen.get(k)!.l.push(x);
+      }
+      for (const { z, l } of gruppen.values()) {
+        const g = [...l].sort((a, b) => (Number(b.anteil) || 100) - (Number(a.anteil) || 100) || Number(a.id) - Number(b.id));
+        const anteil = Math.min(100, g.reduce((a, x) => a + (Number(x.anteil) || 100), 0));
+        nutzer.push({ key: `e${g[0].id}`, art: 'Eigentümer', einheit_id: e.id, person_id: g[0].person_id, name: g.map(name).join(' / '), ...z,
+          personen: e.personenzahl != null ? Number(e.personenzahl) : 1, anteil, ...(g.length > 1 ? { personIds: g.map((x) => Number(x.person_id)) } : {}) });
       }
     }
   }

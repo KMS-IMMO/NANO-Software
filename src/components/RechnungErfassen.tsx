@@ -1,5 +1,6 @@
 // Rechnung oder Gutschrift erfassen, aufgebaut wie das Buchen-Fenster: Konto über das Rad, dann Immobilie und Einheiten,
 // dann Lieferant. Beleg per Drag & Drop hochladen, PDFs werden ausgelesen.
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { KontoRad } from './BuchenDialog';
 import { betragZahl, betragText } from '../lib/betrag';
@@ -12,7 +13,7 @@ import { eur } from './EntityTable';
 import { letztesDokument, speichern } from '../lib/dateien';
 import { DatumFeld } from './DatumFeld';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 

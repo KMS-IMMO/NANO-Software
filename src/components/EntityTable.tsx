@@ -1,4 +1,5 @@
 // Wiederverwendbare Liste mit Formular zum Anlegen, Bearbeiten und Löschen.
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { betragZahl, euro } from '../lib/betrag';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -205,7 +206,7 @@ export function EntityTable({ title, table, fields, listSql, listParams = [], fi
     const { oeffnen, speichern } = await import('../lib/dateien');
     const heute = new Date().toLocaleDateString('de-DE');
     const bytes = await listePdf(title, `Stand ${heute} · ${body.length} Einträge${filter ? ` · Suche „${filter}“` : ''}`, nutz.map((i) => txt(ths[i])), body, fuss.length ? fuss : undefined, rechts);
-    oeffnen(await speichern(bytes, `${title} ${new Date().toISOString().slice(0, 10)}.pdf`, { bezug: 'Objekt', bezugId: 0, ordner: ['Berichte'] }));
+    oeffnen(await speichern(bytes, `${title} ${heuteLokal()}.pdf`, { bezug: 'Objekt', bezugId: 0, ordner: ['Berichte'] }));
   };
 
   return (

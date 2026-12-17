@@ -1,5 +1,6 @@
 // Schreiben je Liegenschaft: Brief auf dem Briefpapier an eine Person, einen Dienstleister, eine freie Anschrift
 // oder als Serienbrief an alle aktuellen Eigentümer bzw. Mieter der Liegenschaft (ein Brief je Empfänger in einer PDF).
+import { heuteLokal } from '../lib/heute';
 import { db, type Row } from '../db';
 import { AKTIV } from '../db/labels';
 import { Brief, absender, dDatum, type Absender } from '../lib/pdf';
@@ -129,7 +130,7 @@ export async function schreibenPdf(s: Schreiben, opt: { abs?: Absender; empfaeng
     b.neuerBrief();
     starts.push(b.doc.getNumberOfPages());
     const w = { Sachbearbeiter: sachbearbeiter, ...e.werte };
-    b.kopf(e.anschrift, s.datum || new Date().toISOString().slice(0, 10));
+    b.kopf(e.anschrift, s.datum || heuteLokal());
     if (s.betreff?.trim()) b.betreff(fuellen(s.betreff.trim(), w));
     const text = fuellen(String(s.text ?? '').replace(/\r/g, ''), w).replace(/\s+$/, '');
     for (const absatz of text.split(/\n{2,}/)) if (absatz.trim()) b.absatz(absatz.replace(/^\n+/, ''));

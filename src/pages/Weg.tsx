@@ -1,4 +1,5 @@
 // WEG-Module: Beschlüsse und Versammlungen, Erhaltungsrücklage, Wirtschaftsplan; Instandhaltung (WEG und Miete).
+import { heuteLokal } from '../lib/heute';
 import { PdfVorschau } from '../components/PdfVorschau';
 import { BetragFeld, MengeFeld } from '../components/BetragFeld';
 import { betragZahl } from '../lib/betrag';
@@ -76,7 +77,7 @@ export function BeschluesseTab({ objektId, nurBeschluesse }: { objektId?: number
             format: (v, r) => <>{pill(v, ERGEBNIS)}{r.zustimmung != null && <span className="muted small"> {num(r.zustimmung, 0)} %</span>}</> },
           { key: 'zustimmung', label: 'Zustimmung in %', type: 'number', hideInTable: true },
           { key: 'status', label: 'Status', type: 'select', options: ['Geplant', 'In Umsetzung', 'Erledigt'], required: true, format: (v) => pill(v, STATUS_B) },
-          { key: 'anfechtung_bis', label: 'Anfechtbar bis', type: 'date', format: (v) => v ? (v >= new Date().toISOString().slice(0, 10) ? <span className="pill teil">{datum(v)}</span> : <span className="muted small">bestandskräftig</span>) : '' },
+          { key: 'anfechtung_bis', label: 'Anfechtbar bis', type: 'date', format: (v) => v ? (v >= heuteLokal() ? <span className="pill teil">{datum(v)}</span> : <span className="muted small">bestandskräftig</span>) : '' },
           { key: 'notiz', label: 'Beschlusstext / Notiz', type: 'textarea', hideInTable: true },
         ]}
         listSql={`SELECT b.*, o.name AS objekt_id_label FROM beschluesse b JOIN objekte o ON o.id = b.objekt_id ${wo} ORDER BY b.datum DESC, b.nummer DESC`}
@@ -122,7 +123,7 @@ export function VorgaengeTab({ objektId }: { objektId?: number }) {
           { key: 'prioritaet', label: 'Priorität', type: 'select', options: ['Niedrig', 'Mittel', 'Hoch'], required: true, format: (v) => pill(v, PRIO) },
           { key: 'status', label: 'Status', type: 'select', options: ['Offen', 'In Arbeit', 'Erledigt'], required: true, format: (v) => pill(v, STATUS_V) },
           { key: 'faellig', label: 'Fälligkeit', type: 'date',
-            format: (v, r) => <span className={v && r.status !== 'Erledigt' && v < new Date().toISOString().slice(0, 10) ? 'neg' : ''}>{datum(v)}</span> },
+            format: (v, r) => <span className={v && r.status !== 'Erledigt' && v < heuteLokal() ? 'neg' : ''}>{datum(v)}</span> },
           { key: 'firma_id', label: 'Firma', type: 'select', optionsSql: 'SELECT id AS value, name AS label FROM firmen ORDER BY name' },
           { key: 'kosten', label: 'Kosten (geplant)', type: 'number', geld: true, format: (v) => v ? eur(v) : '', sum: true },
           { key: 'erledigt_am', label: 'Erledigt am', type: 'date', hideInTable: true },
@@ -349,7 +350,7 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
     const p = await db.select('SELECT * FROM wirtschaftsplan WHERE objekt_id = $1 AND jahr = $2', [objektId, jahr]);
     setPlan(Object.fromEntries(p.map((x) => [x.buchungskonto_id, String(x.betrag).replace('.', ',')])));
     setProzent({}); setBasis({}); setAlleProzent('');
-    const ist = await kostenErmitteln(objektId, jahr - 1, false);
+    const ist = await kostenErmitteln(objektId, jahr - 1, false, { nurBezahlt: true });
     setVorjahr(Object.fromEntries(ist.map((x) => [x.konto_id, x.betrag])));
     setEinheiten(await db.select('SELECT * FROM einheiten WHERE objekt_id = $1 ORDER BY lfd_nr, nummer', [objektId]));
     setObjName((await db.select('SELECT name FROM objekte WHERE id = $1', [objektId]))[0]?.name ?? '');
@@ -416,7 +417,7 @@ export function WirtschaftsplanTab({ objektId }: { objektId: number }) {
     const o = (await db.select('SELECT * FROM objekte WHERE id = $1', [objektId]))[0];
     const abs = await absender();
     const b = new Brief(abs);
-    const heute = new Date().toISOString().slice(0, 10);
+    const heute = heuteLokal();
     const ort = [o.plz, o.ort].filter(Boolean).join(' ');
     const planPos = konten.filter((k) => zahl(plan[k.id] ?? '') !== 0);
     const kU = planPos.filter((k) => k.nummer !== RUECKLAGE_KONTO && k.umlagefaehig), kN = planPos.filter((k) => k.nummer !== RUECKLAGE_KONTO && !k.umlagefaehig);

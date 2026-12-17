@@ -1,4 +1,5 @@
 // Produktivität: Kalender, Erinnerungen, Ticket-Boards, Todo und Notizen
+import { heuteLokal } from '../lib/heute';
 import { ImportKnopf } from '../components/ImportAssistent';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -11,7 +12,7 @@ import { TERMINARTEN, terminKlasse } from '../logic/termine';
 import { SchadensberichtDialog } from '../components/SchadensberichtDialog';
 import { DatumFeld } from '../components/DatumFeld';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const OBJEKTE_SQL = 'SELECT id, name FROM objekte ORDER BY name';
 
 function useObjekte() {

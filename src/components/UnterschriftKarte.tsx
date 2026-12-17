@@ -1,4 +1,5 @@
 // Einstellungen: Unterschrift zeichnen oder einscannen. Sie erscheint unter Briefen, Abrechnungen und PDF-Berichten.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useRef, useState } from 'react';
 import { Eraser, Eye, FileUp, PenLine, Trash2, X } from 'lucide-react';
 import { freistellen, unterschriftAusDatei, unterschriftLaden, unterschriftSpeichern } from '../lib/unterschrift';
@@ -77,7 +78,7 @@ export function UnterschriftKarte() {
   async function musterZeigen() {
     await angabenSpeichern();
     const b = new Brief(await absender()).neuerBrief();
-    b.kopf(['Herrn', 'Max Mustermann', 'Musterstraße 1', '50667 Köln'], new Date().toISOString().slice(0, 10));
+    b.kopf(['Herrn', 'Max Mustermann', 'Musterstraße 1', '50667 Köln'], heuteLokal());
     b.betreff('Musterbrief mit Unterschrift');
     b.absatz('Sehr geehrter Herr Mustermann,');
     b.absatz('so erscheint deine Unterschrift unter Briefen, Mahnungen, Abrechnungen und den PDF-Berichten.');

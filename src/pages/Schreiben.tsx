@@ -1,5 +1,6 @@
 // Schreiben je Liegenschaft: Briefe auf dem KMS-Briefpapier anlegen, mit Vorschau, als PDF in der Ablage der Liegenschaft
 // (Dokumente › Schreiben) speichern, drucken oder als E-Mail senden. Serienbrief an alle Eigentümer oder alle Mieter.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, FileDown, Mail, PenLine, Plus, Printer, Save, Trash2 } from 'lucide-react';
 import { db, type Row } from '../db';
@@ -16,7 +17,7 @@ import {
   schreibenSpeichern, vorlageAlsBrief, type Empfaenger, type Schreiben,
 } from '../logic/schreiben';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 
 export function SchreibenBereich({ objektId, objektName, weg, rest }: { objektId: number; objektName: string; weg: boolean; rest: string[] }) {
   const [liste, setListe] = useState<Row[]>([]);
