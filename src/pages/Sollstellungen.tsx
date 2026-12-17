@@ -241,7 +241,7 @@ export function SollstellungenPage() {
         <section className="card abweichungen">
           <div className="card-head"><h2>Abweichungen: Zahlungen ohne Posten</h2>
             {abw.some((a) => a.offen > 0.005 && !a.hausgeld) && <button className="primary small-btn" onClick={() => abwVerteilen(abw.filter((a) => a.offen > 0.005 && !a.hausgeld).map((a) => a.id))}>{abw.some((a) => a.hausgeld) ? 'Alle Mieten auf offene Posten verteilen' : 'Alle auf offene Posten verteilen'}</button>}</div>
-          <p className="muted small">Diese Zahlungen sind auf ein Miet- oder Hausgeldkonto einer Einheit gebucht, hängen aber an keiner Sollstellung. Sie zählen deshalb oben nicht als bezahlt. Hausgeld ordnest du selbst einem Monat zu, es wird nie automatisch verteilt.</p>
+          <p className="muted small">Diese Zahlungen sind auf ein Miet- oder Hausgeldkonto einer Einheit gebucht, hängen aber an keiner Sollstellung. Sie zählen deshalb oben nicht als bezahlt. Miete und Hausgeld ordnest du selbst einem Monat zu, es wird nie automatisch verteilt.</p>
           <div className="tablewrap"><table className="list">
             <thead><tr><th>Datum</th><th>Einheit</th><th>Konto</th><th>Text</th><th className="num">Betrag</th><th>Abweichung</th><th /></tr></thead>
             <tbody>{abw.map((a) => (<Fragment key={a.id}>

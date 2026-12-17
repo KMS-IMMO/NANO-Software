@@ -13,7 +13,7 @@ export function HausgeldMonate({ einheitId, kontoNummer, wert, onChange }: {
   const [liste, setListe] = useState<{ monat: string; offen: number }[] | null>(null);
   useEffect(() => { setListe(null); offeneMonate(einheitId, kontoNummer).then(setListe).catch(() => setListe([])); }, [einheitId, kontoNummer]);
   if (!liste) return null;
-  if (!liste.length) return <p className="muted small">Für diese Einheit ist kein Hausgeld-Monat offen. Die Buchung bleibt ohne Sollstellung.</p>;
+  if (!liste.length) return <p className="muted small">Für diese Einheit ist kein Monat offen. Die Buchung bleibt ohne Sollstellung.</p>;
   const um = (m: string) => onChange(wert.includes(m) ? wert.filter((x) => x !== m) : [...wert, m].sort());
   return (
     <div className="hg-monate">

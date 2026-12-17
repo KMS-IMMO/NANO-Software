@@ -119,6 +119,7 @@ let fehler = 0;
   await f2.locator('.bf-kopf label:has-text("Buchungstext") input').fill('NK Dezember 2025');
   await f2.locator('.bf-suche input').fill('1001'); await p.waitForTimeout(400);
   await f2.locator('.bf-zeile', { hasText: 'EG' }).click(); await p.waitForTimeout(1200);
+  await f2.locator('.monat-knopf', { hasText: '12/2025' }).click(); await p.waitForTimeout(900);
   const hin2 = f2.locator('.soll-ist');
   ok('Buchen-Fenster Mieter (NK 1001): Soll 150 € (12/2025), „30,00 € zu wenig“, offener Posten', await hin2.count() === 1 && /150,00 €/.test(await txt(hin2)) && /30,00 € zu wenig/.test(await txt(hin2)) && /offener Posten/.test(await txt(hin2)), await hin2.count() ? await txt(hin2) : 'kein Hinweis');
   await hin2.scrollIntoViewIfNeeded(); await bild('1b-buchen-zu-wenig.png', f2);

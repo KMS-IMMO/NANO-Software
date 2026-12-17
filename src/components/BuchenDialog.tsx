@@ -9,7 +9,7 @@ import { einheitLabel, einheitPerson } from '../db/labels';
 import { eur } from './EntityTable';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { DatumFeld } from './DatumFeld';
-import { artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld, sollVorschau, type RestModus } from '../logic/handzahlung';
+import { artenFuerHand, artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld, sollVorschau, type RestModus } from '../logic/handzahlung';
 import { guthabenAutomatisch, guthabenText } from '../logic/zahlungsstand';
 import { AUSGLEICH_ARTEN } from '../logic/ausgleich';
 import { HausgeldMonate } from './HausgeldMonate';
@@ -269,21 +269,22 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   const summe = r2(wahl.reduce((a, id) => a + zahl(anteile[id] ?? ''), 0));
   const jahrNr = Number(String(datum).slice(0, 4)) || new Date().getFullYear();
   // Hausgeld (1010) auf eine Einheit: Monat(e) von Hand wählen, nichts wird automatisch zugeordnet
-  const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && istHausgeld(artenFuerKonto(k.nummer));
+  const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && artenFuerHand(k.nummer).length > 0;
+  const istHg = !!k && istHausgeld(artenFuerKonto(k.nummer));
   useEffect(() => { setMonate([]); }, [wahl.join(','), k?.nummer, split, richtung]);
   // Soll-Ist-Hinweis (Wunsch 16.12.2026): Miete oder Hausgeld auf eine Einheit zeigt Soll, Betrag und Differenz, bevor gebucht wird
   const [restModus, setRestModus] = useState<RestModus>('monat');
   const [sollIst, setSollIst] = useState<{ monate: string[]; soll: number; naechster: string | null } | null>(null);
-  const mitSollIst = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && artenFuerKonto(k.nummer).length > 0;
+  const mitSollIst = hausgeldMonat;
   useEffect(() => {
     if (!mitSollIst) { setSollIst(null); return; }
     let weg = false;
-    sollVorschau(Number(wahl[0]), k!.nummer, datum, text, hausgeldMonat ? monate : undefined).then((v) => { if (!weg) setSollIst(v); }).catch(() => setSollIst(null));
+    sollVorschau(Number(wahl[0]), k!.nummer, monate).then((v) => { if (!weg) setSollIst(v); }).catch(() => setSollIst(null));
     return () => { weg = true; };
-  }, [mitSollIst, wahl.join(','), k?.nummer, datum, text, monate.join(','), hausgeldMonat]);
+  }, [mitSollIst, wahl.join(','), k?.nummer, monate.join(',')]);
   const diff = sollIst && sollIst.monate.length ? r2(gesamt - sollIst.soll) : 0;
   // Nur NK- und Hausgeld-Posten nehmen eine Mehrzahlung am Monat auf; bei anderen Konten (z. B. nur Kaltmiete) geht der Rest in den Folgemonat oder ist Guthaben
-  const amMonat = !!k && artenFuerKonto(k.nummer).some((a) => AUSGLEICH_ARTEN.includes(a));
+  const amMonat = !!k && artenFuerHand(k.nummer).some((a) => AUSGLEICH_ARTEN.includes(a));
   const stdModus: RestModus = amMonat ? 'monat' : sollIst?.naechster ? 'folgemonat' : 'guthaben';
   useEffect(() => { if (diff <= 0.005 || (!amMonat && restModus === 'monat')) setRestModus(stdModus); }, [diff > 0.005, stdModus]);
 
@@ -350,8 +351,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
       for (const [eid, b] of eTeile) neueIds.push(await insert('buchungen', { ...basis, einheit_id: eid, betrag: vz * b,
         anteil_35a: anteil35 === null || !gesamt ? null : r2(anteil35 * b / gesamt) }));
       if (u) await db.execute(`UPDATE bankumsaetze SET status = 'zugeordnet' WHERE id = $1`, [u.id]);
-      // Hausgeld aus dem Kontoauszug von Hand auf eine Einheit: merken, nach 3 gleichen Zahlungen gibt es „Übernehmen“
-      if (u && vz > 0 && eTeile.length === 1 && eTeile[0][0] && k?.nummer === '1010') await handGebuchtMerken(Number(u.id), Number(eTeile[0][0])).catch(() => null);
+      // Hausgeld bzw. Miete aus dem Kontoauszug von Hand auf eine Einheit: merken, nach 3 gleichen Zahlungen gibt es „Übernehmen“
+      if (u && vz > 0 && eTeile.length === 1 && eTeile[0][0] && ['1000', '1001', '1002', '1003', '1010'].includes(String(k?.nummer))) await handGebuchtMerken(Number(u.id), Number(eTeile[0][0])).catch(() => null);
       // Miete/Hausgeld auf eine Einheit: gleich mit den Sollstellungen verbinden und Abweichungen melden
       const verteilt: string[] = [];
       if (vz > 0) for (const [i, id] of neueIds.entries()) {
@@ -435,11 +436,10 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
                 </div>);
             })}
           </div>}
-          {hausgeldMonat && <div className="bf-monate"><div className="bf-titel small">Für welchen Monat? <span className="muted small">Hausgeld wird nur auf die Monate gebucht, die du anklickst</span></div>
+          {hausgeldMonat && <div className="bf-monate"><div className="bf-titel small">Für welchen Monat? <span className="muted small">{istHg ? 'Hausgeld' : 'Die Miete'} wird nur auf die Monate gebucht, die du anklickst</span></div>
             <HausgeldMonate einheitId={Number(wahl[0])} kontoNummer={String(k!.nummer)} wert={monate} onChange={setMonate} /></div>}
           {mitSollIst && sollIst && sollIst.monate.length > 0 && gesamt > 0 && <SollIstHinweis soll={sollIst.soll} betrag={gesamt} monate={sollIst.monate}
-            naechster={sollIst.naechster} hausgeld={hausgeldMonat} amMonat={amMonat} modus={restModus} onModus={setRestModus} />}
-          {mitSollIst && sollIst && !sollIst.monate.length && !hausgeldMonat && gesamt > 0 && <p className="soll-ist warn small">Für diese Einheit ist im Jahr nichts offen. Der ganze Betrag steht als Guthaben und wird mit der nächsten fälligen Rate verrechnet.</p>}
+            naechster={sollIst.naechster} hausgeld={istHg} amMonat={amMonat} modus={restModus} onModus={setRestModus} />}
           {wahl.length > 1 && <p className={'small ' + (Math.abs(summe - gesamt) > 0.005 ? 'warn' : 'muted')}>{wahl.length} Einheiten · Summe {eur(summe)} von {eur(gesamt)}, gleichmäßig aufgeteilt und änderbar.</p>}
         </div>
 
