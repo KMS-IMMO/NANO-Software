@@ -10,7 +10,7 @@ import { einheitLabel, einheitPerson } from '../db/labels';
 import { eur } from './EntityTable';
 import { gesperrt, sperrText } from '../logic/abschluss';
 import { DatumFeld } from './DatumFeld';
-import { artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld } from '../logic/handzahlung';
+import { artenFuerHand, artenFuerKonto, handzahlungAufPosten, handzahlungText, istHausgeld } from '../logic/handzahlung';
 import { HausgeldMonate } from './HausgeldMonate';
 import { handGebuchtMerken } from '../logic/hausgeldMuster';
 import { loseZahlungenVerbinden } from '../logic/soll';
@@ -270,7 +270,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   // Buchungsjahr: bis zu 4 Jahre zurück (z. B. eine Abrechnung aus 2024 nachholen) und ein Jahr vor
   const jahreWahl = buchungsjahre(jahrNr, jahr);
   // Hausgeld (1010) auf eine Einheit: Monat(e) von Hand wählen, nichts wird automatisch zugeordnet
-  const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && istHausgeld(artenFuerKonto(k.nummer));
+  const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && artenFuerHand(k.nummer).length > 0;
+  const istHg = !!k && istHausgeld(artenFuerKonto(k.nummer));
   useEffect(() => { setMonate([]); }, [wahl.join(','), k?.nummer, split, richtung]);
 
   async function buchen() {
@@ -336,8 +337,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
       for (const [eid, b] of eTeile) neueIds.push(await insert('buchungen', { ...basis, einheit_id: eid, betrag: vz * b,
         anteil_35a: anteil35 === null || !gesamt ? null : r2(anteil35 * b / gesamt) }));
       if (u) await db.execute(`UPDATE bankumsaetze SET status = 'zugeordnet' WHERE id = $1`, [u.id]);
-      // Hausgeld aus dem Kontoauszug von Hand auf eine Einheit: merken, nach 3 gleichen Zahlungen gibt es „Übernehmen“
-      if (u && vz > 0 && eTeile.length === 1 && eTeile[0][0] && k?.nummer === '1010') await handGebuchtMerken(Number(u.id), Number(eTeile[0][0])).catch(() => null);
+      // Hausgeld bzw. Miete aus dem Kontoauszug von Hand auf eine Einheit: merken, nach 3 gleichen Zahlungen gibt es „Übernehmen“
+      if (u && vz > 0 && eTeile.length === 1 && eTeile[0][0] && ['1000', '1001', '1002', '1003', '1010'].includes(String(k?.nummer))) await handGebuchtMerken(Number(u.id), Number(eTeile[0][0])).catch(() => null);
       // Miete/Hausgeld auf eine Einheit: gleich mit den Sollstellungen verbinden und Abweichungen melden
       const verteilt: string[] = [];
       if (vz > 0) for (const [i, id] of neueIds.entries()) {
@@ -419,7 +420,7 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
                 </div>);
             })}
           </div>}
-          {hausgeldMonat && <div className="bf-monate"><div className="bf-titel small">Für welchen Monat? <span className="muted small">Hausgeld wird nur auf die Monate gebucht, die du anklickst</span></div>
+          {hausgeldMonat && <div className="bf-monate"><div className="bf-titel small">Für welchen Monat? <span className="muted small">{istHg ? 'Hausgeld' : 'Die Miete'} wird nur auf die Monate gebucht, die du anklickst</span></div>
             <HausgeldMonate einheitId={Number(wahl[0])} kontoNummer={String(k!.nummer)} wert={monate} onChange={setMonate} /></div>}
           {wahl.length > 1 && <p className={'small ' + (Math.abs(summe - gesamt) > 0.005 ? 'warn' : 'muted')}>{wahl.length} Einheiten · Summe {eur(summe)} von {eur(gesamt)}, gleichmäßig aufgeteilt und änderbar.</p>}
         </div>

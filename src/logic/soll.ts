@@ -321,9 +321,9 @@ export async function postenLoeschen(ids: number[]): Promise<{ geloescht: number
 // Hausgeld (Wunsch 12.12.2026): wird nicht mehr automatisch zugeordnet. Eine Hausgeldzahlung ohne Posten wird nur noch
 // verbunden, wenn ihr Text den Monat ausdrücklich nennt („Hausgeld 2025-03: …“, so wie beim Buchen auf einen gewählten Monat
 // geschrieben), nie nach dem Zahldatum geraten. Doppelte Hausgeld-Handbuchungen bleiben stehen (nichts wird von selbst gelöscht).
+// Mieten (Wunsch 17.12.2026) ebenso: ohne Monat im Text kein Verbinden nach Zahldatum.
 
 const ART_TEXT = /^(?:Zahlung\s+)?(Kaltmiete|NK|HK|USt|Hausgeld|Rücklage)\s+(\d{4}-\d{2})\b/;
-const ART_KONTO: Record<string, string> = { '1000': 'Kaltmiete', '1001': 'NK', '1002': 'HK', '1003': 'USt', '1010': 'Hausgeld' };
 const HAND = (b: Row) => !b.bankumsatz_id && /^Zahlung .+ \(manuell\)$/.test(String(b.text ?? ''));
 
 export interface LoseZahlung { buchungId: number; sollId: number; einheit: string; art: string; monat: string; betrag: number; datum: string; objekt_id: number }
@@ -344,11 +344,8 @@ async function postenFuer(x: Row): Promise<{ id: number; art: string; monat: str
     const s = (await posten(art, monat))[0];
     return s ? { id: Number(s.id), art, monat } : null;
   }
-  if (/^Überzahlung/.test(String(x.text ?? ''))) return null;
-  const art = ART_KONTO[String(x.nummer ?? '')];
-  if (!art || art === 'Hausgeld') return null;
-  const monat = String(x.datum).slice(0, 7);
-  for (const s of await posten(art, monat)) if ((await offenVon(Number(s.id))) >= Number(x.betrag) - 0.005) return { id: Number(s.id), art, monat };
+  // Ohne ausdrücklichen Monat im Text nie nach Zahldatum verbinden: Hausgeld (12.12.2026) und Mieten (17.12.2026) bekommen
+  // ihren Monat von Hand (Buchen-Fenster bzw. Sollstellungen › Abweichungen › „Monat zuordnen“)
   return null;
 }
 
