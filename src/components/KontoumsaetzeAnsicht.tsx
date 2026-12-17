@@ -51,7 +51,7 @@ export function KontoumsaetzeAnsicht({ objekt, jahr, monat, suche, version, onCh
         konto: [k.name, k.iban ? `IBAN ${String(k.iban).replace(/(.{4})/g, '$1 ').trim()}` : ''].filter(Boolean).join(' · '),
         zeitraum: `Zeitraum ${dDatum(von)} bis ${dDatum(bis)}`, von, bis, start: liste.start, ende: liste.ende,
         hinweis: gefiltert ? `Nur Umsätze passend zur Suche (${zeilen.length} von ${liste.zeilen.length}), Kontostand je Zeile wie auf dem Auszug` : '',
-        zeilen: zeilen.map((u) => ({ datum: u.datum, gegenpartei: u.gegenpartei, verwendungszweck: u.verwendungszweck, betrag: Number(u.betrag), stand: Number(u.stand),
+        zeilen: zeilen.map((u) => ({ datum: u.datum, gegenpartei: u.gegenpartei, verwendungszweck: u.verwendungszweck, betrag: Number(u.betrag), stand: Number(u.stand), ignoriert: u.status === 'ignoriert',
           gebuchtAuf: u.status === 'zugeordnet' ? `${u.konto ?? '–'}${u.n > 1 ? ` + ${u.n - 1} weitere` : ''}\nBuchung Nr. ${u.buchung_id}` : u.status === 'ignoriert' ? 'ignoriert' : 'offen' })),
       });
       oeffnen(await speichern(bytes, `Kontoumsätze ${o.name ?? ''} ${k.name ?? ''} ${monat ? mm + '-' : ''}${jahr}.pdf`.replace(/\s+/g, ' '), { bezug: 'Objekt', bezugId: 0, ordner: ['Berichte'] }));
@@ -60,12 +60,14 @@ export function KontoumsaetzeAnsicht({ objekt, jahr, monat, suche, version, onCh
 
   if (!konten.length) return <section className="card"><p className="muted">Für diese Liegenschaft ist kein Bankkonto angelegt.</p></section>;
   const zeilen = (liste?.zeilen ?? []).filter(suche);
-  const ein = (liste?.zeilen ?? []).filter((u) => u.betrag > 0).reduce((a, u) => a + Number(u.betrag), 0);
-  const aus = (liste?.zeilen ?? []).filter((u) => u.betrag < 0).reduce((a, u) => a + Number(u.betrag), 0);
-  // Ignorierte Umsätze stehen auf dem Kontoauszug und zählen hier mit, haben aber keine Buchung: im Bestandsabgleich der Transaktionsliste fehlen sie.
+  // Eingänge/Ausgänge ohne ignorierte Umsätze: die haben keine Buchung und zählen deshalb auch im Bestandsabgleich der Transaktionsliste nicht.
+  // So stehen in beiden Ansichten dieselben Einnahmen und Ausgaben. Ignorierte Umsätze laufen im Kontostand weiter mit (wie auf dem Auszug)
+  // und stehen in der Summe als eigener Posten, damit Anfang + Eingänge + Ausgänge + Ignoriert = Ende aufgeht.
+  const gezaehlt = (liste?.zeilen ?? []).filter((u) => u.status !== 'ignoriert');
+  const ein = gezaehlt.filter((u) => u.betrag > 0).reduce((a, u) => a + Number(u.betrag), 0);
+  const aus = gezaehlt.filter((u) => u.betrag < 0).reduce((a, u) => a + Number(u.betrag), 0);
   const ign = (liste?.zeilen ?? []).filter((u) => u.status === 'ignoriert');
-  const ignEin = ign.filter((u) => u.betrag > 0).reduce((a, u) => a + Number(u.betrag), 0);
-  const ignAus = ign.filter((u) => u.betrag < 0).reduce((a, u) => a + Number(u.betrag), 0);
+  const ignSumme = Math.round(ign.reduce((a, u) => a + Number(u.betrag), 0) * 100) / 100;
   const zeitraum = monat ? new Date(jahr, Number(monat) - 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) : String(jahr);
   return (
     <section className="card ku-ansicht">
@@ -102,11 +104,11 @@ export function KontoumsaetzeAnsicht({ objekt, jahr, monat, suche, version, onCh
         <div><span>Anfang</span><b>{eur(liste?.start ?? 0)}</b></div>
         <div><span>Eingänge</span><b className="pos">{eur(ein)}</b></div>
         <div><span>Ausgänge</span><b className="neg">{eur(aus)}</b></div>
+        {Math.abs(ignSumme) >= 0.005 && <div><span>Ignoriert</span><b>{eur(ignSumme)}</b></div>}
         <div><span>Ende</span><b>{eur(liste?.ende ?? 0)}</b></div>
       </div>
-      {ign.length > 0 && <p className="muted small">Darin enthalten: {ign.length} ignorierte {ign.length === 1 ? 'Umsatz' : 'Umsätze'} ohne Buchung
-        {ignEin ? <> · Eingänge {eur(ignEin)}</> : null}{ignAus ? <> · Ausgänge {eur(ignAus)}</> : null}.
-        Im Bestandsabgleich der Transaktionsliste zählen nur Buchungen, dort sind Einnahmen und Ausgaben deshalb um diese Beträge kleiner. Der Endstand ist gleich.</p>}
+      {ign.length > 0 && <p className="muted small">{ign.length} {ign.length === 1 ? 'ignorierter Umsatz zählt' : 'ignorierte Umsätze zählen'} nicht bei Eingängen und Ausgängen, weil es dazu keine Buchung gibt (wie im Bestandsabgleich der Transaktionsliste).
+        {Math.abs(ignSumme) >= 0.005 ? <> Im Kontostand stecken sie mit {eur(ignSumme)}.</> : <> Zusammen ergeben sie 0,00 €, der Endstand ändert sich dadurch nicht.</>}</p>}
       <p className="muted small">Der Kontostand läuft Zeile für Zeile mit, wie auf dem Kontoauszug. Offene Umsätze buchst du oben unter „Aus dem Kontoauszug“ oder verbindest sie hier mit einer vorhandenen Buchung.</p>
     </section>
   );
