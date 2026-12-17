@@ -1,5 +1,6 @@
 // Buchen-Fenster: Konto auf Karteikarten durchblättern (oder suchen), dann Einheiten, Buchungsjahr, Rechnungsnummer (wenn das Konto sie verlangt) und § 35a.
 // Wird für Bankumsätze (Betrag und Datum stehen fest) und für freie Einnahmen und Ausgaben benutzt.
+import { buchungsjahre } from '../logic/buchungsjahre';
 import { BetragFeld } from './BetragFeld';
 import { betragZahl, betragText } from '../lib/betrag';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as KE, type PointerEvent as PE } from 'react';
@@ -266,6 +267,8 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
   };
   const summe = r2(wahl.reduce((a, id) => a + zahl(anteile[id] ?? ''), 0));
   const jahrNr = Number(String(datum).slice(0, 4)) || new Date().getFullYear();
+  // Buchungsjahr: bis zu 4 Jahre zurück (z. B. eine Abrechnung aus 2024 nachholen) und ein Jahr vor
+  const jahreWahl = buchungsjahre(jahrNr, jahr);
   // Hausgeld (1010) auf eine Einheit: Monat(e) von Hand wählen, nichts wird automatisch zugeordnet
   const hausgeldMonat = !split && richtung === 'Einnahme' && wahl.length === 1 && !!k && istHausgeld(artenFuerKonto(k.nummer));
   useEffect(() => { setMonate([]); }, [wahl.join(','), k?.nummer, split, richtung]);
@@ -423,9 +426,9 @@ export function BuchenDialog({ vorlage, onClose, onSaved }: { vorlage: BuchenVor
 
         <div className="bf-schritt" style={{ animationDelay: '.19s' }}>
           <div className="bf-titel"><span className="bf-nr">3</span>Buchungsjahr</div>
-          <div className="bf-jahre" style={{ ['--i' as any]: [jahrNr - 1, jahrNr, jahrNr + 1].indexOf(jahr) }}>
+          <div className="bf-jahre" style={{ ['--i' as any]: jahreWahl.indexOf(jahr), ['--n' as any]: jahreWahl.length }}>
             <span className="bf-jahr-gleiter" />
-            {[jahrNr - 1, jahrNr, jahrNr + 1].map((j) => <button key={j} className={jahr === j ? 'an' : ''} onClick={() => setJahr(j)}>{j}</button>)}
+            {jahreWahl.map((j) => <button key={j} className={jahr === j ? 'an' : ''} onClick={() => setJahr(j)}>{j}</button>)}
           </div>
           {jahr !== jahrNr && <p className="muted small">Gebucht am {new Date(datum).toLocaleDateString('de-DE')}, zählt aber für die Abrechnung {jahr}.</p>}
         </div>
