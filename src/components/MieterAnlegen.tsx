@@ -76,7 +76,8 @@ export function MieterAnlegen({ einheit, objekt, onClose, onSaved }: { einheit: 
     setFehler('');
     if (!d.nachname.trim() && !d.firma.trim()) { setFehler('Bitte Nachname oder Firma des Mieters eintragen.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.beginn)) { setFehler('Bitte den Mietbeginn eintragen.'); return; }
-    if (!weg && !zahl(d.kalt)) { setFehler('Bitte die Kaltmiete eintragen.'); return; }
+    // Pflicht ist die NK-Vorauszahlung (auch 0 ist erlaubt, wenn bewusst eingetragen); die Kaltmiete darf leer bleiben
+    if (!d.nk.trim() || betragZahl(d.nk) === null) { setFehler('Bitte die NK-Vorauszahlung eintragen.'); return; }
     if (ibanFalsch) { setFehler(`IBAN: ${ibanFalsch}`); return; }
     const t = Math.round(zahl(d.tag));
     if (d.tag.trim() && (t < 1 || t > 28)) { setFehler('„Fällig am“: bitte einen Tag zwischen 1 und 28.'); return; }
@@ -149,8 +150,8 @@ export function MieterAnlegen({ einheit, objekt, onClose, onSaved }: { einheit: 
           </div> })}
           {Abschnitt({ n: 3, titel: 'Mietvertrag', children: <div className="mieter-raster">
             <label><span>Mietbeginn *</span><DatumFeld value={d.beginn} onChange={s('beginn')} /></label>
-            <label><span>Kaltmiete / Monat{weg ? '' : ' *'}</span><BetragFeld value={d.kalt} onChange={s('kalt')} /></label>
-            <label><span>NK-Vorauszahlung</span><BetragFeld value={d.nk} onChange={s('nk')} /></label>
+            <label><span>Kaltmiete / Monat</span><BetragFeld value={d.kalt} onChange={s('kalt')} /></label>
+            <label><span>NK-Vorauszahlung *</span><BetragFeld value={d.nk} onChange={s('nk')} /></label>
             <label><span>HK-Vorauszahlung</span><BetragFeld value={d.hk} onChange={s('hk')} /></label>
             <label><span>Kaution</span><BetragFeld value={d.kaution} onChange={s('kaution')} />
               {!d.kaution && zahl(d.kalt) > 0 && <button type="button" className="link small" onClick={() => setD({ ...d, kaution: (Math.round(zahl(d.kalt) * 300) / 100).toFixed(2).replace('.', ',') })}>3 Kaltmieten übernehmen</button>}
