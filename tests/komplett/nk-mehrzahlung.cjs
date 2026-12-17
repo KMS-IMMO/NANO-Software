@@ -33,7 +33,7 @@ const { chromium } = require('playwright');
     const ops = async (eid) => db.select(`SELECT monat, art, betrag, bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 ORDER BY monat, art`, [eid]);
     // Handbuchung 160 € auf 1001 (EG)
     const hid = await insert('buchungen', { datum: '2025-01-05', betrag: 160, buchungskonto_id: await k('1001'), objekt_id: o, einheit_id: e.EG, text: 'NK Januar', zahlweg: 'bar' });
-    const hv = await hz.handzahlungAufPosten(hid);
+    const hv = await hz.handzahlungAufPosten(hid, ['2025-01']);
     // Alter Stand wie bei Knevel (UG): 740 Kaltmiete 01, 110 NK 01, 50 an Kaltmiete 02 aber Konto 1001
     const s = async (art, monat) => (await db.select('SELECT id FROM sollstellungen WHERE einheit_id = $1 AND art = $2 AND monat = $3', [e.UG, art, monat]))[0].id;
     await insert('buchungen', { datum: '2025-01-02', betrag: 740, buchungskonto_id: await k('1000'), objekt_id: o, einheit_id: e.UG, sollstellung_id: await s('Kaltmiete', '2025-01'), text: 'Kaltmiete 2025-01: Fabian KnevelUG' });
