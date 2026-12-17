@@ -183,6 +183,38 @@ const { chromium } = require('playwright');
       await p.click('.mail-fenster button:has-text("Abbrechen")');
     } else ok('Dokument als E-Mail: Knopf in der Dateiliste', false, 'Knopf nicht gefunden');
 
+    // Outlook-Ansicht: Mail mit Formatierung, abgeschottet (keine Skripte)
+    await p.goto('http://localhost:5179/#/postfach'); await warte(2000);
+    await p.click('.ol-m:has-text("Sanitär")'); await warte(1200);
+    const htmlRahmen = p.frameLocator('.ol-html');
+    ok('Mail mit Formatierung (Tabelle) im Lesebereich', /386,75/.test(await htmlRahmen.locator('body').innerText().catch(() => '')));
+    ok('Skripte aus der Mail entfernt', (await htmlRahmen.locator('script').count()) === 0);
+    await p.click('.ol-textwahl button'); await warte(300);
+    ok('Umschalten auf „Nur Text“', /anbei erhalten Sie unsere Rechnung/.test(await p.locator('.ol-text').innerText().catch(() => '')));
+    await p.click('.ol-textwahl button'); await warte(300);
+
+    // Signatur, Empfänger-Vorschläge, Gruppe in Bcc, Aus NEOSS anhängen
+    await p.evaluate(async () => {
+      const { listePdf } = await import('/src/lib/pdf.ts'); const { speichern } = await import('/src/lib/dateien.ts'); const m = await import('/src/logic/ms365.ts');
+      await speichern(await listePdf('Test', 'x', ['a'], [['b']]), 'Testabrechnung 2025 Rheinblick.pdf', { bezug: 'Objekt', bezugId: 2, ordner: ['WEG Rheinblick', 'Berichte'] });
+      await m.setzeEinstellung('ms_signatur', 'Gruß\nTestverwalter');
+    });
+    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    ok('Signatur wird angezeigt', /Testverwalter/.test(await p.locator('.mail-sig').innerText().catch(() => '')));
+    await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('Rheinbl'); await warte(700);
+    await p.click('.adr-pop button:has-text("Alle Eigentümer")'); await warte(300);
+    const bcc = await p.inputValue('.mail-felder label:has-text("Bcc") input').catch(() => '');
+    ok('Gruppe „Alle Eigentümer“ landet in Bcc', /@/.test(bcc) && (await p.inputValue('.mail-felder label:has-text("An") input')) === '', bcc);
+    await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('Yilm'); await warte(700); await p.keyboard.press('Enter'); await warte(200);
+    ok('Vorschlag aus den Stammdaten übernommen', /yilmaz@example\.de/.test(await p.inputValue('.mail-felder label:has-text("An") input')));
+    await p.fill('.mail-felder label:has-text("Betreff") input', 'Test Anhang'); await p.fill('.mail-text', 'Hallo');
+    await p.click('button:has-text("Aus NEOSS anhängen")'); await warte(800);
+    await p.click('.neoss-liste button:has-text("Testabrechnung 2025")'); await warte(500);
+    ok('Datei aus der NEOSS-Ablage angehängt', await p.locator('.mail-anhaenge .mail-datei:has-text("Testabrechnung 2025")').count() === 1);
+    await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
+    const ges = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Test Anhang'); return x ? (await m.mail('me', x.id)).body.content + '|' + x.hasAttachments : ''; });
+    ok('Gesendet mit Signatur und Anhang', /Testverwalter/.test(ges) && /\|true$/.test(ges), ges);
+
     // Nicht verbunden: Postfach zeigt den Weg zur Anmeldung
     await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.abmelden(); });
     await p.goto('http://localhost:5179/#/postfach'); await warte(1200);

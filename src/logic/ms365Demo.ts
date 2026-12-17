@@ -4,7 +4,7 @@ type M = {
   id: string; subject: string; from: { emailAddress: { name: string; address: string } }; toRecipients: { emailAddress: { name?: string; address: string } }[];
   ccRecipients?: { emailAddress: { name?: string; address: string } }[];
   receivedDateTime: string; bodyPreview: string; isRead: boolean; hasAttachments: boolean; conversationId: string;
-  inferenceClassification: 'focused' | 'other'; isDraft: boolean; text: string; anhaenge: { id: string; name: string; size: number; contentType: string; bytes: string }[];
+  inferenceClassification: 'focused' | 'other'; isDraft: boolean; text: string; html?: string; anhaenge: { id: string; name: string; size: number; contentType: string; bytes: string }[];
 };
 type Box = Record<string, M[]>;
 
@@ -12,6 +12,19 @@ const ICH = { name: 'Muster Verwalter', address: 'verwalter@example.de' };
 const ORDNER: [string, string][] = [['inbox', 'Posteingang'], ['drafts', 'Entwürfe'], ['sentitems', 'Gesendete Elemente'], ['outbox', 'Postausgang'], ['deleteditems', 'Gelöschte Elemente'], ['junkemail', 'Junk-E-Mail'], ['archive', 'Archiv']];
 // Kleinstes gültiges PDF als Beispielanhang
 const PDF = btoa('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
+
+// Beispiel-Mails mit Formatierung, wie sie Firmen und Verbände verschicken
+const RECHNUNG_HTML = `<html><body><table width="100%" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px">
+<tr><td style="background:#1f4e79;color:#fff;padding:14px 18px;font-size:18px;font-weight:bold">Sanitär Özdemir GmbH<div style="font-size:12px;font-weight:normal;opacity:.85">Heizung · Sanitär · Wartung</div></td></tr>
+<tr><td style="padding:18px">Sehr geehrte Damen und Herren,<br><br>anbei erhalten Sie unsere Rechnung für die <b>Heizungswartung in der Lindenstraße 12</b>.<br><br>
+<table style="border-collapse:collapse;width:100%;max-width:460px;font-size:13px"><tr style="background:#eef3f8"><td style="padding:6px 8px">Rechnungsnummer</td><td style="padding:6px 8px;text-align:right"><b>2026-0815</b></td></tr>
+<tr><td style="padding:6px 8px">Leistung</td><td style="padding:6px 8px;text-align:right">Jahreswartung Gas-Brennwert</td></tr>
+<tr style="background:#eef3f8"><td style="padding:6px 8px">Betrag brutto</td><td style="padding:6px 8px;text-align:right"><b>386,75 €</b></td></tr>
+<tr><td style="padding:6px 8px">Zahlbar bis</td><td style="padding:6px 8px;text-align:right">30.12.2026</td></tr></table><br>
+Mit freundlichen Grüßen<br><span style="color:#1f4e79;font-weight:bold">Sanitär Özdemir GmbH</span><br><span style="color:#777;font-size:12px">Musterweg 5 · 50667 Köln · <a href="https://example.de">www.example.de</a></span></td></tr></table><script>alert(1)</script></body></html>`;
+const NEWS_HTML = `<html><body style="font-family:Georgia,serif"><h2 style="color:#2d6a4f;margin:0 0 8px">Neues zum Heizungsgesetz</h2><p>Die wichtigsten Änderungen für Verwalter im Überblick:</p>
+<ul><li>Neue Fristen für den Heizungstausch</li><li>Pflichten bei der Heizungsprüfung</li><li>Was Eigentümergemeinschaften jetzt beschließen sollten</li></ul>
+<p><a href="https://example.org" style="background:#2d6a4f;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none">Weiterlesen</a></p><img src="https://example.org/zaehlpixel.gif" width="1" height="1"></body></html>`;
 
 let zaehler = 100;
 const nid = () => 'm' + ++zaehler;
@@ -34,8 +47,8 @@ function box(adr: string): Box {
       mk(['Ahmet Yilmaz', 'yilmaz@example.de'], 'Frage zur Hausgeldabrechnung', 'Guten Tag,\n\nich habe eine Frage zur Position Hausmeister in der Hausgeldabrechnung. Warum ist sie höher als im Vorjahr?\n\nViele Grüße\nAhmet Yilmaz', 0),
       mk(['Anna Schmidt', 'schmidt@example.de'], 'Tropfender Wasserhahn Küche', 'Guten Tag,\n\nseit gestern tropft der Wasserhahn in der Küche. Können Sie bitte jemanden schicken? Ich bin vormittags zu Hause.\n\nFreundliche Grüße\nAnna Schmidt', 0),
       mk(['Sanitär Özdemir GmbH', 'info@example.de'], 'Rechnung 2026-0815 Heizungswartung', 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie unsere Rechnung für die Heizungswartung in der Lindenstraße 12.\n\nMit freundlichen Grüßen\nSanitär Özdemir GmbH', 1,
-        { hasAttachments: true, anhaenge: [{ id: 'a1', name: 'Rechnung-2026-0815.pdf', size: 18342, contentType: 'application/pdf', bytes: PDF }] }),
-      mk(['Newsletter Immobilienverband', 'news@example.org'], 'Neues zum Heizungsgesetz', 'Die wichtigsten Änderungen für Verwalter im Überblick.', 3, { isRead: true, inferenceClassification: 'other' }),
+        { hasAttachments: true, anhaenge: [{ id: 'a1', name: 'Rechnung-2026-0815.pdf', size: 18342, contentType: 'application/pdf', bytes: PDF }], html: RECHNUNG_HTML }),
+      mk(['Newsletter Immobilienverband', 'news@example.org'], 'Neues zum Heizungsgesetz', 'Die wichtigsten Änderungen für Verwalter im Überblick.', 3, { isRead: true, inferenceClassification: 'other', html: NEWS_HTML }),
       mk(['Maria Wagner', 'wagner@example.de'], 'Danke für die Einladung', 'Hallo,\n\nvielen Dank, ich komme gern zur Versammlung.\n\nMaria Wagner', 6, { isRead: true }),
     );
     b.drafts.push(mk([ICH.name, ICH.address], 'Ankündigung Treppenhausreinigung', 'Sehr geehrte Mieterinnen und Mieter,\n\nab Januar übernimmt ein neuer Dienst die Reinigung …', 2, { isRead: true, isDraft: true, toRecipients: [{ emailAddress: { address: 'schmidt@example.de' } }] }));
@@ -51,10 +64,10 @@ function finde(b: Box, id: string): [string, number] | null {
   for (const [o, l] of Object.entries(b)) { const i = l.findIndex((m) => m.id === id); if (i >= 0) return [o, i]; }
   return null;
 }
-const ohne = (m: M) => { const { text: _t, anhaenge: _a, ...r } = m; return r; };
+const ohne = (m: M) => { const { text: _t, html: _h, anhaenge: _a, ...r } = m; return r; };
 const events: Record<string, unknown> = {};
 
-export function demoGraph(methode: string, pfad: string, body?: any): unknown {
+export function demoGraph(methode: string, pfad: string, body?: any, nurText = false): unknown {
   const [weg, such = ''] = pfad.split('?');
   const q = new URLSearchParams(such);
   let rest: string, adr: string;
@@ -102,7 +115,7 @@ export function demoGraph(methode: string, pfad: string, body?: any): unknown {
     if (!f) throw new Error('Diese Mail gibt es nicht mehr.');
     const m = b[f[0]][f[1]];
     if (t.length === 2) {
-      if (methode === 'GET') return { ...ohne(m), body: { contentType: 'text', content: m.text } };
+      if (methode === 'GET') return { ...ohne(m), body: !nurText && m.html ? { contentType: 'html', content: m.html } : { contentType: 'text', content: m.text } };
       if (methode === 'PATCH') { Object.assign(m, body); if (body.body?.content) m.text = body.body.content; return {}; }
       if (methode === 'DELETE') { b[f[0]].splice(f[1], 1); return null; }
     }

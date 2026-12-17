@@ -339,6 +339,7 @@ label.hint-35a small { display: block; margin-top: 2px; font-size: 12px; }
 .abschluss .pruefliste li.hinweis svg { color: #c98a1a; }
 .modal.pdf-vorschau { width: min(1100px, 96vw); height: 92vh; max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 16px; }
 .modal-bg.pdf-bg { align-items: center; padding: 16px; z-index: 60; }
+.pdf-mail > .modal-bg { z-index: 70; }
 .pdf-seiten { flex: 1; min-height: 0; overflow: auto; background: #ece8e0; border: 1px solid #e6e0d6; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .pdf-seiten img { width: min(100%, 820px); height: auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.14); border-radius: 2px; }
 .pdf-seiten > p { margin: auto; }
@@ -1413,6 +1414,26 @@ table.list.kompakt td, table.list.kompakt th { padding-top: 6px; padding-bottom:
 .mail-anhaenge { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
 .mail-fuss { align-items: center; }
 .mail-fehler { background: #fdecea; color: var(--neg); }
+.mail-cc { display: flex; gap: 8px; align-items: center; } .mail-cc .adr-feld { flex: 1; }
+.mail-hinweis { margin: 0 0 0 90px; }
+.adr-feld { position: relative; min-width: 0; } .adr-feld input { width: 100%; }
+.adr-pop { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; max-height: 300px; overflow-y: auto; }
+.adr-pop button { display: flex; width: 100%; gap: 10px; align-items: center; border: 0; border-radius: 8px; background: transparent; text-align: left; padding: 6px 8px; }
+.adr-pop button.an { background: var(--accent-soft); }
+.adr-ic { width: 30px; height: 30px; border-radius: 50%; background: var(--head); color: var(--accent-dark); display: grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+.adr-ic.gruppe { background: var(--accent-soft); }
+.adr-t { display: flex; flex-direction: column; min-width: 0; } .adr-t b { font-size: 13px; } .adr-t small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-sig { margin-top: 6px; border-left: 3px solid var(--line); padding: 2px 0 2px 12px; }
+.mail-sig pre { margin: 4px 0 0; font-family: inherit; font-size: 13px; color: var(--muted); white-space: pre-wrap; line-height: 1.5; }
+.neoss-anhang { width: 720px; }
+.neoss-filter { gap: 8px; margin-bottom: 10px; } .neoss-filter .ol-suche input { width: 100%; } .neoss-filter select { max-width: 240px; }
+.neoss-liste { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.neoss-liste button { display: flex; gap: 10px; align-items: center; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; padding: 9px 12px; }
+.neoss-liste button:last-child { border-bottom: 0; } .neoss-liste button:hover { background: var(--accent-soft); }
+.neoss-t { flex: 1; display: flex; flex-direction: column; min-width: 0; } .neoss-t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .neoss-t small { color: var(--muted); font-size: 11.5px; }
+.ol-html { width: 100%; border: 0; display: block; min-height: 200px; background: #fff; border-radius: 8px; }
+.ol-textwahl { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+.ms-sig-feld { width: 100%; min-height: 120px; line-height: 1.5; }
 .schriftverkehr { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
 .sv-zeile { border-bottom: 1px solid var(--line); }
 .sv-kopf { display: flex; width: 100%; gap: 10px; align-items: center; border: 0; border-radius: 0; background: transparent; padding: 8px 2px; text-align: left; }
