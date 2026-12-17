@@ -1,7 +1,7 @@
 // Zahlungen aus der Transaktionsliste werden automatisch mit ihren Sollstellungen verbunden (08.12.2026, nur Demodaten).
 // Fall Hauptstr. 169: Posten nach dem Buchen gelöscht und neu erzeugt → Zahlungen ohne Posten, Posten 0,00 € bezahlt,
 // NK-Abrechnung ohne Vorauszahlung. Danach „Als bezahlt buchen“ geklickt → doppelte Buchungen.
-// Jetzt: Öffnen von Sollstellungen / NK-Abrechnung verbindet automatisch, „Als bezahlt buchen“ verbindet statt doppelt zu buchen,
+// Jetzt: Öffnen von Sollstellungen / NK-Abrechnung verbindet automatisch (nur Zahlungen mit Monat im Text, seit 17.12.2026), „Als bezahlt buchen“ verbindet statt doppelt zu buchen,
 // doppelte Handbuchungen wandern in den Papierkorb, abgeschlossene Jahre bleiben unverändert.
 const { chromium } = require('playwright');
 (async () => {
@@ -44,23 +44,28 @@ const { chromium } = require('playwright');
     return { o, dg, v, maerz, doppelt, verbunden0, vz, lose: (await soll.loseZahlungen(o)).length };
   });
   ok('Ausgangslage: 4 Bankbuchungen waren verbunden', ids.verbunden0 === 4, ids.verbunden0);
-  ok('Nach Löschen und neu Erzeugen: 5 lose Zahlungen, Vorauszahlung 0,00 €', ids.lose === 5 && ids.vz === 0, JSON.stringify(ids));
+  // Seit 17.12.2026 werden Mieten ohne Monat im Text nicht mehr nach Zahldatum verbunden: die Märzmiete („Miete März …“) bleibt lose
+  ok('Nach Löschen und neu Erzeugen: 4 lose Zahlungen mit Monat im Text, Vorauszahlung 0,00 €', ids.lose === 4 && ids.vz === 0, JSON.stringify(ids));
 
   const t = await sollOeffnen();
-  ok('Sollstellungen öffnen verbindet automatisch: 5 Zahlungen verbunden, 1 doppelte Handbuchung in den Papierkorb', /5 gebuchte Zahlungen wurden mit ihren Posten verbunden/.test(t) && /1 doppelte Handbuchung/.test(t), (t.match(/[^\n]*verbunden[^\n]*/) ?? [t.slice(0, 300)])[0]);
+  ok('Sollstellungen öffnen verbindet automatisch: 4 Zahlungen verbunden, 1 doppelte Handbuchung in den Papierkorb', /4 gebuchte Zahlungen wurden mit ihren Posten verbunden/.test(t) && /1 doppelte Handbuchung/.test(t), (t.match(/[^\n]*verbunden[^\n]*/) ?? [t.slice(0, 300)])[0]);
   ok('Kein Knopf nötig', await p.getByRole('button', { name: 'Mit Posten verbinden' }).count() === 0);
+  const abw = await p.evaluate(async (x) => (await import('/src/logic/handzahlung.ts')).abweichungen(x.o, '2025-01', '2025-12'), ids);
+  ok('Märzmiete ohne Monat steht unter Abweichungen zum Monat-Zuordnen', abw.some((a) => a.id === ids.maerz && a.hausgeld && /keinem Monat zugeordnet/.test(a.grund)), JSON.stringify(abw));
   const r = await p.evaluate(async (x) => {
     const { db } = await import('/src/db/index.ts'); const soll = await import('/src/logic/soll.ts'); const nk = await import('/src/logic/nebenkosten.ts');
+    const marzVorher = (await db.select(`SELECT bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 AND monat = '2025-03' AND art = 'Kaltmiete'`, [x.dg]))[0].bezahlt;
+    await (await import('/src/logic/handzahlung.ts')).handzahlungAufPosten(x.maerz, ['2025-03']);
     const ops = await db.select(`SELECT monat, art, betrag, bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 ORDER BY monat, art`, [x.dg]);
     const doppeltDa = (await db.select('SELECT COUNT(*) AS n FROM buchungen WHERE id = $1', [x.doppelt]))[0].n;
     const imPapierkorb = (await db.select("SELECT COUNT(*) AS n FROM papierkorb WHERE art LIKE 'Buchung (doppelt%'"))[0].n;
     const summe = (await db.select('SELECT SUM(betrag) AS s FROM buchungen WHERE objekt_id = $1', [x.o]))[0].s;
-    return { ops, doppeltDa, imPapierkorb, summe, vz: (await nk.nkBerechnen(x.o, 2025)).erg.reduce((a, r) => a + r.vz, 0) };
+    return { marzVorher, ops, doppeltDa, imPapierkorb, summe, vz: (await nk.nkBerechnen(x.o, 2025)).erg.reduce((a, r) => a + r.vz, 0) };
   }, ids);
   const mon = (m) => r.ops.filter((x) => x.monat === m);
   ok('Januar und Februar bezahlt, Januar-Kaltmiete nicht doppelt (740,00 €)', mon('2025-01').every((x) => x.bezahlt >= x.betrag) && mon('2025-02').every((x) => x.bezahlt >= x.betrag)
     && mon('2025-01').find((x) => x.art === 'Kaltmiete').bezahlt === 740, JSON.stringify(r.ops));
-  ok('Von Hand gebuchte Märzmiete (Konto 1000, Datum März) zählt bei der März-Kaltmiete', mon('2025-03').find((x) => x.art === 'Kaltmiete').bezahlt === 740, JSON.stringify(mon('2025-03')));
+  ok('Von Hand gebuchte Märzmiete: erst nach Wahl des Monats März bei der März-Kaltmiete', r.marzVorher === 0 && mon('2025-03').find((x) => x.art === 'Kaltmiete').bezahlt === 740, JSON.stringify(mon('2025-03')));
   ok('Doppelte Handbuchung weg (im Papierkorb), Summe der Buchungen wieder 2.540,00 €', r.doppeltDa === 0 && r.imPapierkorb >= 1 && Math.abs(r.summe - 2540) < 0.005, JSON.stringify(r));
   ok('Nebenkostenabrechnung: Vorauszahlung 320,00 €', Math.abs(r.vz - 320) < 0.005, r.vz);
 

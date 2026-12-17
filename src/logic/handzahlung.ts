@@ -6,6 +6,8 @@
 //   3. ein Rest auf die ältesten noch offenen Posten (bis zum Buchungsjahr).
 // Was dann noch übrig ist, bleibt als Guthaben ohne Posten stehen. Abweichungen (zu wenig, zu viel, kein Posten,
 // ältere Monate noch offen) gibt die Funktion zurück, damit sie angezeigt werden.
+// Mieten (Wunsch 17.12.2026) werden genauso gebucht: 1000 mit Einheit deckt den ganzen Monat (Kaltmiete, NK, HK, USt), jeder Teil
+// geht auf das Konto seiner Art.
 // Hausgeld (Konto 1010: Hausgeld und Rücklage) wird nie automatisch zugeordnet (Wunsch 12.12.2026): nur auf die Monate,
 // die im Buchen-Fenster bzw. unter Sollstellungen › Abweichungen ausdrücklich gewählt wurden. Ohne gewählten Monat bleibt
 // die Buchung so, wie sie gebucht wurde.
@@ -23,13 +25,18 @@ const monatT = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
 
 /** Arten der monatlichen Posten, die auf ein Konto gebucht werden (1010 → Hausgeld und Rücklage) */
 export const artenFuerKonto = (nummer: string | null | undefined) => REIHE.filter((a) => (KONTO_FUER_ART[a] ?? '1000') === String(nummer ?? ''));
+/** Miet-Arten: eine Mietzahlung auf 1000 deckt den ganzen Monat (Kaltmiete, NK, HK, USt) */
+export const MIET_ARTEN = ['Kaltmiete', 'NK', 'HK', 'USt'];
+/** Arten, auf die eine Handbuchung auf diesem Konto verteilt wird: 1000 = die ganze Monatsmiete, sonst die Arten des Kontos.
+ *  Jeder Teil landet auf dem Konto seiner Art (Kaltmiete 1000, NK 1001, HK 1002, USt 1003). */
+export const artenFuerHand = (nummer: string | null | undefined) => (String(nummer ?? '') === '1000' ? MIET_ARTEN : artenFuerKonto(nummer));
 /** Hausgeld-Arten: werden nur auf ausdrücklich gewählte Monate gebucht */
 export const HAUSGELD_ARTEN = ['Hausgeld', 'Rücklage'];
 export const istHausgeld = (arten: string[]) => arten.some((a) => HAUSGELD_ARTEN.includes(a));
 
 /** Monate mit offenen Posten einer Einheit für ein Konto (zum Auswählen), älteste zuerst */
 export async function offeneMonate(einheitId: number, kontoNummer: string | null | undefined): Promise<{ monat: string; offen: number }[]> {
-  const arten = artenFuerKonto(kontoNummer);
+  const arten = artenFuerHand(kontoNummer);
   if (!arten.length || !einheitId) return [];
   const m = new Map<string, number>();
   for (const o of await offenePosten(einheitId, arten, null)) m.set(String(o.monat), r2((m.get(String(o.monat)) ?? 0) + Number(o.offen)));
@@ -63,7 +70,7 @@ const grundText = (t: unknown) => String(t ?? '').replace(PREFIX, '').replace(/^
 async function geeignet(buchungId: number): Promise<Row | null> {
   const b = (await db.select(`SELECT b.*, k.nummer FROM buchungen b LEFT JOIN buchungskonten k ON k.id = b.buchungskonto_id WHERE b.id = $1`, [buchungId]))[0];
   if (!b || !(Number(b.betrag) > 0.005) || !b.einheit_id || b.rechnung_id) return null;
-  if (!artenFuerKonto(b.nummer).length) return null;
+  if (!artenFuerHand(b.nummer).length) return null;
   if (b.sollstellung_id && (await db.select('SELECT 1 FROM sollstellungen WHERE id = $1', [b.sollstellung_id])).length) return null;
   return b;
 }
@@ -78,9 +85,9 @@ async function geeignet(buchungId: number): Promise<Row | null> {
 export async function handzahlungAufPosten(buchungId: number, monate?: string[]): Promise<HandVerteilung | null> {
   const b = await geeignet(buchungId);
   if (!b) return null;
-  const arten = artenFuerKonto(b.nummer);
-  // Hausgeld nie automatisch: ohne ausdrücklich gewählten Monat bleibt die Buchung, wie sie ist
-  if (istHausgeld(arten) && !monate?.length) return null;
+  const arten = artenFuerHand(b.nummer);
+  // Nie automatisch (Hausgeld seit 12.12.2026, Mieten seit 17.12.2026): ohne ausdrücklich gewählten Monat bleibt die Buchung, wie sie ist
+  if (!monate?.length) return null;
   if (await buchungGesperrt(Number(b.objekt_id), b.datum, b.jahr)) return null;
   const datumMonat = String(b.datum).slice(0, 7);
   const jahr = String(b.jahr || String(b.datum).slice(0, 4));
@@ -116,13 +123,16 @@ export async function handzahlungAufPosten(buchungId: number, monate?: string[])
   const teileN = wahl.length + (rest > 0.005 ? 1 : 0);
   // Teil einer Splittbuchung bleibt in ihrer Aufteilung; sonst Handbuchungen mit mehreren Teilen als eigene Aufteilung
   const gruppe = b.aufteilung ? Number(b.aufteilung) : teileN > 1 && !b.bankumsatz_id ? Number(b.id) : null;
+  // Jeder Teil auf das Konto seiner Art (Mietzahlung auf 1000: Kaltmiete 1000, NK 1001, HK 1002, USt 1003)
+  const konten = await db.select('SELECT id, nummer FROM buchungskonten');
+  const kontoFuer = (art: string) => konten.find((k) => k.nummer === (KONTO_FUER_ART[art] ?? '1000'))?.id ?? b.buchungskonto_id;
   const kopie = { datum: b.datum, objekt_id: b.objekt_id, einheit_id: b.einheit_id, buchungskonto_id: b.buchungskonto_id, jahr: b.jahr ?? null,
     notiz: b.notiz ?? null, zahlweg: b.zahlweg ?? null, bankumsatz_id: b.bankumsatz_id ?? null, aufteilung: gruppe };
 
   const [erst, ...weitere] = wahl;
-  await db.execute('UPDATE buchungen SET betrag = $1, sollstellung_id = $2, text = $3, aufteilung = $4 WHERE id = $5',
-    [erst.t, erst.o.id, textFuer(erst.o), gruppe, b.id]);
-  for (const w of weitere) await insert('buchungen', { ...kopie, betrag: w.t, sollstellung_id: w.o.id, text: textFuer(w.o) });
+  await db.execute('UPDATE buchungen SET betrag = $1, sollstellung_id = $2, text = $3, aufteilung = $4, buchungskonto_id = $5 WHERE id = $6',
+    [erst.t, erst.o.id, textFuer(erst.o), gruppe, kontoFuer(String(erst.o.art)), b.id]);
+  for (const w of weitere) await insert('buchungen', { ...kopie, buchungskonto_id: kontoFuer(String(w.o.art)), betrag: w.t, sollstellung_id: w.o.id, text: textFuer(w.o) });
   if (rest > 0.005) await insert('buchungen', { ...kopie, betrag: rest, text: `Überzahlung / Guthaben: ${grund || `${arten[0]} ${datumMonat}`}`.slice(0, 200) });
 
   return {
@@ -163,9 +173,10 @@ export async function abweichungen(objektId: number | null, von: string, bis: st
     ORDER BY b.datum, b.id`, [von, bis]);
   const out: Abweichung[] = [];
   for (const r of rows) {
-    const hg = istHausgeld(artenFuerKonto(r.nummer));
+    // Hausgeld und Mieten: der Monat wird von Hand gewählt (nie automatisch verteilt)
+    const hg = true;
     // Hausgeld: alle offenen Monate zählen, der Monat wird von Hand gewählt
-    const ops = await offenePosten(Number(r.einheit_id), artenFuerKonto(r.nummer), hg ? null : String(r.jahr || String(r.datum).slice(0, 4)));
+    const ops = await offenePosten(Number(r.einheit_id), artenFuerHand(r.nummer), null);
     const offen = r2(ops.reduce((a, o) => a + Number(o.offen), 0));
     const ueber = /^Überzahlung/.test(String(r.text ?? ''));
     out.push({ id: Number(r.id), datum: String(r.datum), betrag: Number(r.betrag), text: String(r.text ?? ''), einheit: String(r.einheit ?? ''), einheit_id: Number(r.einheit_id),
