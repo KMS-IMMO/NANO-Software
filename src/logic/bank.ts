@@ -266,11 +266,11 @@ export function einheitAusText<T extends { nummer?: string | null }>(text: strin
 
 export interface Vorschlag { art: 'person' | 'rechnung' | 'konto' | 'buchung' | 'hausgeld'; id: number; label: string; sicher: boolean; grund: string;
   /** Zahler zahlt Hausgeld: nicht mit „Übernehmen“ zuordnen, sondern im Buchen-Fenster (Monat von Hand) */
-  hausgeld?: { kontoId: number; einheitId?: number } }
+  hausgeld?: { kontoId: number; einheitId?: number; art?: 'Hausgeld' | 'Miete' } }
 
 /** Einen Vorschlag ausführen. „buchung“ = vorhandene Buchung ohne Kontoumsatz mit dem Umsatz verbinden (keine neue Buchung). */
 export async function zuordnenVorschlag(u: Row, v: Vorschlag) {
-  if (v.hausgeld) throw new Error('Hausgeld wird nicht automatisch zugeordnet. Bitte über „Buchen“ buchen und dort den Monat wählen.');
+  if (v.hausgeld) throw new Error(`${v.hausgeld.art === 'Miete' ? 'Miete' : 'Hausgeld'} wird nicht automatisch zugeordnet. Bitte über „Buchen“ buchen und dort den Monat wählen.`);
   if (v.art === 'hausgeld') {
     const hm = await import('./hausgeldMuster');
     const m = await hm.hausgeldMuster(u);
@@ -316,7 +316,7 @@ export async function vorschlag(u: Row): Promise<Vorschlag | null> {
     // Hausgeld, das schon 3 Mal gleich von Hand gebucht wurde: „Übernehmen“ (nie automatisch, nur per Klick)
     const m = await (await import('./hausgeldMuster')).hausgeldMuster(u).catch(() => null);
     if (m) return { art: 'hausgeld', id: m.einheitId, sicher: false, grund: `${m.anzahl}× gleich von Hand gebucht: Name, IBAN, Betrag`,
-      label: `1010 Hausgeld · ${m.einheit} · ${m.monat.slice(5, 7)}/${m.monat.slice(0, 4)}` };
+      label: `${m.konto} · ${m.einheit} · ${m.monat.slice(5, 7)}/${m.monat.slice(0, 4)}` };
     const ops = (await db.select(`SELECT * FROM (${OP_SQL}) WHERE betrag - bezahlt > 0.005`))
       .filter((o) => !objekt || o.objekt_id === objekt);
     const personen = await db.select('SELECT * FROM personen');
@@ -346,7 +346,8 @@ export async function vorschlag(u: Row): Promise<Vorschlag | null> {
     // Sicher = IBAN oder Name passt eindeutig und der Betrag passt in die offenen Posten
     const sicher = eindeutig && k.score >= 2 && u.betrag <= offen + 0.005;
     // Hausgeld wird nicht automatisch zugeordnet (Wunsch 12.12.2026): Zahler erkannt, gebucht wird im Buchen-Fenster mit Monat von Hand
-    const hausgeld = ops.some((o) => o.person_id === pid && (o.art === 'Hausgeld' || o.art === 'Rücklage')) ? await hausgeldZiel(u, pid) : null;
+    // Mieten ebenso (Wunsch 17.12.2026): Zahler erkannt, gebucht wird im Buchen-Fenster mit 1000 und Monat von Hand
+    const hausgeld = ops.some((o) => o.person_id === pid && ['Hausgeld', 'Rücklage', 'Kaltmiete', 'NK', 'HK', 'USt'].includes(String(o.art))) ? await hausgeldZiel(u, pid) : null;
     return { art: 'person', id: pid, label: [p.firma, p.nachname, p.vorname].filter(Boolean).join(', '), sicher, grund: k.grund.join(' + '), ...(hausgeld ? { hausgeld } : {}) };
   }
   // Ausgang: offene Rechnung mit gleichem Betrag, passend nach Firma/IBAN oder Rechnungsnummer
@@ -407,18 +408,22 @@ export async function personInObjekt(personId: number, objekt: number): Promise<
 /** Zahlt die Person Hausgeld in der Liegenschaft des Bankkontos? Dann wird nicht automatisch auf Monate verteilt, sondern im
  *  Buchen-Fenster gebucht (Konto 1010, Einheit vorgewählt, Monat von Hand). Liefert die Vorlage dafür, sonst null. */
 /** Hausgeld-Vorgabe fürs Buchen-Fenster. Mit `einheitId` (in der Auswahl gewählte Einheit) nur diese Einheit, ohne Raten. */
-export async function hausgeldZiel(u: Row, personId: number, einheitId?: number): Promise<{ kontoId: number; einheitId?: number } | null> {
+export async function hausgeldZiel(u: Row, personId: number, einheitId?: number): Promise<{ kontoId: number; einheitId?: number; art: 'Hausgeld' | 'Miete' } | null> {
   const objekt = await bankObjekt(u);
-  const s = await db.select(`SELECT s.einheit_id, SUM(s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS offen
-    FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
-    WHERE (s.person_id = $1 OR ${MITEIGENTUM('s')}) AND s.art IN ('Hausgeld', 'Rücklage') ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''}
-    ${einheitId ? 'AND s.einheit_id = ' + Math.trunc(Number(einheitId)) : ''} GROUP BY s.einheit_id`, [personId]);
-  if (!s.length) return null;
-  const k = (await db.select(`SELECT id FROM buchungskonten WHERE nummer = '1010'`))[0];
-  if (!k) return null;
-  const offen = s.filter((x) => Number(x.offen) > 0.005);
-  const e = offen.length === 1 ? offen[0] : s.length === 1 ? s[0] : null;
-  return { kontoId: Number(k.id), einheitId: e ? Number(e.einheit_id) : undefined };
+  // Hausgeld (Eigentümer, Konto 1010) und seit 17.12.2026 auch Miete (Mieter, Konto 1000 für den ganzen Monat)
+  for (const [arten, nummer, art] of [["'Hausgeld', 'Rücklage'", '1010', 'Hausgeld'], ["'Kaltmiete', 'NK', 'HK', 'USt'", '1000', 'Miete']] as const) {
+    const s = await db.select(`SELECT s.einheit_id, SUM(s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS offen
+      FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
+      WHERE (s.person_id = $1 OR (${art === 'Hausgeld' ? MITEIGENTUM('s') : '0'})) AND s.art IN (${arten}) ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''}
+      ${einheitId ? 'AND s.einheit_id = ' + Math.trunc(Number(einheitId)) : ''} GROUP BY s.einheit_id`, [personId]);
+    if (!s.length) continue;
+    const k = (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [nummer]))[0];
+    if (!k) continue;
+    const offen = s.filter((x) => Number(x.offen) > 0.005);
+    const e = offen.length === 1 ? offen[0] : s.length === 1 ? s[0] : null;
+    return { kontoId: Number(k.id), einheitId: e ? Number(e.einheit_id) : undefined, art };
+  }
+  return null;
 }
 
 /** Zahlung einer Person zuordnen. Mit `einheitId` (Eigentümer/Mieter mehrerer Einheiten, in der Auswahl gewählt) geht sie
