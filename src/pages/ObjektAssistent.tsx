@@ -1,4 +1,5 @@
 // Assistent „Liegenschaft hinzufügen“: Grunddaten → Einheiten erfassen → Zusammenfassung.
+import { buchungsjahre } from '../logic/buchungsjahre';
 import { BetragFeld, MengeFeld } from '../components/BetragFeld';
 import { ortZurPlz } from '../lib/pruefen';
 import { betragZahl } from '../lib/betrag';
@@ -186,7 +187,7 @@ export function ObjektAssistentPage() {
               <div className="row">
                 <input className="cell" placeholder="Anzahl" value={anzahl} onChange={(e) => setAnzahl(e.target.value)} />
                 {weg && <label className="inline small" title="Ab wann Hausgeld und Rücklage gelten. Für ein abgelaufenes Jahr, das du nachbuchst, das Jahr der Kontoauszüge wählen.">Hausgeld ab 01.01. <select className="cell" style={{ width: 90 }} value={abJahr} onChange={(x) => setAbJahr(Number(x.target.value))}>
-                  {[jahrJetzt - 3, jahrJetzt - 2, jahrJetzt - 1, jahrJetzt, jahrJetzt + 1].map((j) => <option key={j} value={j}>{j}</option>)}</select></label>}
+                  {buchungsjahre(jahrJetzt, abJahr).map((j) => <option key={j} value={j}>{j}</option>)}</select></label>}
                 <label className="inline small">je Etage <input className="cell" inputMode="numeric" value={jeEtage} style={{ width: 52 }} title="Einheiten pro Etage: 2 = links/rechts, 3 = links/Mitte/rechts" onChange={(e) => setJeEtage(e.target.value)} /></label>
                 <button onClick={erzeugen} disabled={!zahl(anzahl)}>Einheiten erzeugen</button>
                 <button className="primary" onClick={() => setEinheiten([...einheiten, leer(einheiten.length + 1, Math.max(1, Math.round(zahl(jeEtage)) || 2))])}><Plus size={16} />Einheit hinzufügen</button>
