@@ -668,13 +668,17 @@ export async function zahlungslistePdf(p: { objekt: string; adresse?: string; ze
 
 /** Kontoumsätze eines Bankkontos wie ein Kontoauszug auf dem Briefpapier: Anfangsstand, jede Zeile mit laufendem Kontostand, Endstand.
  *  „Gebucht auf“ zeigt das Buchungskonto (mit Buchungsnummer) oder „offen“/„ignoriert“. */
-export type UmsatzZeile = { datum: string; gegenpartei?: string | null; verwendungszweck?: string | null; gebuchtAuf: string; betrag: number; stand: number };
+export type UmsatzZeile = { datum: string; gegenpartei?: string | null; verwendungszweck?: string | null; gebuchtAuf: string; betrag: number; stand: number; ignoriert?: boolean };
 export async function kontoumsaetzePdf(p: { objekt: string; adresse?: string; konto: string; zeitraum: string; von: string; bis: string; start: number; ende: number; zeilen: UmsatzZeile[]; hinweis?: string }): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
   b.berichtKopf('Kontoumsätze', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.konto, p.zeitraum, p.hinweis ?? ''], heuteLokal());
-  const ein = p.zeilen.filter((z) => z.betrag > 0).reduce((a, z) => a + z.betrag, 0);
-  const aus = p.zeilen.filter((z) => z.betrag < 0).reduce((a, z) => a + z.betrag, 0);
-  b.kennzahlen([['Anfangsstand', geld(p.start)], ['Eingänge', geld(ein)], ['Ausgänge', geld(aus)], ['Endstand', geld(p.ende)]], 3);
+  // Ignorierte Umsätze haben keine Buchung: nicht bei Eingängen/Ausgängen (wie im Bestandsabgleich), sondern als eigener Posten
+  const gezaehlt = p.zeilen.filter((z) => !z.ignoriert);
+  const ein = gezaehlt.filter((z) => z.betrag > 0).reduce((a, z) => a + z.betrag, 0);
+  const aus = gezaehlt.filter((z) => z.betrag < 0).reduce((a, z) => a + z.betrag, 0);
+  const ign = Math.round(p.zeilen.filter((z) => z.ignoriert).reduce((a, z) => a + z.betrag, 0) * 100) / 100;
+  const mitIgn = Math.abs(ign) >= 0.005;
+  b.kennzahlen([['Anfangsstand', geld(p.start)], ['Eingänge', geld(ein)], ['Ausgänge', geld(aus)], ...(mitIgn ? [['Ignoriert', geld(ign)] as [string, string]] : []), ['Endstand', geld(p.ende)]], mitIgn ? 4 : 3);
   const fett = { fontStyle: 'bold' as const };
   const body: RowInput[] = [
     [dDatum(p.von), { content: 'Kontostand zu Beginn des Zeitraums', colSpan: 4, styles: { textColor: 90 } }, { content: geld(p.start), styles: fett }],
@@ -694,7 +698,7 @@ export async function kontoumsaetzePdf(p: { objekt: string; adresse?: string; ko
   b.y = (b.doc as any).lastAutoTable.finalY + 8;
   b.platz(14);
   b.doc.setFontSize(8.5); b.doc.setTextColor(110);
-  b.absatz(`Der Kontostand läuft Zeile für Zeile mit, wie auf dem Kontoauszug: Anfangsstand ${geld(p.start)} + Eingänge ${geld(ein)} − Ausgänge ${geld(-aus)} = Endstand ${geld(p.ende)}.`, 4);
+  b.absatz(`Der Kontostand läuft Zeile für Zeile mit, wie auf dem Kontoauszug: Anfangsstand ${geld(p.start)} + Eingänge ${geld(ein)} − Ausgänge ${geld(-aus)}${mitIgn ? ` + ignorierte Umsätze ${geld(ign)}` : ''} = Endstand ${geld(p.ende)}.${p.zeilen.some((z) => z.ignoriert) ? ' Ignorierte Umsätze (ohne Buchung) zählen nicht bei Eingängen und Ausgängen.' : ''}`, 4);
   b.doc.setTextColor(0); b.doc.setFontSize(10.5);
   return b.seitenzahlen().bytes();
 }

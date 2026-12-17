@@ -80,7 +80,7 @@ const { chromium } = require('playwright');
   ok('Fenster „Mieter anlegen“ öffnet sich', await m.count() === 1 && /Mieter anlegen: W1/.test(await m.innerText()));
   const mf = (l) => m.locator(`label:has(> span:text-is("${l}")) input`).first();
   await mf('Vorname').fill('Tom'); await mf('Nachname *').fill('Tester'); await mf('Mietbeginn *').fill(`${jahr}-04-01`);
-  await mf('NK-Vorauszahlung').fill('120'); await mf('HK-Vorauszahlung').fill('30'); await mf('Kaltmiete / Monat').fill('650');
+  await mf('NK-Vorauszahlung *').fill('120'); await mf('HK-Vorauszahlung').fill('30'); await mf('Kaltmiete / Monat').fill('650');
   ok('Mieter zahlt an: Eigentümer (vorbelegt)', await m.locator('label:has(> span:text-is("Mieter zahlt an")) select').inputValue() === 'Eigentümer');
   await m.screenshot({ path: AUS + '/klick-vermieten.png' });
   await m.locator('button.primary').click(); await p.waitForTimeout(1500);
