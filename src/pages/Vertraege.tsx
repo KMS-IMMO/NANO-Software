@@ -25,7 +25,7 @@ const vertragFields: Field[] = [
     options: [{ value: 'Verwaltung', label: 'Verwaltung (Soll-Stellung bei uns)' }, { value: 'Eigentümer', label: 'Eigentümer (vermietete WEG-Einheit)' }] },
   { key: 'mietart', label: 'Mietart', type: 'select', options: ['Standard', 'Staffelmiete', 'Indexmiete'], standard: 'Standard', hinweis: mietartHinweis },
   { key: 'kaltmiete', label: 'Kaltmiete (Start)', type: 'number', geld: true, format: eur, hideInTable: true },
-  { key: 'nk_vorauszahlung', label: 'NK-Vorauszahlung (Start)', type: 'number', geld: true, format: eur, hideInTable: true },
+  { key: 'nk_vorauszahlung', label: 'NK-Vorauszahlung (Start)', type: 'number', geld: true, required: true, format: eur, hideInTable: true },
   { key: 'hk_vorauszahlung', label: 'HK-Vorauszahlung (Start)', type: 'number', geld: true, format: eur, hideInTable: true },
   { key: 'ust_satz', label: 'Umsatzsteuer %', type: 'select', options: [{ value: 0, label: 'keine' }, { value: 19, label: '19 %' }, { value: 7, label: '7 %' }], hideInTable: true, standard: 0 },
   { key: 'kaution', label: 'Kaution', type: 'number', geld: true, format: eur, hideInTable: true,
