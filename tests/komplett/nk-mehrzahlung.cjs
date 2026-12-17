@@ -61,7 +61,7 @@ const { chromium } = require('playwright');
   const t = (await p.locator('main').innerText()).replace(/[\s\u00a0\u202f]+/g, ' ');
   ok('Sollstellungen: „50,00 € mehr gezahlt“ und „30,00 € zu wenig gezahlt“', /50,00 € mehr gezahlt/.test(t) && /30,00 € zu wenig gezahlt/.test(t));
   ok('Karte „Konto passt nicht zum Posten“ sichtbar', /Konto passt nicht zum Posten/.test(t));
-  await p.locator('.konto-konflikte').getByRole('button', { name: 'Auf NK 01/2025 umhängen' }).click(); await p.waitForTimeout(2000);
+  await p.locator('.konto-konflikte').getByRole('button', { name: /Auf NK 01\/2025 umhängen/ }).click(); await p.waitForTimeout(2000);
   const t2 = (await p.locator('main').innerText()).replace(/[\s\u00a0\u202f]+/g, ' ');
   const ug = await p.evaluate(async (x) => { const { db } = await import('/src/db/index.ts'); const soll = await import('/src/logic/soll.ts');
     return db.select(`SELECT monat, art, bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 AND monat IN ('2025-01','2025-02') ORDER BY monat, art`, [x.e.UG]); }, r);
@@ -91,6 +91,28 @@ const { chromium } = require('playwright');
   const zeilen = (await p.locator('section.card:has(h2:text-is("Ergebnis je Mieter")) tbody tr').allInnerTexts()).map((z) => z.replace(/\s+/g, ' '));
   const z = (n) => zeilen.find((y) => y.startsWith(n + ' ')) ?? '';
   ok('NK-Abrechnung: DG 160,00, OG 80,00, EG 160,00, UG 180,00 Vorauszahlung (160 + 20 umgehängt)', /160,00/.test(z('DG')) && /80,00/.test(z('OG')) && /160,00/.test(z('EG')) && /180,00/.test(z('UG')), zeilen.join(' | '));
+  // Umgekehrt (17.12.2026, Tintenklecks): NK-Zahlung auf 1000 gebucht, Posten NK stimmt. Kaltmiete schon bezahlt → kein Umhängen
+  // anbieten (wäre „420,00 € mehr gezahlt“ auf der Kaltmiete), sondern das Konto auf 1001 ändern
+  const tk = await p.evaluate(async () => {
+    const { db, insert } = await import('/src/db/index.ts'); const soll = await import('/src/logic/soll.ts'); const kp = await import('/src/logic/kontoPosten.ts');
+    const k = async (n) => (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [n]))[0].id;
+    const o = await insert('objekte', { verwaltungsart: 'Miete', name: 'Laden Konto', strasse: 'Markt 1', plz: '50667', ort: 'Köln' });
+    const e = await insert('einheiten', { objekt_id: o, nummer: 'Ladenlokal', flaeche: 80 });
+    const m = await insert('personen', { rolle: 'Mieter', firma: 'Tintenfass' });
+    await insert('mietvertraege', { einheit_id: e, mieter_id: m, beginn: '2025-01-01', kaltmiete: 1900.2, nk_vorauszahlung: 420, personenzahl: 1, mietart: 'Gewerbe' });
+    await soll.sollStellen('2025-05', { objektId: o });
+    const s = async (art) => (await db.select("SELECT id FROM sollstellungen WHERE einheit_id = $1 AND art = $2 AND monat = '2025-05'", [e, art]))[0].id;
+    await insert('buchungen', { datum: '2025-05-03', betrag: 1900.2, buchungskonto_id: await k('1000'), objekt_id: o, einheit_id: e, sollstellung_id: await s('Kaltmiete'), text: 'Kaltmiete 2025-05: Tintenfass' });
+    const id = await insert('buchungen', { datum: '2025-05-03', betrag: 420, buchungskonto_id: await k('1000'), objekt_id: o, einheit_id: e, sollstellung_id: await s('NK'), text: 'NK 2025-05: Tintenfass' });
+    const vor = (await kp.kontoKonflikte(o, '2025-01', '2025-12'))[0];
+    const msg = await kp.kontoAnPostenAnpassen(id);
+    const b = (await db.select('SELECT k.nummer, s.art FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id JOIN sollstellungen s ON s.id = b.sollstellung_id WHERE b.id = $1', [id]))[0];
+    const ops = await db.select(`SELECT art, betrag, bezahlt FROM (${soll.OP_SQL}) WHERE einheit_id = $1 AND monat = '2025-05'`, [e]);
+    return { vor, msg, b, ops, nach: (await kp.kontoKonflikte(o, '2025-01', '2025-12')).length };
+  });
+  ok('NK-Zahlung auf 1000 erkannt: Ziel Kaltmiete 05 schon bezahlt (Umhängen wäre Mehrzahlung), Konto 1001 vorgeschlagen', tk.vor && tk.vor.zielOffen < 0.005 && /^1001/.test(tk.vor.altKonto ?? ''), JSON.stringify(tk.vor));
+  ok('„Konto ändern“: Buchung auf 1001, bleibt an NK 05, Kaltmiete 1.900,20 ohne Mehrzahlung, Karte leer', tk.b.nummer === '1001' && tk.b.art === 'NK' && tk.nach === 0
+    && tk.ops.every((x) => Math.abs(x.bezahlt - x.betrag) < 0.005), JSON.stringify(tk));
   ok('Keine Fehler in der Konsole', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
 })().catch((e) => { console.log('FAIL Abbruch: ' + e.message); process.exit(1); });
