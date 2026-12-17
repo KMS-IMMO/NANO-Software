@@ -17,6 +17,7 @@ import {
   teilnehmerAbgleichen, versammlungLaden, versammlungSpeichern, type Stimme, type Top, type Versammlung,
   MEHRHEITEN, type Mehrheit,
 } from '../logic/versammlung';
+import { VOLLMACHT_TEXT_AB_WERK, vollmachtTextEigen, vollmachtTextSpeichern, vollmachtTextStandard, vollmachtTextStandardSpeichern } from '../logic/vollmachtText';
 
 const heute = () => new Date().toISOString().slice(0, 10);
 const jetztZeit = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -116,6 +117,9 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
   const [busy, setBusy] = useState(false);
   const [vorlageArt, setVorlageArt] = useState('');
   const [dateien, setDateien] = useState<Record<number, { einladung: string; vollmacht?: string }>>({});
+  // Text zur Vollmacht in dieser Einladung (Standard aus Einstellungen → Versammlungs-Vorlagen)
+  const [vText, setVText] = useState('');
+  const [vStandard, setVStandard] = useState('');
   // Entwurf: wird bei jeder Änderung lokal gesichert, damit beim Neuladen nichts verloren geht
   const [bereit, setBereit] = useState(false);
   const [entwurfVon, setEntwurfVon] = useState('');
@@ -216,14 +220,18 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
   async function zurEinladung() {
     const neu = await zwischenspeichern();
     if (!neu) return;
+    const std = await vollmachtTextStandard();
+    setVStandard(std); setVText((await vollmachtTextEigen(neu)) ?? std);
     setVs(await versammlungLaden(neu)); setSchritt(3);
   }
-  async function vorschau() { if (vs) setPdf(pdfUrl(await einladungPdf(vs))); }
+  async function vTextSpeichern() { if (vid) await vollmachtTextSpeichern(vid, vText); }
+  async function vorschau() { if (vs) { await vTextSpeichern(); setPdf(pdfUrl(await einladungPdf(vs))); } }
   async function vollmachtVorschau(pid?: number) { if (vs) setPdf(pdfUrl(await vollmachtPdf(vs, pid))); }
   async function versenden() {
     if (!vs || !vid) return;
     setBusy(true);
     try {
+      await vTextSpeichern();
       const ablage = { bezug: 'Objekt' as const, bezugId: objektId, ordner: [vs.v.objekt, 'Eigentümerversammlung', w.datum] };
       // Sammel-PDF zum Drucken (Einladung und Vollmacht je Eigentümer) und je Eigentümer zwei Dateien zum Versenden
       const pfad = await dateiSpeichern(await einladungPdf(vs), `Einladungen ${w.art} ${dDatum(w.datum)} ${vs.v.objekt} (zum Drucken).pdf`, ablage);
@@ -322,6 +330,12 @@ function Einberufen({ objektId, id }: { objektId: number; id?: number }) {
                 : !umlauf && <button className="ev-tag i" title="Vollmacht ansehen" onClick={() => vollmachtVorschau(t.person_id)}>Vollmacht</button>}</div>))}
             {vs.teilnehmer.length === 0 && <p className="ev-hinweis">Für diesen Tag sind keine Eigentümer eingetragen. Bitte zuerst unter „Eigentümer“ die Einheiten zuordnen.</p>}
           </div>
+          {!umlauf && <div className="ev-form" style={{ marginTop: 14 }}>
+            <label className="wide"><span>Text zur Vollmacht in dieser Einladung</span>
+              <textarea rows={3} value={vText} onChange={(e) => setVText(e.target.value)} onBlur={vTextSpeichern} /></label>
+            <small className="muted wide">{vText.trim() === vStandard.trim() ? <>Standardtext. Ändern für alle Einladungen unter <Link to="/einstellungen">Einstellungen → Versammlungs-Vorlagen</Link>.</>
+              : <>Nur für diese Versammlung geändert. <button className="link" onClick={async () => { setVText(vStandard); if (vid) await vollmachtTextSpeichern(vid, vStandard); }}>Standardtext wiederherstellen</button></>}</small>
+          </div>}
           {vs.v.eingeladen_am && <p className="ev-hinweis" style={{ marginTop: 12 }}>Eingeladen am {dDatum(vs.v.eingeladen_am)}.</p>}
           <div className="ev-fuss">
             <button className="ev-ghost" onClick={() => setSchritt(2)}>← Tagesordnung</button>
@@ -740,8 +754,30 @@ export function VollmachtenListe({ objektId }: { objektId: number }) {
 }
 
 /* ===================== Einstellungen: Versammlungs-Vorlagen ===================== */
+/** Standardtext zur Vollmacht in der Einladung */
+function VollmachtTextKarte() {
+  const [t, setT] = useState('');
+  const [gespeichert, setGespeichert] = useState(false);
+  useEffect(() => { vollmachtTextStandard().then(setT); }, []);
+  async function speichern(neu = t) {
+    await vollmachtTextStandardSpeichern(neu); setT(neu || VOLLMACHT_TEXT_AB_WERK);
+    setGespeichert(true); setTimeout(() => setGespeichert(false), 2000);
+  }
+  return (
+    <section className="card">
+      <div className="card-head"><h2 className="title-ico"><PenLine size={22} />Einladung: Text zur Vollmacht</h2></div>
+      <p className="muted small">Dieser Absatz steht in jeder Einladung zur Eigentümerversammlung unter der Tagesordnung. In der einzelnen Einladung (Schritt „Einladung“) kannst du ihn zusätzlich nur für diese Versammlung ändern. Leer lassen und speichern stellt den Text ab Werk wieder her.</p>
+      <div className="form"><label className="wide"><span>Text</span><textarea rows={4} value={t} onChange={(e) => setT(e.target.value)} /></label></div>
+      <div className="row end">
+        {t.trim() !== VOLLMACHT_TEXT_AB_WERK && <button onClick={() => speichern('')}>Text ab Werk</button>}
+        <span className="grow" />{gespeichert && <span className="pos">Gespeichert</span>}<button className="primary" onClick={() => speichern()}>Speichern</button></div>
+    </section>
+  );
+}
+
 export function VorlagenKarte() {
   return (
+    <>
     <EntityTable
       title="Versammlungs-Vorlagen (Standard-TOPs)"
       icon={<CalendarDays size={22} />}
@@ -759,5 +795,7 @@ export function VorlagenKarte() {
       listSql="SELECT * FROM top_vorlagen ORDER BY CASE art WHEN 'Ordentliche Versammlung' THEN 1 WHEN 'Außerordentliche Versammlung' THEN 2 ELSE 3 END, nr"
       emptyText="Keine Vorlagen."
     />
+    <VollmachtTextKarte />
+    </>
   );
 }
