@@ -7,6 +7,8 @@ import { datum, eur } from '../components/EntityTable';
 import { alsBezahlt } from './Sollstellungen';
 import { OP_SQL, mahnenAbTage, postenStatus, loseZahlungenVerbinden } from '../logic/soll';
 import { STATUS_KLASSE } from './Sollstellungen';
+import { EinheitKonten } from '../components/EinheitKonten';
+import { guthabenAutomatisch } from '../logic/zahlungsstand';
 
 const heute = () => new Date().toISOString().slice(0, 10);
 const offen = (r: Row) => r.betrag - r.bezahlt > 0.005;
@@ -22,7 +24,8 @@ export function OffenePostenPage() {
   const [objekt, setObjekt] = useState(fix ? String(fix.id) : '');
   const [gruppe, setGruppe] = useState<Gruppierung>(fix ? 'Schuldner' : 'Objekt');
 
-  const load = async () => { await loseZahlungenVerbinden().catch(() => null); setRows(await db.select(`${OP_SQL} ORDER BY s.faellig DESC, o.name, e.lfd_nr, e.nummer`)); };
+  const [neu, setNeu] = useState(0);
+  const load = async () => { await loseZahlungenVerbinden().catch(() => null); await guthabenAutomatisch(fix ? fix.id : null).catch(() => null); setNeu((n) => n + 1); setRows(await db.select(`${OP_SQL} ORDER BY s.faellig DESC, o.name, e.lfd_nr, e.nummer`)); };
   useEffect(() => { load(); }, []);
 
   async function zahlung(r: Row) { try { await alsBezahlt(r); } catch (e) { window.alert(String((e as Error)?.message ?? e)); } load(); }
@@ -71,6 +74,8 @@ export function OffenePostenPage() {
           </select>}
         </div>
       </section>
+
+      <EinheitKonten key={neu} objektId={objekt ? Number(objekt) : fix ? fix.id : null} basisPfad={basisPfad} onGeaendert={load} />
 
       <section className="card">
         <div className="card-head">

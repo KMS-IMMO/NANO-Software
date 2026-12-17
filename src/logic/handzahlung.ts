@@ -43,6 +43,21 @@ export async function offeneMonate(einheitId: number, kontoNummer: string | null
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([monat, offen]) => ({ monat, offen }));
 }
 
+/** Wohin ein Rest geht, wenn mehr gezahlt wurde als der Monat verlangt: am Monat als Mehrzahlung (bisher), in den Folgemonat oder als Guthaben */
+export type RestModus = 'monat' | 'folgemonat' | 'guthaben';
+
+/** Soll-Ist-Vorschau für das Buchen-Fenster: welcher Monat bezahlt wird und was dort offen ist (ohne etwas zu buchen) */
+export async function sollVorschau(einheitId: number, kontoNummer: string | null | undefined, monate?: string[]):
+  Promise<{ monate: string[]; soll: number; naechster: string | null } | null> {
+  // Miete und Hausgeld werden nur auf die von Hand gewählten Monate gebucht: ohne Monat keine Vorschau
+  const arten = artenFuerHand(kontoNummer);
+  if (!arten.length || !einheitId || !monate?.length) return null;
+  const ops = await offenePosten(einheitId, arten, null);
+  const gew = [...new Set(monate)].sort();
+  const naechster = [...new Set(ops.map((o) => String(o.monat)))].sort().find((m) => m > gew[gew.length - 1]) ?? null;
+  return { monate: gew, soll: r2(ops.filter((o) => gew.includes(String(o.monat))).reduce((x, o) => x + Number(o.offen), 0)), naechster };
+}
+
 export interface HandVerteilung {
   arten: string[];
   teile: { art: string; monat: string; betrag: number; nochOffen: number; mehr?: number }[];
@@ -82,7 +97,7 @@ async function geeignet(buchungId: number): Promise<Row | null> {
  * zusammen bleiben; bei Bankzahlungen hält der Kontoumsatz sie zusammen). Ein Rest bleibt als „Überzahlung / Guthaben“.
  * Gibt null zurück, wenn die Buchung nicht passt (anderes Konto, keine Einheit, schon verbunden, Jahr abgeschlossen).
  */
-export async function handzahlungAufPosten(buchungId: number, monate?: string[]): Promise<HandVerteilung | null> {
+export async function handzahlungAufPosten(buchungId: number, monate?: string[], restModus: RestModus = 'monat'): Promise<HandVerteilung | null> {
   const b = await geeignet(buchungId);
   if (!b) return null;
   const arten = artenFuerHand(b.nummer);
@@ -92,7 +107,13 @@ export async function handzahlungAufPosten(buchungId: number, monate?: string[])
   const datumMonat = String(b.datum).slice(0, 7);
   const jahr = String(b.jahr || String(b.datum).slice(0, 4));
   const gewaehlt = monate?.length ? [...new Set(monate)].sort() : null;
-  const ops = gewaehlt ? (await offenePosten(Number(b.einheit_id), arten, null)).filter((o) => gewaehlt.includes(String(o.monat)))
+  const alleOffen = gewaehlt ? await offenePosten(Number(b.einheit_id), arten, null) : [];
+  // „In den Folgemonat“: nach den gewählten Monaten dürfen auch die nächsten offenen Monate bezahlt werden
+  if (gewaehlt && restModus === 'folgemonat') {
+    const letzter = gewaehlt[gewaehlt.length - 1];
+    for (const m of [...new Set(alleOffen.map((o) => String(o.monat)))].sort()) if (m > letzter) gewaehlt.push(m);
+  }
+  const ops = gewaehlt ? alleOffen.filter((o) => gewaehlt.includes(String(o.monat)))
     : await offenePosten(Number(b.einheit_id), arten, jahr);
   const betrag = r2(Number(b.betrag));
   const aeltere = async () => (await offenePosten(Number(b.einheit_id), arten, jahr))
@@ -111,8 +132,16 @@ export async function handzahlungAufPosten(buchungId: number, monate?: string[])
   let rest = betrag;
   let wahl: { o: Row; t: number }[] = [];
   // Mehr- oder Minderzahlung auf die NK (bzw. das Hausgeld) desselben Monats statt auf den Folgemonat
-  const aus = ausgleichVerteilen(sortiert, betrag, (o) => Number(o.offen), datumMonat);
-  if (aus) { wahl = aus.teile; rest = aus.rest; }
+  // Wahl im Buchen-Fenster (Wunsch 16.12.2026): „folgemonat“ füllt der Reihe nach (der Rest bezahlt den nächsten Monat an),
+  // „guthaben“ nimmt keine Mehrzahlung auf den Monat, sondern lässt sie als Guthaben stehen (wird mit der nächsten fälligen Rate verrechnet)
+  const aus = restModus === 'folgemonat' ? null : ausgleichVerteilen(sortiert, betrag, (o) => Number(o.offen), datumMonat);
+  if (aus) {
+    wahl = aus.teile; rest = aus.rest;
+    if (restModus === 'guthaben') for (const w of wahl) {
+      const mehr = r2(w.t - Number(w.o.offen));
+      if (mehr > 0.005) { w.t = r2(w.t - mehr); rest = r2(rest + mehr); }
+    }
+  }
   else for (const o of sortiert) {
     if (rest <= 0.005) break;
     const t = r2(Math.min(rest, Number(o.offen)));
