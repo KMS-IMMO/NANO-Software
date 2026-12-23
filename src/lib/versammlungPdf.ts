@@ -5,6 +5,7 @@ import type { Row } from '../db';
 import { Brief, absender, dDatum, type Absender } from './pdf';
 import { SCHRIFT } from './pdfSchrift';
 import { ergebnis, einladenBis, type Versammlung } from '../logic/versammlung';
+import { vollmachtTextFuer } from '../logic/vollmachtText';
 
 const anschrift = (p: Row, o: Row) => {
   const name = [p.vorname, p.nachname].filter(Boolean).join(' ');
@@ -57,6 +58,7 @@ export async function einladungPdf(vs: Versammlung, nurPerson?: number, mitVollm
   const b = new Brief(abs);
   const { v } = vs;
   const heute = new Date().toISOString().slice(0, 10);
+  const vollmachtText = await vollmachtTextFuer(v.id);
   const liste = vs.teilnehmer.filter((t) => !nurPerson || t.person_id === nurPerson);
   for (const t of liste) {
     b.neuerBrief();
@@ -78,7 +80,7 @@ export async function einladungPdf(vs: Versammlung, nurPerson?: number, mitVollm
       b.y += 1;
     }
     if (!umlauf) {
-      b.absatz('Sollten Sie nicht teilnehmen können, können Sie sich durch eine Person Ihres Vertrauens vertreten lassen. Dafür liegt dieser Einladung ein vorausgefülltes Vollmachtsformular bei (§ 25 Abs. 3 WEG: Textform genügt).', 4);
+      if (vollmachtText.trim()) b.absatz(vollmachtText.trim(), 4);
       b.absatz('Die Unterlagen zu den Tagesordnungspunkten (z. B. Jahresabrechnung, Wirtschaftsplan, Angebote) senden wir Ihnen mit oder legen sie in der Versammlung vor.');
     }
     b.gruss();

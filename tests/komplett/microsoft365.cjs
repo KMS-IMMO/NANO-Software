@@ -87,7 +87,7 @@ const { chromium } = require('playwright');
     await p.selectOption('.mail-felder label:has-text("Von") select', 'me');
     await p.fill('.mail-felder label:has-text("An") input', 'Anna Schmidt <schmidt@example.de>');
     await p.selectOption('.mail-felder label:has-text("Vorlage") select', 'Allgemeiner Brief'); await warte(900);
-    const txt = await p.inputValue('.mail-text');
+    const txt = await p.locator('.mail-text').innerText();
     ok('Vorlage wird eingesetzt (Sachbearbeiter ausgefüllt)', /Muster Verwalter/.test(txt) && /KMS Immobilienverwaltung/.test(txt), txt);
     ok('Empfängerin wird der Akte zugeordnet', /In der Akte von\s*Anna Schmidt/.test(await p.locator('.mail-fuss').innerText()));
     await p.fill('.mail-felder label:has-text("Betreff") input', 'Termin für den Handwerker');
@@ -158,7 +158,7 @@ const { chromium } = require('playwright');
     await p.evaluate(async () => { const { db } = await import('/src/db/index.ts'); await db.execute(`INSERT INTO mahnungen (objekt_id, einheit_id, person_id, schuldner, stufe, datum, frist, betrag, gebuehr, posten) VALUES (1, 1, 2, 'Anna Schmidt', 2, date('now'), date('now', '+14 days'), 812.5, 5, '')`); });
     await p.goto('http://localhost:5179/#/mahnungen'); await warte(1800);
     await p.click('button:has-text("Als E-Mail") >> nth=0'); await warte(1200);
-    const mt = await p.inputValue('.mail-text'), mb = await p.inputValue('.mail-felder label:has-text("Betreff") input'), man = await p.inputValue('.mail-felder label:has-text("An") input');
+    const mt = await p.locator('.mail-text').innerText(), mb = await p.inputValue('.mail-felder label:has-text("Betreff") input'), man = await p.inputValue('.mail-felder label:has-text("An") input');
     ok('Mahnung als E-Mail: Vorlage mit Betrag, Stufe und Anrede', /Sehr geehrte Frau Schmidt/.test(mt) && /817,50/.test(mt) && /1\. Mahnung/.test(mt) && /^1\. Mahnung: Lindenstraße 12/.test(mb) && /schmidt@example\.de/.test(man), `${mb} | ${mt.slice(0, 160)}`);
     await p.click('.mail-fenster button:has-text("Abbrechen")'); await warte(300);
 
@@ -182,6 +182,92 @@ const { chromium } = require('playwright');
       ok('Dokument als E-Mail: Vorlage nach Dateiname und PDF im Anhang', /Nebenkostenabrechnung 2025/.test(dt) && /Nebenkostenabrechnung 2025 Schmidt\.pdf/.test(anh), `${dt} | ${anh}`);
       await p.click('.mail-fenster button:has-text("Abbrechen")');
     } else ok('Dokument als E-Mail: Knopf in der Dateiliste', false, 'Knopf nicht gefunden');
+
+    // Outlook-Ansicht: Mail mit Formatierung, abgeschottet (keine Skripte)
+    await p.goto('http://localhost:5179/#/postfach'); await warte(2000);
+    await p.click('.ol-m:has-text("Sanitär")'); await warte(1200);
+    const htmlRahmen = p.frameLocator('.ol-html');
+    ok('Mail mit Formatierung (Tabelle) im Lesebereich', /386,75/.test(await htmlRahmen.locator('body').innerText().catch(() => '')));
+    ok('Skripte aus der Mail entfernt', (await htmlRahmen.locator('script').count()) === 0);
+    await p.click('.ol-textwahl button'); await warte(300);
+    ok('Umschalten auf „Nur Text“', /anbei erhalten Sie unsere Rechnung/.test(await p.locator('.ol-text').innerText().catch(() => '')));
+    await p.click('.ol-textwahl button'); await warte(300);
+
+    // Signatur, Empfänger-Vorschläge, Gruppe in Bcc, Aus NEOSS anhängen
+    await p.evaluate(async () => {
+      const { listePdf } = await import('/src/lib/pdf.ts'); const { speichern } = await import('/src/lib/dateien.ts'); const m = await import('/src/logic/ms365.ts');
+      await speichern(await listePdf('Test', 'x', ['a'], [['b']]), 'Testabrechnung 2025 Rheinblick.pdf', { bezug: 'Objekt', bezugId: 2, ordner: ['WEG Rheinblick', 'Berichte'] });
+      await m.setzeEinstellung('ms_signatur', 'Gruß\nTestverwalter');
+    });
+    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    ok('Signatur wird angezeigt', /Testverwalter/.test(await p.locator('.mail-sig').innerText().catch(() => '')));
+    await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('Rheinbl'); await warte(700);
+    await p.click('.adr-pop button:has-text("Alle Eigentümer")'); await warte(300);
+    const bcc = await p.inputValue('.mail-felder label:has-text("Bcc") input').catch(() => '');
+    ok('Gruppe „Alle Eigentümer“ landet in Bcc', /@/.test(bcc) && (await p.inputValue('.mail-felder label:has-text("An") input')) === '', bcc);
+    await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('Yilm'); await warte(700); await p.keyboard.press('Enter'); await warte(200);
+    ok('Vorschlag aus den Stammdaten übernommen', /yilmaz@example\.de/.test(await p.inputValue('.mail-felder label:has-text("An") input')));
+    await p.fill('.mail-felder label:has-text("Betreff") input', 'Test Anhang'); await p.fill('.mail-text', 'Hallo');
+    await p.click('button:has-text("Aus NEOSS anhängen")'); await warte(800);
+    await p.click('.neoss-liste button:has-text("Testabrechnung 2025")'); await warte(500);
+    ok('Datei aus der NEOSS-Ablage angehängt', await p.locator('.mail-anhaenge .mail-datei:has-text("Testabrechnung 2025")').count() === 1);
+    await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
+    const ges = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Test Anhang'); return x ? (await m.mail('me', x.id)).body.content + '|' + x.hasAttachments : ''; });
+    ok('Gesendet mit Signatur und Anhang', /Testverwalter/.test(ges) && /\|true$/.test(ges), ges);
+
+    // Schreiben wie in Outlook: Fett, Kursiv, Liste, Wichtigkeit; Lesebereich: Kennzeichnen, Archivieren
+    await p.goto('http://localhost:5179/#/postfach'); await warte(2000);
+    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('schmidt@example.de; ');
+    await p.fill('.mail-felder label:has-text("Betreff") input', 'Formatiert');
+    await p.click('.me-feld'); await p.keyboard.type('Normal ');
+    await p.click('.me-k[title^="Fett"]'); await p.keyboard.type('fett'); await p.click('.me-k[title^="Fett"]');
+    await p.keyboard.type(' und '); await p.click('.me-k[title^="Kursiv"]'); await p.keyboard.type('kursiv'); await p.click('.me-k[title^="Kursiv"]');
+    await p.keyboard.press('Enter'); await p.click('.me-k[title="Aufzählung"]'); await p.keyboard.type('Punkt eins');
+    await p.click('.mail-optionen button:has-text("Wichtig")');
+    await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
+    const fm = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Formatiert'); return x ? { imp: x.importance, html: await m.mailHtml('me', x.id) } : null; });
+    ok('Gesendet als HTML mit Fett, Kursiv und Liste', !!fm && /(<b>|font-weight)/.test(fm.html) && /(<i>|italic)/.test(fm.html) && /<ul/.test(fm.html), JSON.stringify(fm)?.slice(0, 300));
+    ok('Hohe Wichtigkeit wird mitgesendet', fm?.imp === 'high', fm?.imp);
+    await p.click('.ol-f:has-text("Posteingang")'); await warte(1000);
+    await p.click('.ol-m:has-text("Frage zur Hausgeldabrechnung")'); await warte(900);
+    await p.click('.ol-aktionen button:has-text("Kennzeichnen")'); await warte(500);
+    ok('Kennzeichnen setzt die Fahne in der Liste', await p.locator('.ol-m.an .ol-fahne').count() === 1);
+    await p.click('.ol-aktionen button:has-text("Archivieren")'); await warte(700);
+    ok('Archivieren nimmt die Mail aus dem Posteingang', await p.locator('.ol-m:has-text("Frage zur Hausgeldabrechnung")').count() === 0);
+    await p.click('.ol-f:has-text("Archiv")'); await warte(900);
+    ok('… und legt sie ins Archiv', await p.locator('.ol-m:has-text("Frage zur Hausgeldabrechnung")').count() === 1);
+
+    // Ziehen und Ablegen: Mail aus dem Posteingang auf „Junk-E-Mail“ ziehen
+    await p.click('.ol-f:has-text("Posteingang")'); await warte(1000);
+    const vorher = await p.locator('.ol-m').count();
+    const zieh = p.locator('.ol-m').first(); const betreffZ = (await zieh.locator('.betr-t').innerText()).trim();
+    await zieh.dragTo(p.locator('.ol-f:has-text("Junk-E-Mail")')); await warte(900);
+    ok('Gezogene Mail ist aus dem Posteingang', (await p.locator('.ol-m').count()) === vorher - 1, `${vorher} → ${await p.locator('.ol-m').count()}`);
+    ok('Meldung nach dem Ziehen', /Junk-E-Mail/.test(await p.locator('.info').first().innerText().catch(() => '')));
+    await p.click('.ol-f:has-text("Junk-E-Mail")'); await warte(900);
+    ok('… und liegt im Zielordner', await p.locator(`.ol-m:has-text("${betreffZ}")`).count() === 1, betreffZ);
+
+    // Zwischen Postfächern: Mail aus „Info“ nach „Kontakt“ ziehen (wie in Outlook)
+    await p.click('.ol-konto:has-text("Info")'); await warte(900);
+    await p.click('.ol-konto:has-text("Kontakt")'); await warte(900);
+    const infoPost = p.locator('.ol-konto:has-text("Info") + .ol-f, .ol-konto:has-text("Info") ~ .ol-f').filter({ hasText: 'Posteingang' }).first();
+    await infoPost.click(); await warte(1000);
+    const fremdeMail = p.locator('.ol-m').first(); const fb = (await fremdeMail.locator('.betr-t').innerText()).trim();
+    const kontaktArchiv = p.locator('div:has(> .ol-konto:has-text("Kontakt")) .ol-f:has-text("Archiv")');
+    await fremdeMail.dragTo(kontaktArchiv); await warte(1500);
+    ok('Mail ist aus dem Posteingang von info@', await p.locator(`.ol-m:has-text("${fb}")`).count() === 0, fb);
+    ok('Meldung nennt das andere Postfach', /kontakt@kms\.koeln/i.test(await p.locator('.info').first().innerText().catch(() => '')), await p.locator('.info').first().innerText().catch(() => ''));
+    await kontaktArchiv.click(); await warte(1000);
+    ok('… und liegt im Archiv von kontakt@ (mit Absender, nicht als Entwurf)', await p.locator(`.ol-m:has-text("${fb}"):has-text("Interessent")`).count() === 1 && await p.locator('.ol-m em:has-text("Entwurf")').count() === 0);
+    const geloescht = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); return (await m.mails('info@kms.koeln', 'deleteditems')).length; });
+    ok('Original liegt in „Gelöschte Elemente“ von info@', geloescht === 1, geloescht);
+    // Auf den Namen eines Postfachs ziehen: landet im Posteingang
+    await p.locator('div:has(> .ol-konto:has-text("Muster Verwalter")) .ol-f:has-text("Posteingang")').click(); await warte(1000);
+    const eigene = p.locator('.ol-m').first(); const eb = (await eigene.locator('.betr-t').innerText()).trim();
+    await eigene.dragTo(p.locator('.ol-konto:has-text("Service")')); await warte(1500);
+    const imService = await p.evaluate(async (b) => { const m = await import('/src/logic/ms365.ts'); return (await m.mails('service@kms.koeln', 'inbox')).some((x) => x.subject === b); }, eb);
+    ok('Auf „Service“ gezogen: liegt im Posteingang von service@', imService, eb);
 
     // Nicht verbunden: Postfach zeigt den Weg zur Anmeldung
     await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.abmelden(); });
