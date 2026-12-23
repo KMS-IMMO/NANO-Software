@@ -3,7 +3,8 @@
 // auf den Inhaltsbereich zugeschnitten wird. Drucken geht über den Druckdialog des Programms.
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, Printer, X } from 'lucide-react';
+import { ExternalLink, Mail, Printer, X } from 'lucide-react';
+import { MailFenster, type MailStart } from './MailFenster';
 import { pdfSeitenAlsBilder } from '../lib/briefpapier';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -66,34 +67,44 @@ export async function pdfExtern(bytes: Uint8Array, dateiname: string) {
 }
 
 /** Vorschau-Fenster mit Drucken und Öffnen im PDF-Programm */
-export function PdfVorschau({ bytes, titel, dateiname, onClose, extern, aktionen, nachDruck, hinweis }: {
+export function PdfVorschau({ bytes, titel, dateiname, onClose, extern, aktionen, nachDruck, hinweis, mail }: {
   bytes: Uint8Array | null; titel: string; dateiname?: string; onClose: () => void; extern?: () => void; aktionen?: ReactNode;
+  /** Vorgaben für „Per E-Mail senden“ (Empfänger, Vorlage, Akte); die PDF hängt immer an */
+  mail?: MailStart;
   /** wird nach dem Drucken mit der gedruckten PDF aufgerufen, z. B. um sie abzulegen */
   nachDruck?: (bytes: Uint8Array) => Promise<void> | void; hinweis?: string;
 }) {
   const [druckt, setDruckt] = useState(false);
+  const [senden, setSenden] = useState<string>('');
   useEffect(() => {
-    if (!bytes) return;
+    if (!bytes || senden === 'offen') return;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [bytes, onClose]);
+  }, [bytes, onClose, senden]);
   if (!bytes) return null;
   const name = dateiname ?? `${titel}.pdf`;
   async function drucken() { setDruckt(true); try { await pdfDrucken(bytes!, name); if (nachDruck) await nachDruck(bytes!); } finally { setDruckt(false); } }
+  const betreff = name.replace(/\.pdf$/i, '');
   return createPortal(
+    <>
     <div className="modal-bg pdf-bg" onClick={onClose}>
       <div className="modal pdf-vorschau" onClick={(e) => e.stopPropagation()}>
         <div className="card-head"><h3>{titel}</h3>
           <div className="row">
             {aktionen}
+            <button onClick={() => setSenden('offen')}><Mail size={16} />Per E-Mail</button>
             <button onClick={drucken} disabled={druckt}><Printer size={16} />{druckt ? 'Wird vorbereitet …' : 'Drucken'}</button>
             <button onClick={() => (extern ? extern() : pdfExtern(bytes, name))}><ExternalLink size={16} />Im PDF-Programm öffnen</button>
             <button className="icon-btn" title="Schließen" onClick={onClose}><X size={18} /></button></div></div>
         {hinweis && <p className="muted small pdf-hinweis">{hinweis}</p>}
+        {senden && senden !== 'offen' && <p className="info pdf-hinweis">{senden}</p>}
         <PdfSeiten bytes={bytes} />
       </div>
-    </div>,
+    </div>
+    {senden === 'offen' && <div className="pdf-mail"><MailFenster start={{ betreff, text: `Guten Tag,\n\nanbei erhalten Sie das Dokument „${betreff}“ als PDF.\n\nMit freundlichen Grüßen\n`, ...mail, dateien: [{ name: name.replace(/[<>:"/\\|?*]/g, '-'), bytes }] }}
+      onClose={() => setSenden((s) => (s === 'offen' ? '' : s))} onGesendet={(t) => setSenden(t)} /></div>}
+    </>,
     document.body,
   );
 }
