@@ -1,5 +1,6 @@
 // WEG-Jahresabrechnung (Gesamtabrechnung, Einzelabrechnungen, Vermögensbericht)
 // und jährliche Eigentümerabrechnung für die Mietverwaltung.
+import { heuteLokal } from '../lib/heute';
 import { Fragment, useEffect, useState } from 'react';
 import { BJ } from '../logic/buchung';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -155,13 +156,16 @@ export function WegAbrechnungPage() {
     // Vermietete Einheiten: Nebenkostenabrechnung der Mieter (umlagefähige Kosten gegen deren Vorauszahlungen)
     const nk = (await nkBerechnen(Number(objekt), jahr)).erg.filter((x) => x.nutzer.art === 'Mieter');
     const res = verteilen(jahr, einheiten, nutzer, p, { verbrauch, messdienst }).map((r): Einzel => {
-      const x = hg.find((y) => y.person_id === r.nutzer.person_id && y.einheit_id === r.nutzer.einheit_id) ?? { soll: 0, ist: 0 };
+      // Miteigentümer, die gemeinsam abgerechnet werden: Hausgeld aller Miteigentümer der Einheit zusammen
+      const pids = r.nutzer.personIds ?? [r.nutzer.person_id];
+      const hgN = hg.filter((y) => pids.includes(y.person_id) && y.einheit_id === r.nutzer.einheit_id);
+      const x = { soll: hgN.reduce((a, y) => a + Number(y.soll), 0), ist: hgN.reduce((a, y) => a + Number(y.ist), 0) };
       // Rücklagenanteil im Hausgeld (Soll) für die Monate des Eigentümers
       let rs = 0;
       for (let m = 1; m <= 12; m++) {
         const monat = `${jahr}-${String(m).padStart(2, '0')}`, tag1 = `${monat}-01`;
         if (tag1 < r.nutzer.von.slice(0, 8) + '01' || tag1 > r.nutzer.bis) continue;
-        const g = gestellt.filter((y) => y.monat === monat && y.einheit_id === r.nutzer.einheit_id && y.person_id === r.nutzer.person_id);
+        const g = gestellt.filter((y) => y.monat === monat && y.einheit_id === r.nutzer.einheit_id && pids.includes(y.person_id));
         const eigen = g.find((y) => y.art === 'Rücklage');
         if (eigen) { rs += Number(eigen.betrag) || 0; continue; }   // getrennt gestellt
         if (!g.some((y) => y.art === 'Hausgeld')) continue;           // kein Hausgeld gefordert, also auch keine Rücklage abziehen
@@ -270,7 +274,7 @@ export function WegAbrechnungPage() {
     const brief = () => (gesamt ? gesamt.neuerBrief() : new Brief(abs));
     // Gesamtabrechnung und Vermögensbericht
     const g = brief();
-    g.kopf([`Wohnungseigentümergemeinschaft ${o.name.replace(/^WEG\s+/i, '')}`, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
+    g.kopf([`Wohnungseigentümergemeinschaft ${o.name.replace(/^WEG\s+/i, '')}`, o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')], heuteLokal());
     g.betreff(`Gesamtabrechnung ${jahr} (Wirtschaftsjahr 01.01.–31.12.${jahr})`);
     const pU = pos.filter((p) => p.umlagefaehig), pN = pos.filter((p) => !p.umlagefaehig);
     const sum = (l: Position[]) => l.reduce((a, p) => a + p.betrag, 0);
@@ -356,16 +360,21 @@ export function WegAbrechnungPage() {
     const fl = (n: number) => num(n);
     for (const r of erg) {
       const p = (await db.select('SELECT * FROM personen WHERE id = $1', [r.nutzer.person_id]))[0] ?? {};
+      // Miteigentümer: ein Brief an alle gemeinsam (Anschrift des ersten), Anrede an alle
+      const mit = r.nutzer.personIds && r.nutzer.personIds.length > 1
+        ? await db.select(`SELECT * FROM personen WHERE id IN (${r.nutzer.personIds.map(Number).join(',')})`) : [];
+      const personName = (x: Row) => [x.anrede === 'Firma' ? '' : x.anrede, x.titel, x.vorname, x.nachname].filter(Boolean).join(' ');
+      const namenZeile = mit.length ? r.nutzer.personIds!.map((id) => mit.find((x) => Number(x.id) === id)).filter(Boolean).map((x) => personName(x!)).join(' und ') : personName(p);
       const b = brief();
       const nr = r.einheit.nummer, meaE = Number(r.einheit.mea) || 0, q = meaGes ? meaE / meaGes : 0;
       const nach = r.spitze > 0.005, erst = r.spitze < -0.005, farbe = nach ? ROT : erst ? GRUEN : [31, 35, 40] as [number, number, number];
       const ergebnisText = nach ? 'Ihre Nachzahlung' : erst ? 'Ihr Guthaben' : 'Ausgeglichen';
       const wohnung = wid(o.objekt_nr, r.einheit.lfd_nr);
-      b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
+      b.kopf([mit.length ? '' : p.firma, namenZeile, p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], heuteLokal());
       b.betreff(`Einzelabrechnung ${jahr}: ${/^weg\b/i.test(o.name) ? '' : 'WEG '}${o.name}, Einheit ${nr}${wohnung ? ` (W-ID ${wohnung})` : ''}`);
       b.y -= 4;
       b.y += b.klein(`Miteigentumsanteil ${num(meaE, 0)} von ${num(meaGes, 0)}${q ? ` (${prozent(q)})` : ''} · Fläche ${fl(r.einheit.flaeche)} m² · Eigentum im Jahr: ${dDatum(r.nutzer.von)} bis ${dDatum(r.nutzer.bis)}`, 20, b.y, 170, [107, 111, 118], 9) + 6;
-      b.absatz(p.anrede === 'Frau' && p.nachname ? `Sehr geehrte Frau ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : p.anrede === 'Herr' && p.nachname ? `Sehr geehrter Herr ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : 'Sehr geehrte Damen und Herren,', 2);
+      b.absatz(!mit.length && p.anrede === 'Frau' && p.nachname ? `Sehr geehrte Frau ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : !mit.length && p.anrede === 'Herr' && p.nachname ? `Sehr geehrter Herr ${[p.titel, p.nachname].filter(Boolean).join(' ')},` : 'Sehr geehrte Damen und Herren,', 2);
       b.absatz(`hier ist Ihre Abrechnung für das Jahr ${jahr}. Auf dieser Seite sehen Sie das Wichtigste auf einen Blick, die Einzelheiten folgen auf den nächsten Seiten.`, 6);
       // (1) Ergebnis vorne
       b.ergebnisKasten({ titel: `Ihr Ergebnis ${jahr}`, art: ergebnisText, betrag: geld(Math.abs(r.spitze)), farbe,
@@ -700,7 +709,7 @@ export function EigentuemerAbrechnungPage() {
       setEin(await db.select(`SELECT k.nummer, k.name, SUM(b.betrag) AS betrag FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id
         WHERE b.objekt_id = $1 AND k.art = 'Einnahme' AND COALESCE(k.euer, 1) = 1 AND ${BJ('b')} = CAST($2 AS INTEGER) GROUP BY k.id ORDER BY k.nummer`, [objekt, String(jahr)]));
       // Nur Konten mit Haken „EÜR“ gehören in die Einnahmen-Überschuss-Rechnung des Eigentümers
-      setAus((await kostenErmitteln(Number(objekt), jahr, false)).filter((p) => p.euer));
+      setAus((await kostenErmitteln(Number(objekt), jahr, false, { nurBezahlt: true })).filter((p) => p.euer));
       // Stichtag 31.12.: nur Zahlungen bis zum 31.12. zählen (wie im Vermögensbericht der WEG)
       setOffen(Number((await db.select(`SELECT COALESCE(SUM(s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id AND b.datum <= $2), 0)), 0) AS x
         FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id WHERE e.objekt_id = $1 AND s.faellig <= $2`, [objekt, `${jahr}-12-31`]))[0].x));
@@ -728,7 +737,7 @@ export function EigentuemerAbrechnungPage() {
     if (!o.eigentuemer_id) { setInfo(OHNE_EIGENTUEMER); return; }
     const p = (await db.select('SELECT * FROM personen WHERE id = $1', [o.eigentuemer_id]))[0] ?? {};
     const b = new Brief(await absender());
-    b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], new Date().toISOString().slice(0, 10));
+    b.kopf([p.firma, [p.anrede === 'Firma' ? '' : p.anrede, p.titel, p.vorname, p.nachname].filter(Boolean).join(' '), p.strasse, [p.plz, p.ort].filter(Boolean).join(' ')], heuteLokal());
     b.betreff(`Eigentümerabrechnung ${jahr}: ${o.name}`);
     b.y -= 4;
     b.y += b.klein(`${[o.strasse, [o.plz, o.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')}${o.strasse || o.ort ? ' · ' : ''}Abrechnungszeitraum 01.01.${jahr} bis 31.12.${jahr}`, 20, b.y, 170, [107, 111, 118], 9) + 6;

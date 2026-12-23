@@ -1,4 +1,5 @@
 // Briefvorlage (angelehnt an DIN 5008) für Mahnungen und Abrechnungen.
+import { heuteLokal } from './heute';
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import { db } from '../db';
@@ -464,7 +465,7 @@ export class Brief {
 /** Liste als PDF hochkant auf dem Briefpapier (Mieterliste, Eigentümerliste, Journal …). Viele Spalten: kleinere Schrift, Text bricht um. */
 export async function listePdf(titel: string, untertitel: string, head: string[], body: RowInput[], foot?: RowInput[], rechts: number[] = []): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
-  b.berichtKopf(titel, [untertitel], new Date().toISOString().slice(0, 10));
+  b.berichtKopf(titel, [untertitel], heuteLokal());
   // Keine Trennung mitten im Wort: jede Spalte ist mindestens so breit wie ihr längstes Wort (Beträge und Daten nie umbrechen).
   // Passt das nicht auf 170 mm, wird die Schrift kleiner.
   const text = (c: any) => String(c && typeof c === 'object' && 'content' in c ? c.content : c ?? '');
@@ -529,7 +530,7 @@ function ausgabenZeilen<T extends AusBuchung>(z: T[], wo: (x: T) => string): str
 
 export async function einnahmenAusgabenPdf(p: { objekt: string; adresse?: string; zeitraum: string; anlage?: string; buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; einheit?: string | null; einheit_lfd?: number | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null; aufteilung?: number | null }[] }): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
-  b.berichtKopf('Einnahmen und Ausgaben', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum, p.anlage ?? ''], new Date().toISOString().slice(0, 10));
+  b.berichtKopf('Einnahmen und Ausgaben', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum, p.anlage ?? ''], heuteLokal());
   // Auszahlungen an den Eigentümer (Mietverwaltung) sind keine Ausgaben: eigener Block unter dem Ergebnis
   const eig = p.buchungen.filter((x) => x.eigentuemer), rest = p.buchungen.filter((x) => !x.eigentuemer);
   const ein = rest.filter((x) => x.betrag > 0), aus = rest.filter((x) => x.betrag < 0);
@@ -586,7 +587,7 @@ export function eigentuemerGruppen(l: { datum: string; konto: string; text?: str
 /** Stammblatt (Person, Eigentum, Mietvertrag, Liegenschaft) auf dem Briefpapier */
 export async function stammblattPdf(titel: string, zeilen: string[], gruppen: { titel: string; felder: [string, string][] }[], tabellen: { titel: string; head: string[]; body: string[][] }[] = []): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
-  b.berichtKopf(titel, zeilen, new Date().toISOString().slice(0, 10));
+  b.berichtKopf(titel, zeilen, heuteLokal());
   for (const g of gruppen) { if (!g.felder.length) continue; b.abschnitt(g.titel); b.felder(g.felder); }
   for (const t of tabellen) { b.abschnitt(t.titel); b.tabelle(t.head, t.body, undefined, t.head.length); }
   return b.seitenzahlen().bytes();
@@ -598,7 +599,7 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
   buchungen: { datum: string; konto: string; firma?: string | null; text?: string | null; objekt?: string | null; einheit?: string | null; einheit_lfd?: number | null; betrag: number; eigentuemer?: boolean; bankumsatz_id?: number | null; sollstellung_id?: number | null; aufteilung?: number | null }[] }): Promise<Uint8Array> {
   const ein = p.art === 'Einnahmen';
   const b = new Brief(await absender()).neuerBrief();
-  b.berichtKopf(p.art, [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum], new Date().toISOString().slice(0, 10));
+  b.berichtKopf(p.art, [[p.objekt, p.adresse].filter(Boolean).join(', '), p.zeitraum], heuteLokal());
   const liste = p.buchungen.filter((x) => !x.eigentuemer && (ein ? x.betrag > 0 : x.betrag < 0));
   const ohne = p.buchungen.filter((x) => x.eigentuemer && (ein ? x.betrag > 0 : x.betrag < 0)).length;
   const summe = liste.reduce((a, x) => a + Math.abs(x.betrag), 0);
@@ -628,7 +629,7 @@ export async function einnahmenOderAusgabenPdf(p: { art: 'Einnahmen' | 'Ausgaben
 export type ZahlPosten = { einheit: string; objekt: string; schuldner?: string | null; monat: string; art: string; faellig?: string | null; betrag: number; bezahlt: number; zahldaten: string[] };
 export async function zahlungslistePdf(p: { objekt: string; adresse?: string; zeitraum: string; einheiten: { name: string; objekt: string; posten: ZahlPosten[] }[] }): Promise<Uint8Array> {
   const b = new Brief(await absender());
-  const heute = new Date().toISOString().slice(0, 10);
+  const heute = heuteLokal();
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const summen = (l: ZahlPosten[]) => { const soll = r2(l.reduce((a, x) => a + x.betrag, 0)), bez = r2(l.reduce((a, x) => a + x.bezahlt, 0)); return { soll, bez, offen: r2(soll - bez) }; };
   const zahler = (l: ZahlPosten[]) => [...new Set(l.map((x) => x.schuldner).filter(Boolean))].join(' / ');
@@ -670,7 +671,7 @@ export async function zahlungslistePdf(p: { objekt: string; adresse?: string; ze
 export type UmsatzZeile = { datum: string; gegenpartei?: string | null; verwendungszweck?: string | null; gebuchtAuf: string; betrag: number; stand: number; ignoriert?: boolean };
 export async function kontoumsaetzePdf(p: { objekt: string; adresse?: string; konto: string; zeitraum: string; von: string; bis: string; start: number; ende: number; zeilen: UmsatzZeile[]; hinweis?: string }): Promise<Uint8Array> {
   const b = new Brief(await absender()).neuerBrief();
-  b.berichtKopf('Kontoumsätze', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.konto, p.zeitraum, p.hinweis ?? ''], new Date().toISOString().slice(0, 10));
+  b.berichtKopf('Kontoumsätze', [[p.objekt, p.adresse].filter(Boolean).join(', '), p.konto, p.zeitraum, p.hinweis ?? ''], heuteLokal());
   // Ignorierte Umsätze haben keine Buchung: nicht bei Eingängen/Ausgängen (wie im Bestandsabgleich), sondern als eigener Posten
   const gezaehlt = p.zeilen.filter((z) => !z.ignoriert);
   const ein = gezaehlt.filter((z) => z.betrag > 0).reduce((a, z) => a + z.betrag, 0);

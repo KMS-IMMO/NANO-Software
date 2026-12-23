@@ -1086,4 +1086,8 @@ CREATE TABLE IF NOT EXISTS abrechnung_verlauf (
 );
 CREATE INDEX IF NOT EXISTS abrechnung_verlauf_jahr ON abrechnung_verlauf (objekt_id, jahr, liste, id);
 `,
+  // DATEV (Prüfung 16.12.2026): eigene DATEV-Kontonummer je Buchungskonto (vom Steuerberater, leer = NEOSS-Nummer). NEOSS-Nummern sind kein SKR03/SKR04.
+  `
+ALTER TABLE buchungskonten ADD COLUMN datev_konto TEXT;
+`,
 ];

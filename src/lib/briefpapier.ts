@@ -1,3 +1,4 @@
+import { heuteLokal } from './heute';
 import { pdfjsLaden } from './pdfjs';
 // Briefpapier: eigene Vorlage (PDF oder Bild) als Hintergrund für alle Briefe und Abrechnungen.
 // Die Vorlage wird beim Hochladen in ein A4-Bild umgewandelt (Seite 1 = erste Seite, Seite 2 = Folgeseiten)
@@ -90,7 +91,7 @@ export async function appBriefpapierSetzen() {
   const alt = Object.fromEntries((await db.select(`SELECT schluessel, wert FROM einstellungen WHERE schluessel IN (${SCHLUESSEL.map((_, i) => '$' + (i + 1)).join(',')})`, SCHLUESSEL))
     .map((r) => [r.schluessel, r.wert ?? '']));
   if (alt.briefpapier_erste && alt.briefpapier_name !== APP_NAME) {
-    const sicherung: Record<string, string> = { briefpapier_vorher_datum: new Date().toISOString().slice(0, 10) };
+    const sicherung: Record<string, string> = { briefpapier_vorher_datum: heuteLokal() };
     for (const k of SCHLUESSEL) sicherung[k.replace('briefpapier_', 'briefpapier_vorher_')] = alt[k] ?? '';
     await briefpapierSpeichern(sicherung);
   }

@@ -1,4 +1,5 @@
 // Buchhaltung: Buchungsjournal mit manueller Buchung, Buchungsregeln, Kontenübersicht (GuV) und Berichte.
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from '../components/BetragFeld';
 import { kontoWechselNachfragen } from '../logic/kontoPosten';
 import { betragZahl } from '../lib/betrag';
@@ -32,7 +33,7 @@ import { STATUS_TEXT, bankStatus, barSetzen, passendeUmsaetze, saldoDatum, verbi
 // Konten der Erhaltungsrücklage: bei einer WEG nicht in der GuV, sondern im eigenen Rücklagen-Ausweis
 const RL_KONTEN = ['1260', '1261', '1262'];
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const kontoOptions = `SELECT id AS value, nummer || ' ' || name AS label, hdl, hwl FROM buchungskonten ORDER BY nummer`;
 
@@ -279,7 +280,13 @@ export function JournalPage() {
     setREdit(null); setFehler(''); setInfo(`Rechnung ${rEdit.rechnungsnr ?? ''} geändert.`.replace('  ', ' ')); load();
   }
   async function rechnungBezahlt(r: Row) {
-    const tag = heute();
+    // Zahldatum abfragen (Vorschlag heute): Eine im Dezember bezahlte Rechnung, die erst im Januar abgehakt wird, gehört ins alte Jahr
+    const eingabe = window.prompt(`Rechnung ${r.rechnungsnr ?? ''} über ${eur(Number(r.betrag))}: An welchem Tag wurde sie bezahlt? (TT.MM.JJJJ)`.replace('  ', ' '), datum(heute()));
+    if (eingabe === null) return;
+    const m = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*$/.exec(eingabe) ?? /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(eingabe);
+    const tag = !m ? '' : m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    if (!tag || Number.isNaN(new Date(tag + 'T12:00:00').getTime())) { setInfo('Bitte das Zahldatum als TT.MM.JJJJ eingeben, z. B. 15.12.2025.'); return; }
+    if (tag > heute()) { setInfo('Das Zahldatum liegt in der Zukunft. Bitte den Tag der Zahlung eingeben.'); return; }
     const sp = (await gesperrt(r.objekt_id, tag)) ?? (await gesperrt(r.objekt_id, r.datum));   // offene Rechnung zählt bisher im Rechnungsjahr
     if (sp) { setInfo(sperrText(sp)); return; }
     await insert('buchungen', { datum: tag, betrag: -Number(r.betrag), buchungskonto_id: r.buchungskonto_id, objekt_id: r.objekt_id, einheit_id: r.einheit_id,
@@ -783,7 +790,7 @@ export function AuswertungPage() {
   // WEG: Hausgeld und Rücklagenzahlungen getrennt. Der Rücklagenanteil (laut Hausgeld-Soll) kommt aus Konto 1010 heraus
   // und erscheint mit Entnahmen und Zinsen nur im Ausweis der Erhaltungsrücklage.
   const hgSumme = Number(rows.find((r) => r.nummer === '1010')?.summe) || 0;
-  const rlZahlung = weg && rl ? Math.min(Math.max(0, hgSumme), rl.zufuehrung) : 0;
+  const rlZahlung = weg && rl ? Math.min(Math.max(0, hgSumme), rl.zufuehrungIst) : 0;
   const eigRows = rows.filter((r) => r.art === 'Eigentümer' && Math.abs(r.summe) > 0.004);
   const sEig = eigRows.reduce((a, r) => a + Number(r.summe), 0);
   // Konten ohne EÜR-Häkchen (z. B. Kaution, Geldtransit) zählen nicht als Ertrag oder Aufwand
@@ -849,12 +856,15 @@ export function AuswertungPage() {
               <tr><td>–</td><td>Bestand am {datum(rl.vorTag)}</td><td className="num">{eur(rl.anfangsbestand)}</td></tr>
               {rl.uebernahme > 0 && <tr><td>–</td><td>+ Übernahmebestand</td><td className="num">{eur(rl.uebernahme)}</td></tr>}
               <tr><td>1010</td><td>+ Rücklagenzahlungen aus dem Hausgeld</td><td className="num">{eur(rlZahlung)}</td></tr>
-              {rl.zufuehrung - rlZahlung > 0.004 && <tr><td>–</td><td>+ Rücklagenanteil laut Hausgeld noch offen</td><td className="num">{eur(rl.zufuehrung - rlZahlung)}</td></tr>}
+              {rl.zufuehrungIst - rlZahlung > 0.004 && <tr><td>–</td><td>+ weitere Rücklagenzahlungen (z. B. getrennt überwiesen)</td><td className="num">{eur(rl.zufuehrungIst - rlZahlung)}</td></tr>}
+              {rl.sonder > 0.004 && <tr><td>1260</td><td>+ Sonderzuführungen</td><td className="num">{eur(rl.sonder)}</td></tr>}
               <tr><td>1262</td><td>+ Zinsen</td><td className="num">{eur(rl.zinsen)}</td></tr>
+              {rl.soli + rl.kapest > 0.004 && <tr><td>–</td><td>− Solidaritätszuschlag und Kapitalertragsteuer</td><td className="num neg">{eur(rl.soli + rl.kapest)}</td></tr>}
               <tr><td>1261</td><td>− Entnahmen</td><td className="num neg">{eur(rl.entnahme)}</td></tr>
             </tbody>
             <tfoot><tr><td colSpan={2}>Bestand am {datum(bis)}</td><td className="num">{eur(rl.bestand)}</td></tr></tfoot>
           </table>
+          {rl.offen > 0.004 && <p className="muted small">Rücklagenanteil laut Hausgeld, den Eigentümer bis {datum(bis)} noch nicht gezahlt haben: {eur(rl.offen)} (nicht im Bestand).</p>}
           <p className="muted small">Die Rücklagenzahlungen gehören den Eigentümern und sind kein Ertrag der Bewirtschaftung. Der Rücklagenanteil wird nach dem Hausgeld je Einheit aus Konto 1010 herausgerechnet.</p>
         </>}
         {banken.length > 0 && <>

@@ -1,3 +1,4 @@
+import { heuteLokal } from '../lib/heute';
 import { betragZahl, betragText } from '../lib/betrag';
 import { MonatWahl } from '../components/MonatWahl';
 // Sollstellungen: monatlich zu zahlende Beträge (Miete, Vorauszahlungen, Hausgeld) je Einheit auflisten,
@@ -18,7 +19,7 @@ import { abweichungen, handzahlungAufPosten, handzahlungText, type Abweichung } 
 import { aufPassendenPosten, kontoKonflikte, type KontoKonflikt } from '../logic/kontoPosten';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
 
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const monatName = (m: string) => /^\d{4}-\d{2}$/.test(m) ? new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) : m;
 /** Rückfrage vor „Als bezahlt buchen“: es entsteht eine Buchung ohne Kontoumsatz (erscheint in Einnahmen & Ausgaben) */

@@ -1,5 +1,6 @@
 // Dashboard: 3D-Stadt mit dem KMS HQ in der Mitte. Über die Suche oder per Klick wird eine Liegenschaft gewählt,
 // die Kamera fährt hin und rundherum erscheinen Zahlungsübersicht, offene Aufgaben, Liegenschaftsübersicht und Termine.
+import { heuteLokal } from '../lib/heute';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, BarChart3, CheckCircle2, Building2, CalendarDays, ChevronRight, DoorOpen, ListTodo, MapPin, Search, Users, Wallet, X } from 'lucide-react';
@@ -186,7 +187,7 @@ export function DashboardPage() {
               <div className="leit-termine">{d.termine.map((t, i) => (
                 <Link key={i} to={t.ziel}>
                   <span className="leit-datum"><b>{new Date(t.datum).getDate()}</b><small>{new Date(t.datum).toLocaleDateString('de-DE', { month: 'short' })}</small></span>
-                  <span><b>{t.titel}</b><small>{t.art}{t.uhrzeit ? ` · ${t.uhrzeit} Uhr` : ''}{wahl == null && t.objekt ? ` · ${t.objekt}` : ''}{t.datum < new Date().toISOString().slice(0, 10) ? ` · überfällig seit ${datum(t.datum)}` : ''}</small></span>
+                  <span><b>{t.titel}</b><small>{t.art}{t.uhrzeit ? ` · ${t.uhrzeit} Uhr` : ''}{wahl == null && t.objekt ? ` · ${t.objekt}` : ''}{t.datum < heuteLokal() ? ` · überfällig seit ${datum(t.datum)}` : ''}</small></span>
                 </Link>))}
               </div>)}
           </section>

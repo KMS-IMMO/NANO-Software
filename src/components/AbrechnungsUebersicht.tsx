@@ -2,6 +2,7 @@
 // und zeigt die einzelnen Rechnungen und Buchungen, aus denen sich der Betrag zusammensetzt.
 // Der Verteilerschlüssel wird je Konto für das Abrechnungsjahr gewählt.
 // Beträge lassen sich hier direkt ändern, löschen und neu hinzufügen (als Buchung auf das Konto der Liegenschaft).
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { loeschen as inPapierkorb } from '../db/papierkorb';
 import { aenderungMerken, loeschenMerken, neuMerken, type ZeilenTabelle } from '../logic/rueckgaengig';
@@ -140,7 +141,7 @@ function Belege({ liste, ausgabe, kontoId, objekt, jahr, onChanged, vt, nkEinhei
   const [fuer, setFuer] = useState('');
   const [fehler, setFehler] = useState('');
   const bearbeitbar = !!onChanged;
-  const neuDatum = `${jahr}-12-31` < new Date().toISOString().slice(0, 10) ? `${jahr}-12-31` : new Date().toISOString().slice(0, 10);
+  const neuDatum = `${jahr}-12-31` < heuteLokal() ? `${jahr}-12-31` : heuteLokal();
 
   async function speichern(b: Row | null) {
     if (!e) return;

@@ -1,3 +1,4 @@
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { betragZahl } from '../lib/betrag';
 import { MonatWahl } from './MonatWahl';
@@ -12,7 +13,7 @@ import { ibanFehler, kautionHinweis, ortZurPlz, plzFehler } from '../lib/pruefen
 import { DatumFeld } from './DatumFeld';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 
 type Daten = Record<string, string>;
 

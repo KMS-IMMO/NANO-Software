@@ -67,7 +67,7 @@ export async function vorschlagBerechnen(objektId: number, jahr: number, plan: R
   // Ist der letzten drei Jahre
   const ist: Record<number, Record<number, number>> = {};
   for (const j of [jahr - 3, jahr - 2, jahr - 1]) {
-    for (const p of await kostenErmitteln(objektId, j, false)) (ist[p.konto_id] ??= {})[j] = p.betrag;
+    for (const p of await kostenErmitteln(objektId, j, false, { nurBezahlt: true })) (ist[p.konto_id] ??= {})[j] = p.betrag;
   }
   const ids = new Set<number>([...Object.keys(ist).map(Number), ...Object.entries(plan).filter(([, v]) => v).map(([k]) => Number(k))]);
   const zeilen: VorschlagZeile[] = [];
@@ -100,10 +100,14 @@ export async function vorschlagBerechnen(objektId: number, jahr: number, plan: R
   // Ergebnis der letzten Abrechnung: Kosten gegen Vorschüsse (ohne Rücklage)
   const istVorjahr = Object.values(ist).reduce((s, x) => s + (x[jahr - 1] ?? 0), 0);
   const hg = await db.select(`SELECT COALESCE(SUM(s.betrag), 0) AS soll FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
-    WHERE e.objekt_id = $1 AND s.art IN ('Hausgeld') AND substr(s.monat, 1, 4) = $2`, [objektId, String(jahr - 1)]);
+    WHERE e.objekt_id = $1 AND s.art IN ('Hausgeld', 'Rücklage') AND substr(s.monat, 1, 4) = $2`, [objektId, String(jahr - 1)]);
   const hgRl = (await db.select(`SELECT COALESCE(SUM(h.davon_ruecklage), 0) * 12 AS rl FROM hausgeld h JOIN einheiten e ON e.id = h.einheit_id
     WHERE e.objekt_id = $1 AND h.gueltig_ab = (SELECT MAX(y.gueltig_ab) FROM hausgeld y WHERE y.einheit_id = h.einheit_id AND y.gueltig_ab <= $2)`, [objektId, `${jahr - 1}-12-31`]))[0]?.rl ?? 0;
-  const vorschuss = Number(hg[0]?.soll ?? 0) - Number(hgRl);
+  // Rücklagenanteil der gestellten Hausgeld-Posten des Vorjahres (bei getrennter Überweisung steckt er im Posten „Rücklage“, oben schon mitgezählt)
+  const rlVorjahr = Number((await db.select(`SELECT COALESCE(SUM(h.davon_ruecklage), 0) AS x FROM sollstellungen s
+      JOIN hausgeld h ON h.id = (SELECT h2.id FROM hausgeld h2 WHERE h2.einheit_id = s.einheit_id AND h2.gueltig_ab <= s.monat || '-01' ORDER BY h2.gueltig_ab DESC LIMIT 1)
+      JOIN einheiten e ON e.id = s.einheit_id WHERE s.art = 'Hausgeld' AND e.objekt_id = $1 AND substr(s.monat, 1, 4) = $2`, [objektId, String(jahr - 1)]))[0]?.x ?? 0);
+  const vorschuss = Number(hg[0]?.soll ?? 0) - rlVorjahr;
   // Ohne Planwert gilt die Rücklage aus dem aktuellen Hausgeld als bisheriger Betrag
   const rlBisher = (rlKonto ? plan[rlKonto.id] : 0) || r2(Number(hgRl));
   const spitzeVorjahr = Number(hg[0]?.soll ?? 0) > 0 ? r2(istVorjahr - vorschuss) : null;

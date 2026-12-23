@@ -1,5 +1,6 @@
 // Buchen-Fenster: Konto auf Karteikarten durchblättern (oder suchen), dann Einheiten, Buchungsjahr, Rechnungsnummer (wenn das Konto sie verlangt) und § 35a.
 // Wird für Bankumsätze (Betrag und Datum stehen fest) und für freie Einnahmen und Ausgaben benutzt.
+import { heuteLokal } from '../lib/heute';
 import { BetragFeld } from './BetragFeld';
 import { betragZahl, betragText } from '../lib/betrag';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as KE, type PointerEvent as PE } from 'react';
@@ -17,7 +18,7 @@ import { KontoKarten } from './KontoBlaetter';
 
 const zahl = (s: string) => betragZahl(s) ?? 0;
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 
 /** Teil einer Splittbuchung: Konto, Betrag, eigener Text und § 35a-Anteil */
 type Teil = { konto: number | null; betrag: string; text: string; a35: string };

@@ -30,6 +30,13 @@ export async function sperreVorhanden(umsatzIds: number[]): Promise<string | nul
   return null;
 }
 
+/** SQL-Bedingung: Posten `a` gehört einem Miteigentümer derselben Einheit wie die Person $1 (gleichzeitig Eigentümer, z. B. Ehepaar je 50 %).
+ *  Das Hausgeld wird nur beim ersten Miteigentümer gefordert; zahlt der andere, gehört die Zahlung trotzdem auf diese Posten. */
+export const MITEIGENTUM = (a: string) => `(${a}.vertrag_id IS NULL AND ${a}.art IN ('Hausgeld', 'Rücklage', 'WEG-Abrechnung', 'Mahngebühr') AND EXISTS (
+  SELECT 1 FROM eigentum e1 JOIN eigentum e2 ON e2.einheit_id = e1.einheit_id AND e2.person_id <> e1.person_id
+  WHERE e1.person_id = $1 AND e2.person_id = ${a}.person_id AND e1.einheit_id = ${a}.einheit_id
+    AND (e1.von IS NULL OR e2.bis IS NULL OR e1.von <= e2.bis) AND (e2.von IS NULL OR e1.bis IS NULL OR e2.von <= e1.bis)))`;
+
 const bankObjekt = async (u: Row): Promise<number | null> =>
   (await db.select('SELECT objekt_id FROM bankkonten WHERE id = $1', [u.bankkonto_id]))[0]?.objekt_id ?? null;
 
@@ -407,7 +414,7 @@ export async function hausgeldZiel(u: Row, personId: number, einheitId?: number)
   for (const [arten, nummer, art] of [["'Hausgeld', 'Rücklage'", '1010', 'Hausgeld'], ["'Kaltmiete', 'NK', 'HK', 'USt'", '1000', 'Miete']] as const) {
     const s = await db.select(`SELECT s.einheit_id, SUM(s.betrag - COALESCE((SELECT SUM(b.betrag) FROM buchungen b WHERE b.sollstellung_id = s.id), 0)) AS offen
       FROM sollstellungen s JOIN einheiten e ON e.id = s.einheit_id
-      WHERE s.person_id = $1 AND s.art IN (${arten}) ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''}
+      WHERE (s.person_id = $1 OR (${art === 'Hausgeld' ? MITEIGENTUM('s') : '0'})) AND s.art IN (${arten}) ${objekt ? 'AND e.objekt_id = ' + Number(objekt) : ''}
       ${einheitId ? 'AND s.einheit_id = ' + Math.trunc(Number(einheitId)) : ''} GROUP BY s.einheit_id`, [personId]);
     if (!s.length) continue;
     const k = (await db.select('SELECT id FROM buchungskonten WHERE nummer = $1', [nummer]))[0];
@@ -430,7 +437,7 @@ export async function zuordnenPerson(u: Row, personId: number, einheitId?: numbe
     const on = (await db.select('SELECT name FROM objekte WHERE id = $1', [objekt]))[0]?.name;
     throw new Error(`${n || 'Diese Person'} ist in ${on || 'dieser Liegenschaft'} weder Eigentümer noch Mieter. Bitte den richtigen Zahler wählen.`);
   }
-  let ops = (await db.select(`SELECT * FROM (${OP_SQL}) WHERE person_id = $1 AND betrag - bezahlt > 0.005 ORDER BY faellig, einheit_lfd, id`, [personId]))
+  let ops = (await db.select(`SELECT * FROM (${OP_SQL}) x WHERE (person_id = $1 OR ${MITEIGENTUM('x')}) AND betrag - bezahlt > 0.005 ORDER BY faellig, einheit_lfd, id`, [personId]))
     .filter((o) => !objekt || o.objekt_id === objekt);
   const offen = (o: Row) => Math.round((o.betrag - o.bezahlt) * 100) / 100;
   const betragU = Math.round(u.betrag * 100) / 100;

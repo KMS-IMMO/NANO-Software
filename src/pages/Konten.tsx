@@ -47,6 +47,7 @@ export function KontenPage() {
         { key: 'hwl', label: 'HWL', type: 'checkbox', format: haken },
         { key: 'hbg', label: 'Minijob § 35a Abs. 1', type: 'checkbox', format: haken, hideInTable: true },
         { key: 'rechnung_pflicht', label: 'Rechnungs-Nr. Pflicht', type: 'checkbox', format: haken },
+        { key: 'datev_konto', label: 'DATEV-Konto', hinweis: () => 'Kontonummer beim Steuerberater (SKR03/SKR04). Leer = NEOSS-Nummer, dann warnt der DATEV-Export.' },
         { key: 'schluessel', label: 'Schlüssel (Vorschlag)', type: 'select', options: SCHLUESSEL },
       ]}
       listSql="SELECT * FROM buchungskonten ORDER BY nummer"

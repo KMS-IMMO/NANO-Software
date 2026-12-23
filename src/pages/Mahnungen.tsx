@@ -1,4 +1,5 @@
 // Mahnwesen: Zahlungserinnerung, 1. Mahnung, 2. Mahnung als PDF mit einstellbaren Gebühren.
+import { heuteLokal } from '../lib/heute';
 import { useEffect, useState } from 'react';
 import { db, insert, type Row } from '../db';
 import { useObjektKontext } from '../logic/objektKontext';
@@ -16,7 +17,7 @@ export const MIETE_GEBUEHR_MAX = 2.5;
 export const GEBUEHR_HINWEIS = 'Mieter: Verlangt werden darf nur der tatsächliche Aufwand eines Mahnschreibens (Porto, Material), keine Pauschale für Arbeitszeit. '
   + 'Gerichte erkennen meist 1 bis 2,50 € an, NEOSS setzt bei Mietern deshalb höchstens 2,50 € je Mahnung an. '
   + 'Eigentümer (WEG): Mahngebühren dürfen nur verlangt werden, wenn die Gemeinschaft sie beschlossen hat.';
-const heute = () => new Date().toISOString().slice(0, 10);
+const heute = () => heuteLokal();
 const plusTage = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 interface Fall { key: string; person_id: number; einheit_id: number; schuldner: string; objekt: string; objekt_id: number; einheit: string;

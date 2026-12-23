@@ -80,7 +80,7 @@ export async function kontoentwicklung(objekt: number, jahr: number): Promise<Ko
   // Überschuss wie in der Eigentümerabrechnung
   const ein = Number((await db.select(`SELECT COALESCE(SUM(b.betrag), 0) AS s FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id
     WHERE b.objekt_id = $1 AND k.art = 'Einnahme' AND COALESCE(k.euer, 1) = 1 AND ${BJ('b')} = CAST($2 AS INTEGER)`, [objekt, String(jahr)]))[0]?.s ?? 0);
-  const pos = (await kostenErmitteln(objekt, jahr, false)).filter((p) => p.euer);
+  const pos = (await kostenErmitteln(objekt, jahr, false, { nurBezahlt: true })).filter((p) => p.euer);
   const kosten = r2(pos.reduce((a, p) => a + p.betrag, 0));
   const eigentuemer = r2(Number((await db.select(`SELECT COALESCE(SUM(b.betrag), 0) AS s FROM buchungen b JOIN buchungskonten k ON k.id = b.buchungskonto_id
     WHERE b.objekt_id = $1 AND k.art = 'Eigentümer' AND ${BJ('b')} = CAST($2 AS INTEGER)`, [objekt, String(jahr)]))[0]?.s ?? 0));
@@ -131,10 +131,10 @@ export async function kontoentwicklung(objekt: number, jahr: number): Promise<Ko
     }
   }
 
-  // Ausgaben ohne Buchung: Rechnungen ohne Zahlung und angepasste Beträge (kostenErmitteln zählt sie, das Konto bewegen sie nicht)
+  // Ausgaben ohne Buchung: als bezahlt eingetragene Rechnungen ohne Buchung und angepasste Beträge (kostenErmitteln zählt sie, das Konto bewegen sie nicht)
   const rech = await db.select(`SELECT r.id, r.datum, r.betrag, COALESCE(r.rechnungsnr, '') AS nr, COALESCE(f.name, '') AS firma, COALESCE(k.nummer || ' ' || k.name, '') AS konto
     FROM rechnungen r JOIN buchungskonten k ON k.id = r.buchungskonto_id LEFT JOIN firmen f ON f.id = r.firma_id
-    WHERE r.objekt_id = $1 AND COALESCE(r.bezahlt_am, r.datum) BETWEEN $2 AND $3 AND k.art IN ('Aufwand', 'Ertrag') AND COALESCE(k.euer, 1) = 1
+    WHERE r.objekt_id = $1 AND r.bezahlt_am BETWEEN $2 AND $3 AND k.art IN ('Aufwand', 'Ertrag') AND COALESCE(k.euer, 1) = 1
       AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.rechnung_id = r.id) ORDER BY r.datum, r.id`, [objekt, von, bis]);
   for (const r of rech) add('rechnungen', Number(r.betrag), { id: Number(r.id), datum: String(r.datum), betrag: Number(r.betrag), text: [r.firma, r.nr ? `Nr. ${r.nr}` : ''].filter(Boolean).join(' · '), konto: r.konto, einheit: '' });
   const kostenBuch = -buch.filter((b) => Number(b.im_r) === 1 && (b.konto_art === 'Aufwand' || b.konto_art === 'Ertrag')).reduce((a, b) => a + Number(b.betrag), 0);
