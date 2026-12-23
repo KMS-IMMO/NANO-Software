@@ -4,6 +4,7 @@
 import { abgleichPruefungen, kontoabgleich } from './kontoabgleich';
 import { db, sicherheit, type Row } from '../db';
 import { BJ } from './buchung';
+import { vorauszahlungenOeffnenSql } from './nkOffen';
 
 export type AbschlussArt = 'WEG' | 'Nebenkosten';
 export const ABSCHLUSS_TEXT: Record<AbschlussArt, string> = { WEG: 'Hausgeldabrechnung', Nebenkosten: 'Nebenkostenabrechnung' };
@@ -60,6 +61,7 @@ export async function abschluesseListe(objekt: number, art: AbschlussArt): Promi
  * - geht nur für den jüngsten Abschluss der Liegenschaft
  * - vorher automatische Datensicherung (in der Desktop-App)
  * - noch nicht bezahlte offene Posten aus „Ergebnis buchen“ werden entfernt, bezahlte bleiben stehen
+ * - Nebenkosten: in die Abrechnung übernommene, nicht gezahlte Vorauszahlungen werden wieder offen (alter Betrag)
  * - der Abschluss bleibt als „Gelöscht“ mit Datum und Grund im Änderungsprotokoll nachvollziehbar
  */
 export async function abschlussLoeschen(objekt: number, jahr: number, art: AbschlussArt, grund = ''): Promise<{ sicherung: string | null; posten: number; bezahlt: number }> {
@@ -76,6 +78,7 @@ export async function abschlussLoeschen(objekt: number, jahr: number, art: Absch
   const sql = `BEGIN;
     DELETE FROM sollstellungen WHERE id IN (SELECT s.id FROM sollstellungen s WHERE ${w} AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = s.id));
     ${art === 'Nebenkosten' ? `DELETE FROM abrechnungen WHERE objekt_id = ${o} AND art = 'Nebenkosten' AND jahr = ${j} AND status = 'Gebucht';` : ''}
+    ${art === 'Nebenkosten' ? vorauszahlungenOeffnenSql(o, j) : ''}
     UPDATE abrechnungen SET status = 'Gelöscht', aufhebung_grund = '${esc(g)}', aufgehoben_am = '${heute}' WHERE objekt_id = ${o} AND jahr = ${j} AND art = '${art}' AND status = 'Abgeschlossen';
     COMMIT;`;
   try { await db.execute(sql); }
@@ -119,7 +122,8 @@ export async function abrechnungsjahrLoeschen(objekt: number, jahr: number, art:
   const sql = `BEGIN;
     DELETE FROM sollstellungen WHERE id IN (SELECT s.id FROM sollstellungen s WHERE ${w} AND NOT EXISTS (SELECT 1 FROM buchungen b WHERE b.sollstellung_id = s.id));
     DELETE FROM abrechnungen WHERE objekt_id = ${o} AND jahr = ${j} AND art = '${art}' AND status <> 'Abgeschlossen';
-    ${art === 'WEG' ? `DELETE FROM abrechnung_ruecklage WHERE objekt_id = ${o} AND jahr = ${j};` : `DELETE FROM nk_kosten WHERE objekt_id = ${o} AND jahr = ${j};`}
+    ${art === 'WEG' ? `DELETE FROM abrechnung_ruecklage WHERE objekt_id = ${o} AND jahr = ${j};` : `DELETE FROM nk_kosten WHERE objekt_id = ${o} AND jahr = ${j};
+    ${vorauszahlungenOeffnenSql(o, j)}`}
     ${gemeinsam ? `DELETE FROM verbrauch WHERE jahr = ${j} AND einheit_id IN ${ein};
     DELETE FROM heizkosten_ergebnisse WHERE jahr = ${j} AND einheit_id IN ${ein};
     DELETE FROM zaehlerstaende WHERE jahr = ${j} AND einheit_id IN ${ein};

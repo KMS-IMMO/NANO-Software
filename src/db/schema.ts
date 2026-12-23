@@ -1086,4 +1086,11 @@ CREATE TABLE IF NOT EXISTS abrechnung_verlauf (
 );
 CREATE INDEX IF NOT EXISTS abrechnung_verlauf_jahr ON abrechnung_verlauf (objekt_id, jahr, liste, id);
 `,
+  // Nicht gezahlte NK-/HK-Vorauszahlungen (Wunsch 16.12.2026): stecken schon in der Nachzahlung der Nebenkostenabrechnung.
+  // Beim Buchen der Abrechnung wird der offene Rest des Postens geschlossen (betrag = gezahlt), damit er nicht zusätzlich gemahnt wird.
+  // abgerechnet = z. B. '2025-NK', betrag_vorher = ursprünglicher Betrag (für Anzeige und zum Wiederöffnen beim Löschen des Abschlusses).
+  `
+ALTER TABLE sollstellungen ADD COLUMN abgerechnet TEXT;
+ALTER TABLE sollstellungen ADD COLUMN betrag_vorher REAL;
+`,
 ];
