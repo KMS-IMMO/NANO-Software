@@ -2,7 +2,8 @@
 // Gesendet wird über Outlook (Microsoft 365); die Mail landet in „Gesendete Elemente“ und auf Wunsch in der Akte.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FolderOpen, Paperclip, Search, Send, Users, X } from 'lucide-react';
+import { ArrowDown, FolderOpen, MailCheck, Paperclip, PenLine, Search, Send, TriangleAlert, Truck, Users, X } from 'lucide-react';
+import { MailEditor, textZuHtml } from './MailEditor';
 import { db, type Row } from '../db';
 import {
   adressen, adressVorschlaege, fuellen, GRENZE, neossDokumente, postfaecher, senden, signatur, status, vorlagen, zuordnen, zurAkte,
@@ -38,6 +39,10 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
   const [bccZeigen, setBccZeigen] = useState(!!start.bcc);
   const [neossWahl, setNeossWahl] = useState(false);
   const [hinweis, setHinweis] = useState('');
+  const [editorStand, setEditorStand] = useState(0);
+  const [startHtml, setStartHtml] = useState(() => start.html ?? textZuHtml(start.text ?? ''));
+  /** Text neu ins Textfeld setzen (Vorlage) */
+  const textSetzen = (t: string) => { setStartHtml(textZuHtml(t)); setEditorStand((n) => n + 1); };
 
   useEffect(() => {
     (async () => {
@@ -49,7 +54,8 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
       setSig(await signatur().catch(() => ''));
       const w = { ...(start.werte ?? {}), Sachbearbeiter: start.werte?.Sachbearbeiter || k?.name || '' };
       const t = v.find((x) => x.name === start.vorlage);
-      if (t) setE((x) => ({ ...x, betreff: x.betreff || fuellen(t.betreff ?? '', w), text: x.text || fuellen(t.text ?? '', w) }));
+      if (t && !start.text) { const tx = fuellen(t.text ?? '', w); setE((x) => ({ ...x, betreff: x.betreff || fuellen(t.betreff ?? '', w), text: tx, html: textZuHtml(tx) })); textSetzen(tx); }
+      else if (t) setE((x) => ({ ...x, betreff: x.betreff || fuellen(t.betreff ?? '', w) }));
     })();
   }, []);
 
@@ -69,7 +75,9 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
     const t = vl.find((x) => x.name === name);
     if (!t) return;
     const w = { ...(start.werte ?? {}), Sachbearbeiter: start.werte?.Sachbearbeiter || konto?.name || '' };
-    setE({ ...e, betreff: fuellen(t.betreff ?? '', w), text: fuellen(t.text ?? '', w) });
+    const tx = fuellen(t.text ?? '', w);
+    setE({ ...e, betreff: fuellen(t.betreff ?? '', w), text: tx, html: textZuHtml(tx) });
+    textSetzen(tx);
   }
 
   async function dateienDazu(f: FileList | null) {
@@ -89,7 +97,9 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
     if (groesse > GRENZE) { setFehler('Die Anhänge sind zusammen größer als 3 MB.'); return; }
     setBusy(nurEntwurf ? 'entwurf' : 'senden');
     try {
-      const mitText = { ...e, text: mitSig && sig.trim() ? `${e.text.replace(/\s+$/, '')}\n\n${sig}` : e.text };
+      const html = e.html ?? textZuHtml(e.text);
+      const mitText = { ...e, text: mitSig && sig.trim() ? `${e.text.replace(/\s+$/, '')}\n\n${sig}` : e.text,
+        html: mitSig && sig.trim() ? `${html}<br><br><div class="neoss-signatur">${textZuHtml(sig)}</div>` : html };
       const r = await senden(mitText, nurEntwurf);
       const box = boxen.find((b) => b.adresse === e.postfach);
       let info = nurEntwurf ? 'Als Entwurf in Outlook abgelegt.' : 'Gesendet.';
@@ -131,9 +141,19 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
           {e.modus === 'neu' && vl.length > 0 && <label><span>Vorlage</span>
             <select value={vorlage} onChange={(x) => vorlageSetzen(x.target.value)}><option value="">– ohne Vorlage –</option>{vl.map((v) => <option key={v.id} value={v.name}>{v.name}</option>)}</select></label>}
         </div>
-        <textarea className="mail-text" rows={12} value={e.text} onChange={(x) => setE({ ...e, text: x.target.value })} placeholder="Text der E-Mail" />
-        {sig.trim() && <div className={'mail-sig' + (mitSig ? '' : ' aus')}>
-          <label className="inline small"><input type="checkbox" checked={mitSig} onChange={(x) => setMitSig(x.target.checked)} />Signatur anfügen</label>
+        <div className="mail-optionen" role="group" aria-label="Optionen">
+          <button type="button" className={'mo' + (e.wichtigkeit === 'high' ? ' an' : '')} aria-pressed={e.wichtigkeit === 'high'} title="Hohe Wichtigkeit"
+            onClick={() => setE({ ...e, wichtigkeit: e.wichtigkeit === 'high' ? 'normal' : 'high' })}><TriangleAlert size={14} />Wichtig</button>
+          <button type="button" className={'mo' + (e.wichtigkeit === 'low' ? ' an' : '')} aria-pressed={e.wichtigkeit === 'low'} title="Niedrige Wichtigkeit"
+            onClick={() => setE({ ...e, wichtigkeit: e.wichtigkeit === 'low' ? 'normal' : 'low' })}><ArrowDown size={14} />Niedrig</button>
+          <button type="button" className={'mo' + (e.lesebestaetigung ? ' an' : '')} aria-pressed={!!e.lesebestaetigung} title="Lesebestätigung anfordern"
+            onClick={() => setE({ ...e, lesebestaetigung: !e.lesebestaetigung })}><MailCheck size={14} />Lesebestätigung</button>
+          <button type="button" className={'mo' + (e.zustellbestaetigung ? ' an' : '')} aria-pressed={!!e.zustellbestaetigung} title="Übermittlungsbestätigung anfordern"
+            onClick={() => setE({ ...e, zustellbestaetigung: !e.zustellbestaetigung })}><Truck size={14} />Übermittlungsbestätigung</button>
+          {sig.trim() && <button type="button" className={'mo' + (mitSig ? ' an' : '')} aria-pressed={mitSig} title="Signatur anfügen" onClick={() => setMitSig(!mitSig)}><PenLine size={14} />Signatur</button>}
+        </div>
+        <MailEditor html={startHtml} schluessel={editorStand} onChange={(h, t) => setE((x) => ({ ...x, html: h, text: t }))} />
+        {sig.trim() && mitSig && <div className="mail-sig">
           {mitSig && <pre>{sig}</pre>}</div>}
         {(e.modus === 'antworten' || e.modus === 'allen' || e.modus === 'weiterleiten') && <p className="muted small">Die ursprüngliche Mail wird wie in Outlook unten angehängt.</p>}
         <div className="mail-anhaenge">

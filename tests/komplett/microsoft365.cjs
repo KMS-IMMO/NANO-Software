@@ -87,7 +87,7 @@ const { chromium } = require('playwright');
     await p.selectOption('.mail-felder label:has-text("Von") select', 'me');
     await p.fill('.mail-felder label:has-text("An") input', 'Anna Schmidt <schmidt@example.de>');
     await p.selectOption('.mail-felder label:has-text("Vorlage") select', 'Allgemeiner Brief'); await warte(900);
-    const txt = await p.inputValue('.mail-text');
+    const txt = await p.locator('.mail-text').innerText();
     ok('Vorlage wird eingesetzt (Sachbearbeiter ausgefüllt)', /Muster Verwalter/.test(txt) && /KMS Immobilienverwaltung/.test(txt), txt);
     ok('Empfängerin wird der Akte zugeordnet', /In der Akte von\s*Anna Schmidt/.test(await p.locator('.mail-fuss').innerText()));
     await p.fill('.mail-felder label:has-text("Betreff") input', 'Termin für den Handwerker');
@@ -158,7 +158,7 @@ const { chromium } = require('playwright');
     await p.evaluate(async () => { const { db } = await import('/src/db/index.ts'); await db.execute(`INSERT INTO mahnungen (objekt_id, einheit_id, person_id, schuldner, stufe, datum, frist, betrag, gebuehr, posten) VALUES (1, 1, 2, 'Anna Schmidt', 2, date('now'), date('now', '+14 days'), 812.5, 5, '')`); });
     await p.goto('http://localhost:5179/#/mahnungen'); await warte(1800);
     await p.click('button:has-text("Als E-Mail") >> nth=0'); await warte(1200);
-    const mt = await p.inputValue('.mail-text'), mb = await p.inputValue('.mail-felder label:has-text("Betreff") input'), man = await p.inputValue('.mail-felder label:has-text("An") input');
+    const mt = await p.locator('.mail-text').innerText(), mb = await p.inputValue('.mail-felder label:has-text("Betreff") input'), man = await p.inputValue('.mail-felder label:has-text("An") input');
     ok('Mahnung als E-Mail: Vorlage mit Betrag, Stufe und Anrede', /Sehr geehrte Frau Schmidt/.test(mt) && /817,50/.test(mt) && /1\. Mahnung/.test(mt) && /^1\. Mahnung: Lindenstraße 12/.test(mb) && /schmidt@example\.de/.test(man), `${mb} | ${mt.slice(0, 160)}`);
     await p.click('.mail-fenster button:has-text("Abbrechen")'); await warte(300);
 
@@ -214,6 +214,29 @@ const { chromium } = require('playwright');
     await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
     const ges = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Test Anhang'); return x ? (await m.mail('me', x.id)).body.content + '|' + x.hasAttachments : ''; });
     ok('Gesendet mit Signatur und Anhang', /Testverwalter/.test(ges) && /\|true$/.test(ges), ges);
+
+    // Schreiben wie in Outlook: Fett, Kursiv, Liste, Wichtigkeit; Lesebereich: Kennzeichnen, Archivieren
+    await p.goto('http://localhost:5179/#/postfach'); await warte(2000);
+    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('schmidt@example.de; ');
+    await p.fill('.mail-felder label:has-text("Betreff") input', 'Formatiert');
+    await p.click('.me-feld'); await p.keyboard.type('Normal ');
+    await p.click('.me-k[title^="Fett"]'); await p.keyboard.type('fett'); await p.click('.me-k[title^="Fett"]');
+    await p.keyboard.type(' und '); await p.click('.me-k[title^="Kursiv"]'); await p.keyboard.type('kursiv'); await p.click('.me-k[title^="Kursiv"]');
+    await p.keyboard.press('Enter'); await p.click('.me-k[title="Aufzählung"]'); await p.keyboard.type('Punkt eins');
+    await p.click('.mail-optionen button:has-text("Wichtig")');
+    await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
+    const fm = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Formatiert'); return x ? { imp: x.importance, html: await m.mailHtml('me', x.id) } : null; });
+    ok('Gesendet als HTML mit Fett, Kursiv und Liste', !!fm && /(<b>|font-weight)/.test(fm.html) && /(<i>|italic)/.test(fm.html) && /<ul/.test(fm.html), JSON.stringify(fm)?.slice(0, 300));
+    ok('Hohe Wichtigkeit wird mitgesendet', fm?.imp === 'high', fm?.imp);
+    await p.click('.ol-f:has-text("Posteingang")'); await warte(1000);
+    await p.click('.ol-m:has-text("Frage zur Hausgeldabrechnung")'); await warte(900);
+    await p.click('.ol-aktionen button:has-text("Kennzeichnen")'); await warte(500);
+    ok('Kennzeichnen setzt die Fahne in der Liste', await p.locator('.ol-m.an .ol-fahne').count() === 1);
+    await p.click('.ol-aktionen button:has-text("Archivieren")'); await warte(700);
+    ok('Archivieren nimmt die Mail aus dem Posteingang', await p.locator('.ol-m:has-text("Frage zur Hausgeldabrechnung")').count() === 0);
+    await p.click('.ol-f:has-text("Archiv")'); await warte(900);
+    ok('… und legt sie ins Archiv', await p.locator('.ol-m:has-text("Frage zur Hausgeldabrechnung")').count() === 1);
 
     // Nicht verbunden: Postfach zeigt den Weg zur Anmeldung
     await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.abmelden(); });

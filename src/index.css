@@ -1406,7 +1406,7 @@ table.list.kompakt td, table.list.kompakt th { padding-top: 6px; padding-bottom:
 .ol-text, .sv-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; line-height: 1.65; margin: 0; }
 .mail-datei { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 13px; background: var(--head); flex-wrap: wrap; }
 .mail-pdf { background: #c0392b; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 4px; }
-.mail-fenster { width: 820px; }
+.mail-fenster { width: 900px; }
 .mail-felder { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .mail-felder label { display: grid; grid-template-columns: 80px 1fr; gap: 10px; align-items: center; }
 .mail-felder label span { color: var(--muted); font-size: 13px; }
@@ -1898,3 +1898,37 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .rueckgaengig button small { font-size: 11.5px; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; }
 .rueckgaengig button:disabled { opacity: .45; cursor: default; }
 .rueckgaengig-meldung { font-size: 13px; color: var(--text); padding: 0 6px; }
+
+/* Schreibfenster wie Outlook: Format-Leiste und Optionen */
+.me { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: visible; }
+.me-leiste { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 5px 6px; border-bottom: 1px solid var(--line); background: var(--head); border-radius: 12px 12px 0 0; }
+.me-k { display: inline-grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text); box-shadow: none; }
+.me-k:hover { background: var(--accent-soft); }
+.me-k.an { background: var(--accent-soft); color: var(--accent-dark); box-shadow: inset 0 0 0 1px var(--accent); }
+.me-tr { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.me-leiste select { height: 28px; padding: 0 6px; font-size: 12.5px; border-radius: 6px; width: auto; }
+.me-schrift { min-width: 128px; } .me-groesse { min-width: 66px; }
+.me-menue { position: relative; display: inline-flex; }
+.me-pop { position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; }
+.me-farben { display: grid; grid-template-columns: repeat(5, 22px); gap: 5px; }
+.me-farben button { width: 22px; height: 22px; padding: 0; border-radius: 5px; border: 1px solid rgba(0,0,0,.15); }
+.me-farben button.ohne { background: linear-gradient(135deg, #fff 45%, #c0392b 47%, #c0392b 53%, #fff 55%) !important; }
+.me-link { display: flex; gap: 6px; width: 340px; } .me-link input { flex: 1; }
+.me-tabellen { display: flex; flex-direction: column; min-width: 170px; } .me-tabellen button { border: 0; background: transparent; text-align: left; border-radius: 6px; padding: 5px 8px; } .me-tabellen button:hover { background: var(--accent-soft); }
+.me-feld { min-height: 240px; max-height: 46vh; overflow-y: auto; padding: 12px 14px; outline: none; border: 0 !important; border-radius: 0 0 12px 12px; background: #fff; color: #111; font: 11pt/1.55 Aptos, Calibri, Arial, sans-serif; }
+.me-feld.leer::before { content: attr(data-platzhalter); color: #999; pointer-events: none; position: absolute; }
+.me-feld img { max-width: 100%; } .me-feld table td { border: 1px solid #bbb; padding: 4px 8px; } .me-feld ul, .me-feld ol { padding-left: 28px; margin: 4px 0; }
+.me-feld blockquote { margin: 0 0 0 28px; } .me-feld a { color: #0b5cad; }
+.me-meldung { margin: 6px; }
+.mail-optionen { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.mail-optionen .mo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+.mail-optionen .mo.an { background: var(--accent-soft); color: var(--accent-dark); border-color: var(--accent); }
+.ol-m .betr-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.ol-fahne { color: #c0392b; flex: none; } .ol-fahne-an { color: #c0392b; }
+.ol-wichtig { display: flex; gap: 6px; align-items: center; background: #fdecea; color: var(--neg); border-radius: 8px; padding: 6px 10px; font-size: 13px; margin: 0 0 10px; }
+.mail-druck { display: none; }
+@media print {
+  body.druckt-mail > *:not(.mail-druck) { display: none !important; }
+  body.druckt-mail { background: #fff !important; }
+  body.druckt-mail .mail-druck { display: block; padding: 10mm; }
+}

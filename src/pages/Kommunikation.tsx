@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Archive, ChevronDown, ChevronRight, FileText, Folder, FolderInput, Forward, Inbox, Mail as MailIcon, MailOpen, Paperclip, Pencil, Plus, RefreshCw,
-  Reply, ReplyAll, Search, Send, Trash2, TriangleAlert, Unplug,
+  Reply, ReplyAll, Search, Send, Trash2, TriangleAlert, Unplug, Flag, Printer, ArrowDown,
 } from 'lucide-react';
 import { db, type Row } from '../db';
 import {
-  abgelegt, abmelden, adrText, anhaenge, anhangLaden, anmelden, antwortenAblegen, basis, einstellung, endgueltigLoeschen, freigegebene, gelesen, graph,
+  abgelegt, abmelden, adrText, archivieren, escHtml, kennzeichnen, anhaenge, anhangLaden, anmelden, antwortenAblegen, basis, einstellung, endgueltigLoeschen, freigegebene, gelesen, graph,
   htmlSicher, istDemo, kalenderAbgleich, mail as mailLaden, mailHtml, mails as mailsLaden, MS_EVENT, ordner as ordnerLaden, postfaecher, PLATZHALTER, setzeEinstellung, status,
   unterordner, verschieben, zuordnen, zurAkte, type Anhang, type Konto, type Mail, type Ordner, type Postfach, type Zuordnung,
 } from '../logic/ms365';
@@ -218,6 +218,40 @@ export function PostfachPage() {
       setInfo(`Nach „${o.displayName}“ verschoben.`);
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
   }
+  async function fahne() {
+    if (!voll || !wahl) return;
+    const an = voll.flag?.flagStatus !== 'flagged';
+    try {
+      await kennzeichnen(wahl.postfach, voll.id, an);
+      const f = { flagStatus: an ? 'flagged' as const : 'notFlagged' as const };
+      setVoll({ ...voll, flag: f }); setListe((l) => l.map((x) => (x.id === voll.id ? { ...x, flag: f } : x)));
+    } catch (e: any) { setFehler(String(e?.message ?? e)); }
+  }
+  async function archiv() {
+    if (!voll || !wahl) return;
+    try {
+      await archivieren(wahl.postfach, voll.id);
+      setListe((l) => l.filter((m) => m.id !== voll.id)); setVoll(null); setAktiv(null); setInfo('Nach „Archiv“ verschoben.');
+    } catch (e: any) { setFehler(String(e?.message ?? e)); }
+  }
+  function drucken() {
+    if (!voll) return;
+    const kopf = `<h2 style="margin:0 0 6px;font:600 18px Arial,sans-serif">${escHtml(voll.subject || '(ohne Betreff)')}</h2>
+      <div style="font:12px Arial,sans-serif;color:#444;margin-bottom:14px;border-bottom:1px solid #ccc;padding-bottom:8px">
+      <b>Von:</b> ${escHtml(adrText(voll.from))}<br><b>An:</b> ${escHtml((voll.toRecipients ?? []).map(adrText).join('; '))}
+      ${voll.ccRecipients?.length ? `<br><b>Cc:</b> ${escHtml(voll.ccRecipients.map(adrText).join('; '))}` : ''}
+      <br><b>Gesendet:</b> ${escHtml(new Date(voll.receivedDateTime).toLocaleString('de-DE', { dateStyle: 'full', timeStyle: 'short' }))}
+      ${anh.length ? `<br><b>Anhänge:</b> ${escHtml(anh.map((a) => a.name).join(', '))}` : ''}</div>`;
+    const inhalt = html && !nurText ? htmlSicher(html) : `<pre style="white-space:pre-wrap;font:14px/1.6 Arial,sans-serif">${escHtml(voll.body?.content ?? '')}</pre>`;
+    // Eigener Bereich (Shadow DOM), damit die Gestaltung der Mail NEOSS beim Drucken nicht verändert
+    const box = document.createElement('div'); box.className = 'mail-druck';
+    const root = box.attachShadow({ mode: 'open' });
+    const d = new DOMParser().parseFromString(inhalt, 'text/html');
+    root.innerHTML = kopf + [...d.head.querySelectorAll('style')].map((x) => x.outerHTML).join('') + d.body.innerHTML;
+    document.body.appendChild(box); document.body.classList.add('druckt-mail');
+    const weg = () => { document.body.classList.remove('druckt-mail'); box.remove(); };
+    Promise.resolve((window.print as unknown as () => unknown)()).then(() => setTimeout(weg, 1500)).catch(weg);
+  }
   async function ungelesenMarkieren() {
     if (!voll || !wahl) return;
     await gelesen(wahl.postfach, voll.id, false).catch(() => {});
@@ -333,7 +367,7 @@ export function PostfachPage() {
             return (
               <button key={m.id} className={'ol-m' + (!m.isRead ? ' neu' : '') + (aktiv === m.id ? ' an' : '')} onClick={() => oeffneMail(m)}>
                 <div className="k"><span className="von">{m.isDraft ? <em className="neg">[Entwurf] </em> : null}{wer || '(ohne Empfänger)'}</span><span className="zt">{zeit(m.receivedDateTime)}</span></div>
-                <div className="betr">{m.hasAttachments && <Paperclip size={12} />}{m.subject || '(ohne Betreff)'}</div>
+                <div className="betr">{m.importance === 'high' && <TriangleAlert size={12} className="neg" aria-label="Wichtig" />}{m.importance === 'low' && <ArrowDown size={12} aria-label="Niedrige Wichtigkeit" />}{m.hasAttachments && <Paperclip size={12} />}<span className="betr-t">{m.subject || '(ohne Betreff)'}</span>{m.flag?.flagStatus === 'flagged' && <Flag size={13} className="ol-fahne" aria-label="Gekennzeichnet" />}</div>
                 <div className="vor">{m.bodyPreview}</div>
                 {inAkte.has(m.id) && <span className="ol-akte">in der Akte</span>}
               </button>);
@@ -345,7 +379,7 @@ export function PostfachPage() {
             <>
               <div className="ol-aktionen">
                 {voll.isDraft
-                  ? <button onClick={() => setFenster({ postfach: wahl!.postfach, an: (voll.toRecipients ?? []).map(adrText).join('; '), betreff: voll.subject, text: voll.body?.content ?? '' })}><Pencil size={14} />Weiter bearbeiten</button>
+                  ? <button onClick={() => setFenster({ postfach: wahl!.postfach, an: (voll.toRecipients ?? []).map(adrText).join('; '), betreff: voll.subject, text: voll.body?.content ?? '', html: html ? htmlSicher(html).replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/gi, '') : undefined })}><Pencil size={14} />Weiter bearbeiten</button>
                   : <>
                     <button onClick={() => antworten('antworten')}><Reply size={14} />Antworten</button>
                     <button onClick={() => antworten('allen')}><ReplyAll size={14} />Allen antworten</button>
@@ -356,8 +390,12 @@ export function PostfachPage() {
                   {verschiebenOffen && <div className="ol-pop">{flach(boxOrdner(wahl!.postfach)).filter((o) => o.id !== wahl!.id).map((o) =>
                     <button key={o.id} onClick={() => verschiebeNach(o)}>{ordnerSymbol(o.displayName)}{o.displayName}</button>)}</div>}
                 </span>
+                <button onClick={archiv}><Archive size={14} />Archivieren</button>
                 <button onClick={ungelesenMarkieren}><MailOpen size={14} />Ungelesen</button>
+                <button className={voll.flag?.flagStatus === 'flagged' ? 'ol-fahne-an' : ''} onClick={fahne}><Flag size={14} />{voll.flag?.flagStatus === 'flagged' ? 'Kennzeichnung entfernen' : 'Kennzeichnen'}</button>
+                <button onClick={drucken}><Printer size={14} />Drucken</button>
               </div>
+              {voll.importance === 'high' && <p className="ol-wichtig"><TriangleAlert size={14} />Diese Nachricht wurde mit hoher Wichtigkeit gesendet.</p>}
               {loeschFrage && <div className="ol-frage">
                 <span>{istGeloescht(wahl!.name) ? 'Diese Mail endgültig löschen? Das lässt sich nicht rückgängig machen.' : 'Diese Mail nach „Gelöschte Elemente“ verschieben?'}</span>
                 <button onClick={() => setLoeschFrage(false)}>Abbrechen</button><button className="danger" onClick={loeschen}>Löschen</button></div>}

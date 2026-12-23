@@ -4,7 +4,7 @@ type M = {
   id: string; subject: string; from: { emailAddress: { name: string; address: string } }; toRecipients: { emailAddress: { name?: string; address: string } }[];
   ccRecipients?: { emailAddress: { name?: string; address: string } }[];
   receivedDateTime: string; bodyPreview: string; isRead: boolean; hasAttachments: boolean; conversationId: string;
-  inferenceClassification: 'focused' | 'other'; isDraft: boolean; text: string; html?: string; anhaenge: { id: string; name: string; size: number; contentType: string; bytes: string }[];
+  inferenceClassification: 'focused' | 'other'; isDraft: boolean; text: string; html?: string; importance?: string; flag?: { flagStatus: string }; isReadReceiptRequested?: boolean; anhaenge: { id: string; name: string; size: number; contentType: string; bytes: string; isInline?: boolean; contentId?: string }[];
 };
 type Box = Record<string, M[]>;
 
@@ -26,6 +26,9 @@ const NEWS_HTML = `<html><body style="font-family:Georgia,serif"><h2 style="colo
 <ul><li>Neue Fristen für den Heizungstausch</li><li>Pflichten bei der Heizungsprüfung</li><li>Was Eigentümergemeinschaften jetzt beschließen sollten</li></ul>
 <p><a href="https://example.org" style="background:#2d6a4f;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none">Weiterlesen</a></p><img src="https://example.org/zaehlpixel.gif" width="1" height="1"></body></html>`;
 
+/** HTML → Text für die Vorschau im Beispiel-Postfach */
+const demoText = (h: string) => { const d = new DOMParser().parseFromString(h.replace(/<br\s*\/?>/gi, '\n'), 'text/html'); return (d.body.textContent ?? '').trim(); };
+
 let zaehler = 100;
 const nid = () => 'm' + ++zaehler;
 const vor = (tage: number, h = 9) => { const d = new Date(Date.now() - tage * 864e5); d.setHours(h, 12, 0, 0); return d.toISOString(); };
@@ -45,7 +48,7 @@ function box(adr: string): Box {
   if (k === 'me') {
     b.inbox.push(
       mk(['Ahmet Yilmaz', 'yilmaz@example.de'], 'Frage zur Hausgeldabrechnung', 'Guten Tag,\n\nich habe eine Frage zur Position Hausmeister in der Hausgeldabrechnung. Warum ist sie höher als im Vorjahr?\n\nViele Grüße\nAhmet Yilmaz', 0),
-      mk(['Anna Schmidt', 'schmidt@example.de'], 'Tropfender Wasserhahn Küche', 'Guten Tag,\n\nseit gestern tropft der Wasserhahn in der Küche. Können Sie bitte jemanden schicken? Ich bin vormittags zu Hause.\n\nFreundliche Grüße\nAnna Schmidt', 0),
+      mk(['Anna Schmidt', 'schmidt@example.de'], 'Tropfender Wasserhahn Küche', 'Guten Tag,\n\nseit gestern tropft der Wasserhahn in der Küche. Können Sie bitte jemanden schicken? Ich bin vormittags zu Hause.\n\nFreundliche Grüße\nAnna Schmidt', 0, { importance: 'high', flag: { flagStatus: 'flagged' } }),
       mk(['Sanitär Özdemir GmbH', 'info@example.de'], 'Rechnung 2026-0815 Heizungswartung', 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie unsere Rechnung für die Heizungswartung in der Lindenstraße 12.\n\nMit freundlichen Grüßen\nSanitär Özdemir GmbH', 1,
         { hasAttachments: true, anhaenge: [{ id: 'a1', name: 'Rechnung-2026-0815.pdf', size: 18342, contentType: 'application/pdf', bytes: PDF }], html: RECHNUNG_HTML }),
       mk(['Newsletter Immobilienverband', 'news@example.org'], 'Neues zum Heizungsgesetz', 'Die wichtigsten Änderungen für Verwalter im Überblick.', 3, { isRead: true, inferenceClassification: 'other', html: NEWS_HTML }),
@@ -100,8 +103,10 @@ export function demoGraph(methode: string, pfad: string, body?: any, nurText = f
     }
   }
   if (t[0] === 'messages' && methode === 'POST' && t.length === 1) {
-    const m = mk([ICH.name, ICH.address], body.subject ?? '', body.body?.content ?? '', 0, { isRead: true, isDraft: true, toRecipients: body.toRecipients ?? [],
-      hasAttachments: !!body.attachments?.length, anhaenge: (body.attachments ?? []).map((a: any, i: number) => ({ id: 'n' + i, name: a.name, size: a.contentBytes?.length ?? 0, contentType: a.contentType, bytes: a.contentBytes })) });
+    const istHtml = /html/i.test(body.body?.contentType ?? '');
+    const m = mk([ICH.name, ICH.address], body.subject ?? '', istHtml ? demoText(body.body.content) : body.body?.content ?? '', 0, { isRead: true, isDraft: true, toRecipients: body.toRecipients ?? [],
+      ccRecipients: body.ccRecipients, importance: body.importance ?? 'normal', isReadReceiptRequested: !!body.isReadReceiptRequested, ...(istHtml ? { html: body.body.content } : {}),
+      hasAttachments: (body.attachments ?? []).some((a: any) => !a.isInline), anhaenge: (body.attachments ?? []).map((a: any, i: number) => ({ id: 'n' + i, name: a.name, size: a.contentBytes?.length ?? 0, contentType: a.contentType, bytes: a.contentBytes, isInline: !!a.isInline, contentId: a.contentId })) });
     b.drafts.unshift(m);
     return { id: m.id, conversationId: m.conversationId };
   }
@@ -116,7 +121,7 @@ export function demoGraph(methode: string, pfad: string, body?: any, nurText = f
     const m = b[f[0]][f[1]];
     if (t.length === 2) {
       if (methode === 'GET') return { ...ohne(m), body: !nurText && m.html ? { contentType: 'html', content: m.html } : { contentType: 'text', content: m.text } };
-      if (methode === 'PATCH') { Object.assign(m, body); if (body.body?.content) m.text = body.body.content; return {}; }
+      if (methode === 'PATCH') { const { body: inhalt, ...rest } = body; Object.assign(m, rest); if (inhalt?.content) { if (/html/i.test(inhalt.contentType)) { m.html = inhalt.content; m.text = demoText(inhalt.content); } else m.text = inhalt.content; } return {}; }
       if (methode === 'DELETE') { b[f[0]].splice(f[1], 1); return null; }
     }
     if (t[2] === 'move') { b[f[0]].splice(f[1], 1); (b[body.destinationId] ??= []).unshift(m); return { id: m.id }; }
