@@ -1,5 +1,5 @@
 // Kommunikation: Postfach wie in Outlook (eigenes Konto und freigegebene Postfächer), Textvorlagen, Verbindung zu Microsoft 365.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Archive, ChevronDown, ChevronRight, FileText, Folder, FolderInput, Forward, Inbox, Mail as MailIcon, MailOpen, Paperclip, Pencil, Plus, RefreshCw,
@@ -210,14 +210,20 @@ export function PostfachPage() {
       setInfo(istGeloescht(wahl.name) ? 'Endgültig gelöscht.' : 'In „Gelöschte Elemente“ verschoben.');
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
   }
-  async function verschiebeNach(o: Ordner) {
-    if (!voll || !wahl) return;
+  async function verschiebeNach(o: Ordner, id = voll?.id) {
+    if (!id || !wahl) return;
     try {
-      await verschieben(wahl.postfach, voll.id, o.id);
-      setListe((l) => l.filter((m) => m.id !== voll.id)); setVoll(null); setAktiv(null); setVerschiebenOffen(false);
+      await verschieben(wahl.postfach, id, o.id);
+      setListe((l) => l.filter((m) => m.id !== id));
+      if (voll?.id === id || aktiv === id) { setVoll(null); setAktiv(null); }
+      setVerschiebenOffen(false);
       setInfo(`Nach „${o.displayName}“ verschoben.`);
+      ordnerHolen(wahl.postfach); // Zahlen der Ordner auffrischen
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
   }
+  // Ziehen und Ablegen: Mail aus der Liste auf einen Ordner desselben Postfachs ziehen (wie in Outlook)
+  const [gezogen, setGezogen] = useState<string | null>(null);
+  const [ueber, setUeber] = useState<string | null>(null);
   async function fahne() {
     if (!voll || !wahl) return;
     const an = voll.flag?.flagStatus !== 'flagged';
@@ -301,19 +307,24 @@ export function PostfachPage() {
   const boxOrdner = (p: string) => (Array.isArray(baum[p]) ? (baum[p] as Ordner[]) : []);
   const flach = (l: Ordner[]): Ordner[] => l.flatMap((o) => [o, ...(o.kinder ? flach(o.kinder) : [])]);
 
+  // Als Funktion aufgerufen (nicht als eigene Komponente), damit die Ordner beim Ziehen nicht neu aufgebaut werden
   function OrdnerZeile({ p, o, tiefe }: { p: string; o: Ordner; tiefe: number }) {
     const k = `${p}|${o.id}`;
     const an = wahl?.postfach === p && wahl.id === o.id;
     return (
       <>
-        <button className={'ol-f' + (an ? ' an' : '')} style={{ paddingLeft: 10 + tiefe * 14 }} onClick={() => waehle({ postfach: p, id: o.id, name: o.displayName })}>
+        <button className={'ol-f' + (an ? ' an' : '') + (ueber === k ? ' ziel' : '') + (gezogen && !an && wahl?.postfach === p ? ' moeglich' : '')} style={{ paddingLeft: 10 + tiefe * 14 }}
+          onClick={() => waehle({ postfach: p, id: o.id, name: o.displayName })}
+          onDragOver={(e) => { if (!gezogen || an || wahl?.postfach !== p) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (ueber !== k) setUeber(k); }}
+          onDragLeave={() => setUeber((u) => (u === k ? null : u))}
+          onDrop={(e) => { e.preventDefault(); const id = gezogen; setUeber(null); setGezogen(null); if (id && !an && wahl?.postfach === p) verschiebeNach(o, id); }}>
           {o.childFolderCount > 0
             ? <span className="ol-pfeil" onClick={(e) => { e.stopPropagation(); kinderHolen(p, o); }}>{kinderOffen[k] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>
             : <span className="ol-pfeil" />}
           {ordnerSymbol(o.displayName)}<span className="ol-fname">{o.displayName}</span>
           {o.unreadItemCount > 0 && !istGesendet(o.displayName) && <span className="ol-n">{istEntwurf(o.displayName) ? o.totalItemCount : o.unreadItemCount}</span>}
         </button>
-        {kinderOffen[k] && o.kinder?.map((c) => <OrdnerZeile key={c.id} p={p} o={c} tiefe={tiefe + 1} />)}
+        {kinderOffen[k] && o.kinder?.map((c) => <Fragment key={c.id}>{OrdnerZeile({ p, o: c, tiefe: tiefe + 1 })}</Fragment>)}
       </>
     );
   }
@@ -346,7 +357,7 @@ export function PostfachPage() {
               {offen[b.adresse] && (typeof baum[b.adresse] === 'string'
                 ? <p className="ol-fehlt small">{baum[b.adresse] as string}</p>
                 : !baum[b.adresse] ? <p className="ol-fehlt small muted">Lädt …</p>
-                  : boxOrdner(b.adresse).map((o) => <OrdnerZeile key={o.id} p={b.adresse} o={o} tiefe={0} />))}
+                  : boxOrdner(b.adresse).map((o) => <Fragment key={o.id}>{OrdnerZeile({ p: b.adresse, o, tiefe: 0 })}</Fragment>))}
             </div>))}
           <Link to="/microsoft-365" className="ol-verwalten small">Postfächer verwalten</Link>
         </nav>
@@ -365,7 +376,10 @@ export function PostfachPage() {
             const gesendet = wahl && (istGesendet(wahl.name) || istEntwurf(wahl.name));
             const wer = gesendet ? (m.toRecipients ?? []).map((a) => a.emailAddress.name || a.emailAddress.address).join(', ') : (m.from?.emailAddress.name || m.from?.emailAddress.address);
             return (
-              <button key={m.id} className={'ol-m' + (!m.isRead ? ' neu' : '') + (aktiv === m.id ? ' an' : '')} onClick={() => oeffneMail(m)}>
+              <button key={m.id} className={'ol-m' + (!m.isRead ? ' neu' : '') + (aktiv === m.id ? ' an' : '') + (gezogen === m.id ? ' zieht' : '')} onClick={() => oeffneMail(m)}
+                draggable title="Zum Verschieben auf einen Ordner ziehen"
+                onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', m.subject || m.id); setGezogen(m.id); }}
+                onDragEnd={() => { setGezogen(null); setUeber(null); }}>
                 <div className="k"><span className="von">{m.isDraft ? <em className="neg">[Entwurf] </em> : null}{wer || '(ohne Empfänger)'}</span><span className="zt">{zeit(m.receivedDateTime)}</span></div>
                 <div className="betr">{m.importance === 'high' && <TriangleAlert size={12} className="neg" aria-label="Wichtig" />}{m.importance === 'low' && <ArrowDown size={12} aria-label="Niedrige Wichtigkeit" />}{m.hasAttachments && <Paperclip size={12} />}<span className="betr-t">{m.subject || '(ohne Betreff)'}</span>{m.flag?.flagStatus === 'flagged' && <Flag size={13} className="ol-fahne" aria-label="Gekennzeichnet" />}</div>
                 <div className="vor">{m.bodyPreview}</div>

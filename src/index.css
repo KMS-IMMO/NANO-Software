@@ -1932,3 +1932,10 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
   body.druckt-mail { background: #fff !important; }
   body.druckt-mail .mail-druck { display: block; padding: 10mm; }
 }
+
+/* Mails per Ziehen in Ordner verschieben */
+.ol-m[draggable="true"] { cursor: grab; }
+.ol-m.zieht { opacity: .45; }
+.ol-f.moeglich { outline: 1px dashed var(--line); outline-offset: -2px; }
+.ol-f.ziel { background: var(--accent) !important; color: #fff !important; outline: none; }
+.ol-f.ziel svg { color: #fff !important; }

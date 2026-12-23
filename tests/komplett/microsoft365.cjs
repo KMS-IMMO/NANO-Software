@@ -238,6 +238,16 @@ const { chromium } = require('playwright');
     await p.click('.ol-f:has-text("Archiv")'); await warte(900);
     ok('… und legt sie ins Archiv', await p.locator('.ol-m:has-text("Frage zur Hausgeldabrechnung")').count() === 1);
 
+    // Ziehen und Ablegen: Mail aus dem Posteingang auf „Junk-E-Mail“ ziehen
+    await p.click('.ol-f:has-text("Posteingang")'); await warte(1000);
+    const vorher = await p.locator('.ol-m').count();
+    const zieh = p.locator('.ol-m').first(); const betreffZ = (await zieh.locator('.betr-t').innerText()).trim();
+    await zieh.dragTo(p.locator('.ol-f:has-text("Junk-E-Mail")')); await warte(900);
+    ok('Gezogene Mail ist aus dem Posteingang', (await p.locator('.ol-m').count()) === vorher - 1, `${vorher} → ${await p.locator('.ol-m').count()}`);
+    ok('Meldung nach dem Ziehen', /Junk-E-Mail/.test(await p.locator('.info').first().innerText().catch(() => '')));
+    await p.click('.ol-f:has-text("Junk-E-Mail")'); await warte(900);
+    ok('… und liegt im Zielordner', await p.locator(`.ol-m:has-text("${betreffZ}")`).count() === 1, betreffZ);
+
     // Nicht verbunden: Postfach zeigt den Weg zur Anmeldung
     await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.abmelden(); });
     await p.goto('http://localhost:5179/#/postfach'); await warte(1200);
