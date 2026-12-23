@@ -1890,3 +1890,11 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .geld { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .geld.geld-aus { color: #C0392B; }
 .geld.geld-ein { color: inherit; }   /* Einnahmen neutral: im System ist nur Ausgaben rot */
+
+/* Rückgängig in der Abrechnung: Leiste bleibt beim Scrollen unten sichtbar */
+.rueckgaengig { position: sticky; bottom: 16px; z-index: 4; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(15,23,32,.14); max-width: 100%; }
+.rueckgaengig button { padding: 6px 12px; }
+.rueckgaengig button small { font-size: 11.5px; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; }
+.rueckgaengig button:disabled { opacity: .45; cursor: default; }
+.rueckgaengig-meldung { font-size: 13px; color: var(--text); padding: 0 6px; }

@@ -26,6 +26,7 @@ const { chromium } = require('playwright'); const O = AUS + '/';
   await m.locator('label:has(> span:text-is("Mietart")) select').selectOption('Indexmiete'); await p.waitForTimeout(200);
   ok('Index-Felder bei Indexmiete da', await m.locator('text=Index-Basiswert').count() === 1);
   await m.locator('label:has(> span:text-is("Kaltmiete (Start)")) input').fill('600');
+  await m.locator('label:has(> span:text-is("NK-Vorauszahlung (Start) *")) input').fill('150');
   await m.locator('label:has(> span:text-is("Kaution")) input').fill('2000'); await p.waitForTimeout(200);
   ok('Kaution-Hinweis § 551', (await m.locator('.feld-hinweis:has-text("551")').count()) === 1);
   await m.screenshot({ path: O + 'vertrag-index-kaution.png' });
