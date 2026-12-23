@@ -23,7 +23,7 @@ export function HausgeldMonate({ einheitId, kontoNummer, wert, onChange }: {
             {wert.includes(x.monat) && <Check size={12} />}<b>{monatT(x.monat)}</b><span>{eur(x.offen)} offen</span>
           </button>))}
       </div>
-      <p className="muted small">{wert.length ? `Wird auf ${wert.map(monatT).join(', ')} gebucht. Weicht der Betrag ab, gilt die Abweichung für die NK bzw. das Hausgeld des Monats.` : 'Kein Monat gewählt: die Buchung bleibt ohne Sollstellung, bis du einen Monat zuordnest.'}</p>
+      <p className="muted small">{wert.length ? `Wird auf ${wert.map(monatT).join(', ')} gebucht.` : 'Kein Monat gewählt: die Buchung bleibt ohne Sollstellung, bis du einen Monat zuordnest.'}</p>
     </div>
   );
 }
