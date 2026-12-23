@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { db, type Row } from '../db';
 import {
-  abgelegt, abmelden, adrText, archivieren, escHtml, kennzeichnen, anhaenge, anhangLaden, anmelden, antwortenAblegen, basis, einstellung, endgueltigLoeschen, freigegebene, gelesen, graph,
+  abgelegt, abmelden, adrText, archivieren, escHtml, inAnderesPostfach, kennzeichnen, anhaenge, anhangLaden, anmelden, antwortenAblegen, basis, einstellung, endgueltigLoeschen, freigegebene, gelesen, graph,
   htmlSicher, istDemo, kalenderAbgleich, mail as mailLaden, mailHtml, mails as mailsLaden, MS_EVENT, ordner as ordnerLaden, postfaecher, PLATZHALTER, setzeEinstellung, status,
   unterordner, verschieben, zuordnen, zurAkte, type Anhang, type Konto, type Mail, type Ordner, type Postfach, type Zuordnung,
 } from '../logic/ms365';
@@ -210,16 +210,22 @@ export function PostfachPage() {
       setInfo(istGeloescht(wahl.name) ? 'Endgültig gelöscht.' : 'In „Gelöschte Elemente“ verschoben.');
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
   }
-  async function verschiebeNach(o: Ordner, id = voll?.id) {
-    if (!id || !wahl) return;
+  async function verschiebeNach(o: Ordner, id = voll?.id, ziel = wahl?.postfach) {
+    if (!id || !wahl || !ziel) return;
+    const fremd = ziel !== wahl.postfach;
+    const zielName = fremd ? `${o.displayName} von ${boxen.find((x) => x.adresse === ziel)?.eigen ? konto?.mail ?? 'deinem Postfach' : ziel.toLowerCase()}` : o.displayName;
+    if (fremd) setInfo(`Wird nach „${zielName}“ übertragen …`);
     try {
-      await verschieben(wahl.postfach, id, o.id);
+      if (fremd) await inAnderesPostfach(wahl.postfach, id, ziel, o.id);
+      else await verschieben(wahl.postfach, id, o.id);
       setListe((l) => l.filter((m) => m.id !== id));
       if (voll?.id === id || aktiv === id) { setVoll(null); setAktiv(null); }
       setVerschiebenOffen(false);
-      setInfo(`Nach „${o.displayName}“ verschoben.`);
+      setInfo(`Nach „${zielName}“ verschoben.`);
       ordnerHolen(wahl.postfach); // Zahlen der Ordner auffrischen
-    } catch (e: any) { setFehler(String(e?.message ?? e)); }
+      if (fremd && baum[ziel]) ordnerHolen(ziel);
+      if (fremd) graph<{ unreadItemCount: number }>('GET', `${basis(ziel)}/mailFolders/inbox?$select=unreadItemCount`).then((r) => setUngelesenBox((u) => ({ ...u, [ziel]: r.unreadItemCount || 0 }))).catch(() => {});
+    } catch (e: any) { setInfo(''); setFehler(String(e?.message ?? e)); }
   }
   // Ziehen und Ablegen: Mail aus der Liste auf einen Ordner desselben Postfachs ziehen (wie in Outlook)
   const [gezogen, setGezogen] = useState<string | null>(null);
@@ -313,11 +319,11 @@ export function PostfachPage() {
     const an = wahl?.postfach === p && wahl.id === o.id;
     return (
       <>
-        <button className={'ol-f' + (an ? ' an' : '') + (ueber === k ? ' ziel' : '') + (gezogen && !an && wahl?.postfach === p ? ' moeglich' : '')} style={{ paddingLeft: 10 + tiefe * 14 }}
+        <button className={'ol-f' + (an ? ' an' : '') + (ueber === k ? ' ziel' : '') + (gezogen && !an ? ' moeglich' : '')} style={{ paddingLeft: 10 + tiefe * 14 }}
           onClick={() => waehle({ postfach: p, id: o.id, name: o.displayName })}
-          onDragOver={(e) => { if (!gezogen || an || wahl?.postfach !== p) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (ueber !== k) setUeber(k); }}
+          onDragOver={(e) => { if (!gezogen || an) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (ueber !== k) setUeber(k); }}
           onDragLeave={() => setUeber((u) => (u === k ? null : u))}
-          onDrop={(e) => { e.preventDefault(); const id = gezogen; setUeber(null); setGezogen(null); if (id && !an && wahl?.postfach === p) verschiebeNach(o, id); }}>
+          onDrop={(e) => { e.preventDefault(); const id = gezogen; setUeber(null); setGezogen(null); if (id && !an) verschiebeNach(o, id, p); }}>
           {o.childFolderCount > 0
             ? <span className="ol-pfeil" onClick={(e) => { e.stopPropagation(); kinderHolen(p, o); }}>{kinderOffen[k] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>
             : <span className="ol-pfeil" />}
@@ -348,7 +354,11 @@ export function PostfachPage() {
           {boxen.map((b, i) => (
             <div key={b.adresse}>
               {i === 1 && <div className="ol-gruppe">Freigegebene Postfächer</div>}
-              <button className="ol-konto" title={b.eigen ? konto.mail : b.adresse} onClick={() => postfachKlick(b.adresse)}>
+              <button className={'ol-konto' + (ueber === `konto|${b.adresse}` ? ' ziel' : '')} title={b.eigen ? konto.mail : b.adresse} onClick={() => postfachKlick(b.adresse)}
+                onDragOver={(e) => { if (!gezogen || wahl?.postfach === b.adresse) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setUeber(`konto|${b.adresse}`); }}
+                onDragLeave={() => setUeber((u) => (u === `konto|${b.adresse}` ? null : u))}
+                onDrop={(e) => { e.preventDefault(); const id = gezogen; setUeber(null); setGezogen(null);
+                  if (id && wahl?.postfach !== b.adresse) verschiebeNach({ id: 'inbox', displayName: 'Posteingang', unreadItemCount: 0, totalItemCount: 0, childFolderCount: 0 }, id, b.adresse); }}>
                 {offen[b.adresse] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span className="ol-kname">{b.name}</span>
                 {!b.eigen && <small>{b.adresse.toLowerCase()}</small>}
@@ -402,7 +412,10 @@ export function PostfachPage() {
                 <span className="ol-menue">
                   <button onClick={() => setVerschiebenOffen(!verschiebenOffen)}><FolderInput size={14} />Verschieben</button>
                   {verschiebenOffen && <div className="ol-pop">{flach(boxOrdner(wahl!.postfach)).filter((o) => o.id !== wahl!.id).map((o) =>
-                    <button key={o.id} onClick={() => verschiebeNach(o)}>{ordnerSymbol(o.displayName)}{o.displayName}</button>)}</div>}
+                    <button key={o.id} onClick={() => verschiebeNach(o)}>{ordnerSymbol(o.displayName)}{o.displayName}</button>)}
+                    {boxen.filter((x) => x.adresse !== wahl!.postfach).length > 0 && <div className="ol-pop-titel">In anderes Postfach (Posteingang)</div>}
+                    {boxen.filter((x) => x.adresse !== wahl!.postfach).map((x) =>
+                      <button key={'p' + x.adresse} onClick={() => verschiebeNach({ id: 'inbox', displayName: 'Posteingang', unreadItemCount: 0, totalItemCount: 0, childFolderCount: 0 }, voll!.id, x.adresse)}><Inbox size={15} />{x.eigen ? `${x.name} (eigenes)` : x.adresse.toLowerCase()}</button>)}</div>}
                 </span>
                 <button onClick={archiv}><Archive size={14} />Archivieren</button>
                 <button onClick={ungelesenMarkieren}><MailOpen size={14} />Ungelesen</button>

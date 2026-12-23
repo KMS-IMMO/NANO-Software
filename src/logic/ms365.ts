@@ -237,6 +237,40 @@ export const kennzeichnen = (p: string, id: string, an: boolean) =>
   graph('PATCH', `${basis(p)}/messages/${id}`, { flag: { flagStatus: an ? 'flagged' : 'notFlagged' } });
 export const archivieren = (p: string, id: string) => verschieben(p, id, 'archive');
 
+/**
+ * Mail in ein anderes Postfach verschieben (z. B. von info@ nach kontakt@). Microsoft kann nur innerhalb eines Postfachs
+ * verschieben; deshalb legt NEOSS die Mail im Ziel neu an (Absender, Empfänger, Datum, Text, Anhänge, gelesen/ungelesen, Fahne)
+ * und legt das Original in „Gelöschte Elemente“ des alten Postfachs. Wie in Outlook.
+ */
+export async function inAnderesPostfach(von: string, id: string, nach: string, zielOrdner = 'inbox'): Promise<void> {
+  const q = `${basis(von)}/messages/${id}`;
+  const m = await graph<Row>('GET', `${q}?$select=subject,body,from,sender,toRecipients,ccRecipients,bccRecipients,replyTo,receivedDateTime,sentDateTime,importance,isRead,flag,hasAttachments`);
+  const liste = (await graph<{ value: { id: string; size: number }[] }>('GET', `${q}/attachments?$select=id,size`).catch(() => ({ value: [] }))).value ?? [];
+  const groesse = liste.reduce((s, a) => s + (a.size || 0), 0);
+  if (groesse > GRENZE) throw new Error(`Die Anhänge dieser Mail sind zusammen ${(groesse / 1024 / 1024).toFixed(1).replace('.', ',')} MB groß. Über 3 MB bitte in Outlook verschieben.`);
+  const anhaenge: Row[] = [];
+  for (const a of liste) {
+    const v = await graph<Row>('GET', `${q}/attachments/${a.id}`);
+    if (!v.contentBytes) throw new Error(`Der Anhang „${v.name ?? ''}“ ist keine Datei (z. B. eine angehängte Mail). Diese Mail bitte in Outlook verschieben.`);
+    anhaenge.push({ '@odata.type': '#microsoft.graph.fileAttachment', name: v.name, contentType: v.contentType, contentBytes: v.contentBytes, isInline: !!v.isInline, ...(v.contentId ? { contentId: v.contentId } : {}) });
+  }
+  const neu: Row = {
+    subject: m.subject ?? '', body: m.body, importance: m.importance ?? 'normal', isRead: !!m.isRead,
+    ...(m.from ? { from: m.from } : {}), ...(m.sender ? { sender: m.sender } : {}),
+    toRecipients: m.toRecipients ?? [], ccRecipients: m.ccRecipients ?? [], bccRecipients: m.bccRecipients ?? [], replyTo: m.replyTo ?? [],
+    ...(m.flag?.flagStatus === 'flagged' ? { flag: { flagStatus: 'flagged' } } : {}),
+    attachments: anhaenge,
+    // keine Entwurfsmail (MSGFLAG_READ), Eingangs- und Sendedatum wie im Original
+    singleValueExtendedProperties: [
+      { id: 'Integer 0x0E07', value: m.isRead ? '1' : '0' },
+      ...(m.receivedDateTime ? [{ id: 'SystemTime 0x0E06', value: m.receivedDateTime }] : []),
+      ...(m.sentDateTime || m.receivedDateTime ? [{ id: 'SystemTime 0x0039', value: m.sentDateTime ?? m.receivedDateTime }] : []),
+    ],
+  };
+  await graph('POST', `${basis(nach)}/mailFolders/${encodeURIComponent(zielOrdner)}/messages`, neu);
+  await verschieben(von, id, 'deleteditems');
+}
+
 /* ---------------- Akte ---------------- */
 export type Zuordnung = { art: 'person' | 'firma'; id: number; name: string; rolle: string; objekt_id?: number | null; objekt?: string | null };
 

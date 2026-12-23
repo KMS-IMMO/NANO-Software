@@ -1939,3 +1939,5 @@ html[data-theme] .ew-suche:focus-within { box-shadow: var(--ring, 0 0 0 4px rgba
 .ol-f.moeglich { outline: 1px dashed var(--line); outline-offset: -2px; }
 .ol-f.ziel { background: var(--accent) !important; color: #fff !important; outline: none; }
 .ol-f.ziel svg { color: #fff !important; }
+.ol-konto.ziel { background: var(--accent) !important; color: #fff !important; }
+.ol-pop-titel { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 8px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; }

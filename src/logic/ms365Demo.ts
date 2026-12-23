@@ -95,6 +95,19 @@ export function demoGraph(methode: string, pfad: string, body?: any, nurText = f
     const o = t[1];
     if (t.length === 2) return { id: o, unreadItemCount: (b[o] ?? []).filter((m) => !m.isRead).length };
     if (t[2] === 'childFolders') return { value: [] };
+    if (t[2] === 'messages' && methode === 'POST') {
+      const e = body.from?.emailAddress ?? ICH;
+      const istHtml = /html/i.test(body.body?.contentType ?? '');
+      const flags = (body.singleValueExtendedProperties ?? []) as { id: string; value: string }[];
+      const m = mk([e.name ?? e.address, e.address], body.subject ?? '', istHtml ? demoText(body.body.content) : body.body?.content ?? '', 0, {
+        isRead: !!body.isRead, isDraft: !flags.some((f) => f.id === 'Integer 0x0E07'), toRecipients: body.toRecipients ?? [], ccRecipients: body.ccRecipients,
+        importance: body.importance ?? 'normal', ...(body.flag ? { flag: body.flag } : {}), ...(istHtml ? { html: body.body.content } : {}),
+        receivedDateTime: flags.find((f) => f.id === 'SystemTime 0x0E06')?.value ?? new Date().toISOString(),
+        hasAttachments: (body.attachments ?? []).some((a: any) => !a.isInline),
+        anhaenge: (body.attachments ?? []).map((a: any, i: number) => ({ id: 'k' + nid() + i, name: a.name, size: a.contentBytes?.length ?? 0, contentType: a.contentType, bytes: a.contentBytes, isInline: !!a.isInline, contentId: a.contentId })) });
+      (b[o] ??= []).unshift(m);
+      return { id: m.id };
+    }
     if (t[2] === 'messages') {
       let l = [...(b[o] ?? [])].sort((x, y) => y.receivedDateTime.localeCompare(x.receivedDateTime));
       const s = (q.get('$search') ?? '').replace(/"/g, '').toLowerCase();

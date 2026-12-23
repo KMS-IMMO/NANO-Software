@@ -248,6 +248,27 @@ const { chromium } = require('playwright');
     await p.click('.ol-f:has-text("Junk-E-Mail")'); await warte(900);
     ok('… und liegt im Zielordner', await p.locator(`.ol-m:has-text("${betreffZ}")`).count() === 1, betreffZ);
 
+    // Zwischen Postfächern: Mail aus „Info“ nach „Kontakt“ ziehen (wie in Outlook)
+    await p.click('.ol-konto:has-text("Info")'); await warte(900);
+    await p.click('.ol-konto:has-text("Kontakt")'); await warte(900);
+    const infoPost = p.locator('.ol-konto:has-text("Info") + .ol-f, .ol-konto:has-text("Info") ~ .ol-f').filter({ hasText: 'Posteingang' }).first();
+    await infoPost.click(); await warte(1000);
+    const fremdeMail = p.locator('.ol-m').first(); const fb = (await fremdeMail.locator('.betr-t').innerText()).trim();
+    const kontaktArchiv = p.locator('div:has(> .ol-konto:has-text("Kontakt")) .ol-f:has-text("Archiv")');
+    await fremdeMail.dragTo(kontaktArchiv); await warte(1500);
+    ok('Mail ist aus dem Posteingang von info@', await p.locator(`.ol-m:has-text("${fb}")`).count() === 0, fb);
+    ok('Meldung nennt das andere Postfach', /kontakt@kms\.koeln/i.test(await p.locator('.info').first().innerText().catch(() => '')), await p.locator('.info').first().innerText().catch(() => ''));
+    await kontaktArchiv.click(); await warte(1000);
+    ok('… und liegt im Archiv von kontakt@ (mit Absender, nicht als Entwurf)', await p.locator(`.ol-m:has-text("${fb}"):has-text("Interessent")`).count() === 1 && await p.locator('.ol-m em:has-text("Entwurf")').count() === 0);
+    const geloescht = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); return (await m.mails('info@kms.koeln', 'deleteditems')).length; });
+    ok('Original liegt in „Gelöschte Elemente“ von info@', geloescht === 1, geloescht);
+    // Auf den Namen eines Postfachs ziehen: landet im Posteingang
+    await p.locator('div:has(> .ol-konto:has-text("Muster Verwalter")) .ol-f:has-text("Posteingang")').click(); await warte(1000);
+    const eigene = p.locator('.ol-m').first(); const eb = (await eigene.locator('.betr-t').innerText()).trim();
+    await eigene.dragTo(p.locator('.ol-konto:has-text("Service")')); await warte(1500);
+    const imService = await p.evaluate(async (b) => { const m = await import('/src/logic/ms365.ts'); return (await m.mails('service@kms.koeln', 'inbox')).some((x) => x.subject === b); }, eb);
+    ok('Auf „Service“ gezogen: liegt im Posteingang von service@', imService, eb);
+
     // Nicht verbunden: Postfach zeigt den Weg zur Anmeldung
     await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.abmelden(); });
     await p.goto('http://localhost:5179/#/postfach'); await warte(1200);
