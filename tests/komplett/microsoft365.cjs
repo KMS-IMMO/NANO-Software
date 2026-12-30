@@ -49,7 +49,7 @@ const { chromium } = require('playwright');
     await p.click('.ol-aktionen button:has-text("Antworten") >> nth=0'); await warte(700);
     ok('Antwortfenster mit Empfänger', (await p.inputValue('.mail-felder label:has-text("An") input')).includes('yilmaz@example.de'));
     await p.fill('.mail-text', 'Guten Tag Herr Yilmaz,\n\ndie Kosten sind gestiegen, weil der Vertrag neu verhandelt wurde.\n\nViele Grüße');
-    await p.click('.mail-fenster button:has-text("Senden")'); await warte(1200);
+    await p.click('.mail-fenster button:has-text("Senden")'); await p.locator('.mail-fenster').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {}); await warte(600);
     akte = await q(`SELECT * FROM mails WHERE person_id = 1 ORDER BY id`);
     ok('Antwort gesendet und in der Akte (Richtung aus)', akte.length === 2 && akte[1].richtung === 'aus' && /neu verhandelt/.test(akte[1].text), JSON.stringify(akte.map((a) => a.richtung)));
     await p.click('.ol-f:has-text("Gesendete Elemente")'); await warte(900);
@@ -106,7 +106,7 @@ const { chromium } = require('playwright');
     ok('Empfängerin wird der Akte zugeordnet', /In der Akte von\s*Anna Schmidt/.test(await p.locator('.mail-fuss').innerText()));
     await p.fill('.mail-felder label:has-text("Betreff") input', 'Termin für den Handwerker');
     await p.fill('.mail-text', 'Sehr geehrte Frau Schmidt,\n\nder Handwerker kommt am Dienstag um 9 Uhr.\n\nMit freundlichen Grüßen');
-    await p.click('.mail-fenster button:has-text("Senden")'); await warte(1200);
+    await p.click('.mail-fenster button:has-text("Senden")'); await p.locator('.mail-fenster').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {}); await warte(600);
     const schmidt = await q(`SELECT * FROM mails WHERE person_id = 2`);
     ok('Neue Mail in der Akte der Mieterin', schmidt.length === 1 && schmidt[0].betreff === 'Termin für den Handwerker' && schmidt[0].conversation_id, JSON.stringify(schmidt));
 
@@ -209,7 +209,7 @@ const { chromium } = require('playwright');
 
     // Signatur direkt im Mail-Fenster eingeben; Dateien per Ziehen ins Fenster anhängen
     await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.setzeEinstellung('ms_signatur', ''); });
-    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('button:has-text("Neue E-Mail")'); await p.locator('.mail-fenster .me-feld').waitFor({ timeout: 15000 }); await warte(500);
     await p.click('.mail-optionen button:has-text("Signatur eingeben")'); await warte(300);
     await p.fill('#mail-sig-eingabe', 'Viele Grüße\nNeue Signatur KMS');
     await p.click('.mail-sig-edit button:has-text("Signatur speichern")'); await warte(500);
@@ -232,7 +232,7 @@ const { chromium } = require('playwright');
       await speichern(await listePdf('Test', 'x', ['a'], [['b']]), 'Testabrechnung 2025 Rheinblick.pdf', { bezug: 'Objekt', bezugId: 2, ordner: ['WEG Rheinblick', 'Berichte'] });
       await m.setzeEinstellung('ms_signatur', 'Gruß\nTestverwalter');
     });
-    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('button:has-text("Neue E-Mail")'); await p.locator('.mail-fenster .me-feld').waitFor({ timeout: 15000 }); await warte(500);
     ok('Signatur wird angezeigt', /Testverwalter/.test(await p.locator('.mail-sig').innerText().catch(() => '')));
     await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('Rheinbl'); await warte(700);
     await p.click('.adr-pop button:has-text("Alle Eigentümer")'); await warte(300);
@@ -251,13 +251,13 @@ const { chromium } = require('playwright');
     for (const o of wozuOrdner) { const z = p.locator('.neoss-liste .neoss-ordner', { hasText: o }); if (await z.count()) { await z.first().click(); await warte(200); } }
     await p.click('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")'); await warte(500);
     ok('Datei aus der NEOSS-Ablage angehängt', await p.locator('.mail-anhaenge .mail-datei:has-text("Testabrechnung 2025")').count() === 1);
-    await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
+    await p.click('.mail-fuss button:has-text("Senden")'); await p.locator('.mail-fenster').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {}); await warte(600);
     const ges = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Test Anhang'); return x ? (await m.mail('me', x.id)).body.content + '|' + x.hasAttachments : ''; });
     ok('Gesendet mit Signatur und Anhang', /Testverwalter/.test(ges) && /\|true$/.test(ges), ges);
 
     // Schreiben wie in Outlook: Fett, Kursiv, Liste, Wichtigkeit; Lesebereich: Kennzeichnen, Archivieren
     await p.goto('http://localhost:5179/#/postfach'); await warte(2000);
-    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('button:has-text("Neue E-Mail")'); await p.locator('.mail-fenster .me-feld').waitFor({ timeout: 15000 }); await warte(500);
     await p.click('.mail-felder label:has-text("An") input'); await p.keyboard.type('schmidt@example.de; ');
     await p.fill('.mail-felder label:has-text("Betreff") input', 'Formatiert');
     await p.click('.me-feld'); await p.keyboard.type('Normal ');
@@ -265,7 +265,7 @@ const { chromium } = require('playwright');
     await p.keyboard.type(' und '); await p.click('.me-k[title^="Kursiv"]'); await p.keyboard.type('kursiv'); await p.click('.me-k[title^="Kursiv"]');
     await p.keyboard.press('Enter'); await p.click('.me-k[title="Aufzählung"]'); await p.keyboard.type('Punkt eins');
     await p.click('.mail-optionen button:has-text("Wichtig")');
-    await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
+    await p.click('.mail-fuss button:has-text("Senden")'); await p.locator('.mail-fenster').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {}); await warte(600);
     const fm = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Formatiert'); return x ? { imp: x.importance, html: await m.mailHtml('me', x.id) } : null; });
     ok('Gesendet als HTML mit Fett, Kursiv und Liste', !!fm && /(<b>|font-weight)/.test(fm.html) && /(<i>|italic)/.test(fm.html) && /<ul/.test(fm.html), JSON.stringify(fm)?.slice(0, 300));
     ok('Hohe Wichtigkeit wird mitgesendet', fm?.imp === 'high', fm?.imp);
