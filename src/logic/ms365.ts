@@ -386,7 +386,7 @@ export async function neossDokumente(suche = '', objektId?: number | null): Prom
           (SELECT e.objekt_id FROM mietvertraege v JOIN einheiten e ON e.id = v.einheit_id WHERE v.mieter_id = d.bezug_id OR v.mieter2_id = d.bezug_id ORDER BY v.beginn DESC LIMIT 1))
       END AS objekt_id
     FROM dokumente d WHERE (LOWER(d.dateiname) LIKE $1 OR LOWER(COALESCE(d.ordner, '')) LIKE $1)
-    ORDER BY d.hinzugefuegt DESC, d.id DESC LIMIT 300`, [like]).then((l) => (objektId ? l.filter((d) => d.objekt_id === objektId) : l));
+    ORDER BY d.hinzugefuegt DESC, d.id DESC LIMIT 3000`, [like]).then((l) => (objektId ? l.filter((d) => d.objekt_id === objektId) : l));
 }
 
 /* ---------------- Signatur ---------------- */

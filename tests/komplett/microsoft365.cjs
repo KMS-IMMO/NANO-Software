@@ -228,7 +228,14 @@ const { chromium } = require('playwright');
     ok('Vorschlag aus den Stammdaten übernommen', /yilmaz@example\.de/.test(await p.inputValue('.mail-felder label:has-text("An") input')));
     await p.fill('.mail-felder label:has-text("Betreff") input', 'Test Anhang'); await p.fill('.mail-text', 'Hallo');
     await p.click('button:has-text("Aus NEOSS anhängen")'); await warte(800);
-    await p.click('.neoss-liste button:has-text("Testabrechnung 2025")'); await warte(500);
+    ok('Aus NEOSS: Ordner werden angezeigt', await p.locator('.neoss-liste .neoss-ordner').count() > 0 && await p.locator('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")').count() === 0);
+    await p.click('.neoss-ansicht button:has-text("Liste")'); await warte(300);
+    ok('Aus NEOSS: Liste zeigt alle Dateien', await p.locator('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")').count() === 1);
+    await p.click('.neoss-ansicht button:has-text("Ordner")'); await warte(300);
+    const wozuOrdner = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const d = (await m.neossDokumente('Testabrechnung 2025'))[0]; return [d?.wozu || 'Ohne Zuordnung', ...String(d?.ordner ?? '').split('/').filter(Boolean)]; });
+    // Ist eine Liegenschaft gewählt, fehlt die oberste Ebene (Liegenschaft) im Baum
+    for (const o of wozuOrdner) { const z = p.locator('.neoss-liste .neoss-ordner', { hasText: o }); if (await z.count()) { await z.first().click(); await warte(200); } }
+    await p.click('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")'); await warte(500);
     ok('Datei aus der NEOSS-Ablage angehängt', await p.locator('.mail-anhaenge .mail-datei:has-text("Testabrechnung 2025")').count() === 1);
     await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
     const ges = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Test Anhang'); return x ? (await m.mail('me', x.id)).body.content + '|' + x.hasAttachments : ''; });

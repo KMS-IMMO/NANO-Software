@@ -1436,6 +1436,9 @@ table.list.kompakt td, table.list.kompakt th { padding-top: 6px; padding-bottom:
 .neoss-liste { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
 .neoss-liste button { display: flex; gap: 10px; align-items: center; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; padding: 9px 12px; }
 .neoss-liste button:last-child { border-bottom: 0; } .neoss-liste button:hover { background: var(--accent-soft); }
+.neoss-liste button.neoss-ordner { gap: 7px; color: var(--text); }
+.neoss-liste button.neoss-ordner svg { color: var(--accent, #b08a4a); flex: none; }
+.neoss-ansicht { width: auto; flex: none; } .neoss-ansicht button { display: inline-flex; gap: 5px; align-items: center; }
 .neoss-t { flex: 1; display: flex; flex-direction: column; min-width: 0; } .neoss-t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .neoss-t small { color: var(--muted); font-size: 11.5px; }
 .ol-html { width: 100%; border: 0; display: block; min-height: 200px; background: #fff; border-radius: 8px; }
 .ol-textwahl { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
