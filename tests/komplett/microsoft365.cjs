@@ -193,6 +193,25 @@ const { chromium } = require('playwright');
     ok('Umschalten auf „Nur Text“', /anbei erhalten Sie unsere Rechnung/.test(await p.locator('.ol-text').innerText().catch(() => '')));
     await p.click('.ol-textwahl button'); await warte(300);
 
+    // Signatur direkt im Mail-Fenster eingeben; Dateien per Ziehen ins Fenster anhängen
+    await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.setzeEinstellung('ms_signatur', ''); });
+    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('.mail-optionen button:has-text("Signatur eingeben")'); await warte(300);
+    await p.fill('#mail-sig-eingabe', 'Viele Grüße\nNeue Signatur KMS');
+    await p.click('.mail-sig-edit button:has-text("Signatur speichern")'); await warte(500);
+    const sigNeu = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); return m.signatur(); });
+    ok('Signatur im Mail-Fenster eingegeben und gespeichert', /Neue Signatur KMS/.test(await p.locator('.mail-sig').innerText().catch(() => '')) && /Neue Signatur KMS/.test(sigNeu), sigNeu);
+    await p.evaluate(() => {
+      const dt = new DataTransfer(); dt.items.add(new File(['Hallo Welt'], 'Gezogen.txt', { type: 'text/plain' }));
+      const ziel = document.querySelector('.me-feld');
+      for (const typ of ['dragenter', 'dragover', 'drop']) ziel.dispatchEvent(new DragEvent(typ, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    });
+    await warte(600);
+    ok('Datei ins Fenster gezogen erscheint als Anhang', await p.locator('.mail-anhaenge .mail-datei:has-text("Gezogen.txt")').count() === 1);
+    ok('Gezogene Datei nicht in den Text eingefügt', !/Gezogen|Hallo Welt/.test(await p.locator('.me-feld').innerText().catch(() => '')));
+    ok('Ablage-Hinweis nach dem Loslassen weg', await p.locator('.mail-ablage').count() === 0);
+    await p.click('.mail-fuss button:has-text("Abbrechen")'); await warte(300);
+
     // Signatur, Empfänger-Vorschläge, Gruppe in Bcc, Aus NEOSS anhängen
     await p.evaluate(async () => {
       const { listePdf } = await import('/src/lib/pdf.ts'); const { speichern } = await import('/src/lib/dateien.ts'); const m = await import('/src/logic/ms365.ts');

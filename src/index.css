@@ -1424,6 +1424,12 @@ table.list.kompakt td, table.list.kompakt th { padding-top: 6px; padding-bottom:
 .adr-ic.gruppe { background: var(--accent-soft); }
 .adr-t { display: flex; flex-direction: column; min-width: 0; } .adr-t b { font-size: 13px; } .adr-t small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-sig { margin-top: 6px; border-left: 3px solid var(--line); padding: 2px 0 2px 12px; }
+.mail-sig-edit { display: flex; flex-direction: column; gap: 6px; }
+.mail-sig-edit textarea { width: 100%; font: inherit; font-size: 13px; line-height: 1.5; }
+.mail-sig .link { margin-top: 2px; }
+.mail-fenster { position: relative; }
+.mail-ablage { position: absolute; inset: 8px; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 2px dashed var(--accent, #b08a4a); border-radius: 14px; background: rgba(255,255,255,.88); color: var(--text); font-weight: 600; pointer-events: none; }
 .mail-sig pre { margin: 4px 0 0; font-family: inherit; font-size: 13px; color: var(--muted); white-space: pre-wrap; line-height: 1.5; }
 .neoss-anhang { width: 720px; }
 .neoss-filter { gap: 8px; margin-bottom: 10px; } .neoss-filter .ol-suche input { width: 100%; } .neoss-filter select { max-width: 240px; }

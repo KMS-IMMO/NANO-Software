@@ -6,7 +6,7 @@ import { ArrowDown, FolderOpen, MailCheck, Paperclip, PenLine, Search, Send, Tri
 import { MailEditor, textZuHtml } from './MailEditor';
 import { db, type Row } from '../db';
 import {
-  adressen, adressVorschlaege, fuellen, GRENZE, neossDokumente, postfaecher, senden, signatur, status, vorlagen, zuordnen, zurAkte,
+  adressen, adressVorschlaege, fuellen, GRENZE, neossDokumente, postfaecher, senden, setzeEinstellung, signatur, status, vorlagen, zuordnen, zurAkte,
   type Datei, type Entwurf, type Konto, type Postfach, type Vorschlag, type Zuordnung,
 } from '../logic/ms365';
 import { lesen } from '../lib/dateien';
@@ -36,6 +36,11 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
   const datei = useRef<HTMLInputElement>(null);
   const [sig, setSig] = useState('');
   const [mitSig, setMitSig] = useState(true);
+  /** Signatur direkt im Fenster eingeben oder ändern (null = zu) */
+  const [sigEdit, setSigEdit] = useState<string | null>(null);
+  /** Dateien werden gerade über das Fenster gezogen */
+  const [ziehtDatei, setZiehtDatei] = useState(false);
+  const zieh = useRef(0);
   const [bccZeigen, setBccZeigen] = useState(!!start.bcc);
   const [neossWahl, setNeossWahl] = useState(false);
   const [hinweis, setHinweis] = useState('');
@@ -88,6 +93,23 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
     if (datei.current) datei.current.value = '';
   }
 
+  async function sigSpeichern() {
+    const t = (sigEdit ?? '').replace(/\s+$/, '');
+    await setzeEinstellung('ms_signatur', t);
+    setSig(t); setMitSig(!!t.trim()); setSigEdit(null);
+  }
+
+  // Dateien aus dem Finder ins Fenster ziehen: werden Anhang (nicht in den Text eingefügt)
+  const hatDateien = (x: React.DragEvent) => Array.from(x.dataTransfer?.types ?? []).includes('Files');
+  const ziehRein = (x: React.DragEvent) => { if (!hatDateien(x)) return; x.preventDefault(); zieh.current++; setZiehtDatei(true); };
+  const ziehUeber = (x: React.DragEvent) => { if (!hatDateien(x)) return; x.preventDefault(); x.stopPropagation(); x.dataTransfer.dropEffect = 'copy'; };
+  const ziehRaus = (x: React.DragEvent) => { if (!hatDateien(x)) return; zieh.current = Math.max(0, zieh.current - 1); if (!zieh.current) setZiehtDatei(false); };
+  const ablegenDatei = (x: React.DragEvent) => {
+    if (!hatDateien(x)) return;
+    x.preventDefault(); x.stopPropagation(); zieh.current = 0; setZiehtDatei(false);
+    dateienDazu(x.dataTransfer.files);
+  };
+
   const groesse = e.dateien.reduce((s, d) => s + d.bytes.length, 0);
 
   async function los(nurEntwurf: boolean) {
@@ -123,7 +145,9 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal mail-fenster" onClick={(x) => x.stopPropagation()}>
+      <div className={'modal mail-fenster' + (ziehtDatei ? ' zieht-datei' : '')} onClick={(x) => x.stopPropagation()}
+        onDragEnterCapture={ziehRein} onDragOverCapture={ziehUeber} onDragLeaveCapture={ziehRaus} onDropCapture={ablegenDatei}>
+        {ziehtDatei && <div className="mail-ablage"><Paperclip size={22} />Dateien hier loslassen, sie werden angehängt</div>}
         <div className="card-head"><h3>{titel}</h3><span className="pill ms-pill">über Outlook</span></div>
         {konto === null && <p className="info">Noch nicht mit Microsoft 365 verbunden. <Link to="/microsoft-365" onClick={onClose}>Jetzt verbinden</Link></p>}
         <div className="mail-felder">
@@ -150,11 +174,20 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
             onClick={() => setE({ ...e, lesebestaetigung: !e.lesebestaetigung })}><MailCheck size={14} />Lesebestätigung</button>
           <button type="button" className={'mo' + (e.zustellbestaetigung ? ' an' : '')} aria-pressed={!!e.zustellbestaetigung} title="Übermittlungsbestätigung anfordern"
             onClick={() => setE({ ...e, zustellbestaetigung: !e.zustellbestaetigung })}><Truck size={14} />Übermittlungsbestätigung</button>
-          {sig.trim() && <button type="button" className={'mo' + (mitSig ? ' an' : '')} aria-pressed={mitSig} title="Signatur anfügen" onClick={() => setMitSig(!mitSig)}><PenLine size={14} />Signatur</button>}
+          <button type="button" className={'mo' + (sig.trim() && mitSig ? ' an' : '')} aria-pressed={!!sig.trim() && mitSig} title={sig.trim() ? 'Signatur anfügen' : 'Signatur eingeben'}
+            onClick={() => (sig.trim() ? setMitSig(!mitSig) : setSigEdit(''))}><PenLine size={14} />{sig.trim() ? 'Signatur' : 'Signatur eingeben'}</button>
         </div>
         <MailEditor html={startHtml} schluessel={editorStand} onChange={(h, t) => setE((x) => ({ ...x, html: h, text: t }))} />
-        {sig.trim() && mitSig && <div className="mail-sig">
-          {mitSig && <pre>{sig}</pre>}</div>}
+        {sigEdit !== null ? <div className="mail-sig mail-sig-edit">
+          <b className="small">Ihre Signatur</b>
+          <textarea id="mail-sig-eingabe" rows={5} autoFocus value={sigEdit} onChange={(x) => setSigEdit(x.target.value)}
+            placeholder={'Mit freundlichen Grüßen\n\nMax Mustermann\nKMS Immobilien\nTelefon …'} />
+          <div className="row"><button className="primary small-btn" onClick={sigSpeichern}>Signatur speichern</button>
+            <button className="small-btn" onClick={() => setSigEdit(null)}>Abbrechen</button>
+            <span className="muted small">Gilt für alle neuen Mails. Ändern auch unter Microsoft 365.</span></div>
+        </div> : sig.trim() && mitSig && <div className="mail-sig">
+          <pre>{sig}</pre>
+          <button type="button" className="link small" onClick={() => setSigEdit(sig)}>Signatur bearbeiten</button></div>}
         {(e.modus === 'antworten' || e.modus === 'allen' || e.modus === 'weiterleiten') && <p className="muted small">Die ursprüngliche Mail wird wie in Outlook unten angehängt.</p>}
         <div className="mail-anhaenge">
           {e.dateien.map((d, i) => (
@@ -162,6 +195,7 @@ export function MailFenster({ start, onClose, onGesendet }: { start: MailStart; 
               <button className="icon-btn" title="Anhang entfernen" onClick={() => setE({ ...e, dateien: e.dateien.filter((_, k) => k !== i) })}><X size={14} /></button></span>))}
           <button className="small-btn" onClick={() => setNeossWahl(true)}><FolderOpen size={14} />Aus NEOSS anhängen</button>
           <button className="small-btn" onClick={() => datei.current?.click()}><Paperclip size={14} />Datei vom Rechner</button>
+          {!e.dateien.length && <span className="muted small">oder Dateien einfach ins Fenster ziehen</span>}
           {groesse > 0 && <span className={'muted small' + (groesse > GRENZE ? ' neg' : '')}>zusammen {kb(groesse)} von 3 MB</span>}
           <input ref={datei} type="file" multiple hidden onChange={(x) => dateienDazu(x.target.files)} />
         </div>
