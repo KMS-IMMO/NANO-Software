@@ -75,6 +75,20 @@ const { chromium } = require('playwright');
     if (await p.locator('.modal.breit').count()) await p.mouse.click(5, 5);
     await warte(300);
 
+    // Anhang herunterladen und in einen gewählten Ordner in Dokumente ablegen
+    const [laden] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(() => null), p.click('.ol-anh button:has-text("Herunterladen")')]);
+    ok('Anhang herunterladen', laden?.suggestedFilename() === 'Rechnung-2026-0815.pdf', laden?.suggestedFilename());
+    await p.click('.ol-anh button:has-text("In Dokumente ablegen")'); await warte(900);
+    ok('„In Dokumente ablegen“ zeigt die Ordner', await p.locator('.ablage-wahl .ablage-o').count() > 1);
+    await p.click('.ablage-wahl .seg button:has-text("Liegenschaft")'); await warte(700);
+    await p.click('.ablage-wahl button:has-text("Neuer Ordner")'); await p.fill('.ablage-neu input', 'Mail-Test');
+    await p.click('.ablage-neu button:has-text("Anlegen")'); await warte(600);
+    ok('Neuer Ordner im Fenster angelegt und gewählt', /Mail-Test/.test(await p.locator('.ablage-o.gewaehlt').innerText().catch(() => '')));
+    await p.click('.ablage-wahl button:has-text("Hier ablegen")'); await warte(900);
+    const abg = await p.evaluate(async () => { const { db } = await import('/src/db/index.ts'); return (await db.select("SELECT bezug, ordner FROM dokumente WHERE dateiname = 'Rechnung-2026-0815.pdf' ORDER BY id DESC LIMIT 1"))[0] ?? null; });
+    ok('Anhang liegt im gewählten Ordner', abg?.bezug === 'Objekt' && abg?.ordner === 'Mail-Test', JSON.stringify(abg));
+    ok('Meldung nennt den Ordner', /Mail-Test/.test(await p.locator('body').innerText()));
+
     // Freigegebenes Postfach aufklappen
     await p.click('.ol-konto:has-text("Service")'); await warte(1000);
     const svc = await p.locator('.ol-ordner').innerText();
@@ -193,6 +207,25 @@ const { chromium } = require('playwright');
     ok('Umschalten auf „Nur Text“', /anbei erhalten Sie unsere Rechnung/.test(await p.locator('.ol-text').innerText().catch(() => '')));
     await p.click('.ol-textwahl button'); await warte(300);
 
+    // Signatur direkt im Mail-Fenster eingeben; Dateien per Ziehen ins Fenster anhängen
+    await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); await m.setzeEinstellung('ms_signatur', ''); });
+    await p.click('button:has-text("Neue E-Mail")'); await warte(800);
+    await p.click('.mail-optionen button:has-text("Signatur eingeben")'); await warte(300);
+    await p.fill('#mail-sig-eingabe', 'Viele Grüße\nNeue Signatur KMS');
+    await p.click('.mail-sig-edit button:has-text("Signatur speichern")'); await warte(500);
+    const sigNeu = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); return m.signatur(); });
+    ok('Signatur im Mail-Fenster eingegeben und gespeichert', /Neue Signatur KMS/.test(await p.locator('.mail-sig').innerText().catch(() => '')) && /Neue Signatur KMS/.test(sigNeu), sigNeu);
+    await p.evaluate(() => {
+      const dt = new DataTransfer(); dt.items.add(new File(['Hallo Welt'], 'Gezogen.txt', { type: 'text/plain' }));
+      const ziel = document.querySelector('.me-feld');
+      for (const typ of ['dragenter', 'dragover', 'drop']) ziel.dispatchEvent(new DragEvent(typ, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    });
+    await warte(600);
+    ok('Datei ins Fenster gezogen erscheint als Anhang', await p.locator('.mail-anhaenge .mail-datei:has-text("Gezogen.txt")').count() === 1);
+    ok('Gezogene Datei nicht in den Text eingefügt', !/Gezogen|Hallo Welt/.test(await p.locator('.me-feld').innerText().catch(() => '')));
+    ok('Ablage-Hinweis nach dem Loslassen weg', await p.locator('.mail-ablage').count() === 0);
+    await p.click('.mail-fuss button:has-text("Abbrechen")'); await warte(300);
+
     // Signatur, Empfänger-Vorschläge, Gruppe in Bcc, Aus NEOSS anhängen
     await p.evaluate(async () => {
       const { listePdf } = await import('/src/lib/pdf.ts'); const { speichern } = await import('/src/lib/dateien.ts'); const m = await import('/src/logic/ms365.ts');
@@ -209,7 +242,14 @@ const { chromium } = require('playwright');
     ok('Vorschlag aus den Stammdaten übernommen', /yilmaz@example\.de/.test(await p.inputValue('.mail-felder label:has-text("An") input')));
     await p.fill('.mail-felder label:has-text("Betreff") input', 'Test Anhang'); await p.fill('.mail-text', 'Hallo');
     await p.click('button:has-text("Aus NEOSS anhängen")'); await warte(800);
-    await p.click('.neoss-liste button:has-text("Testabrechnung 2025")'); await warte(500);
+    ok('Aus NEOSS: Ordner werden angezeigt', await p.locator('.neoss-liste .neoss-ordner').count() > 0 && await p.locator('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")').count() === 0);
+    await p.click('.neoss-ansicht button:has-text("Liste")'); await warte(300);
+    ok('Aus NEOSS: Liste zeigt alle Dateien', await p.locator('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")').count() === 1);
+    await p.click('.neoss-ansicht button:has-text("Ordner")'); await warte(300);
+    const wozuOrdner = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const d = (await m.neossDokumente('Testabrechnung 2025'))[0]; return [d?.wozu || 'Ohne Zuordnung', ...String(d?.ordner ?? '').split('/').filter(Boolean)]; });
+    // Ist eine Liegenschaft gewählt, fehlt die oberste Ebene (Liegenschaft) im Baum
+    for (const o of wozuOrdner) { const z = p.locator('.neoss-liste .neoss-ordner', { hasText: o }); if (await z.count()) { await z.first().click(); await warte(200); } }
+    await p.click('.neoss-liste .neoss-datei:has-text("Testabrechnung 2025")'); await warte(500);
     ok('Datei aus der NEOSS-Ablage angehängt', await p.locator('.mail-anhaenge .mail-datei:has-text("Testabrechnung 2025")').count() === 1);
     await p.click('.mail-fuss button:has-text("Senden")'); await warte(1200);
     const ges = await p.evaluate(async () => { const m = await import('/src/logic/ms365.ts'); const l = await m.mails('me', 'sentitems'); const x = l.find((y) => y.subject === 'Test Anhang'); return x ? (await m.mail('me', x.id)).body.content + '|' + x.hasAttachments : ''; });

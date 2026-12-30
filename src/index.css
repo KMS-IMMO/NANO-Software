@@ -1403,6 +1403,19 @@ table.list.kompakt td, table.list.kompakt th { padding-top: 6px; padding-bottom:
 .ol-akte-wahl { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 .ol-akte-wahl button { justify-content: flex-start; }
 .ol-anh { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.ol-anh .mail-datei .link { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; }
+.ablage-wahl { width: 640px; }
+.ablage-filter { gap: 10px; margin-bottom: 10px; } .ablage-filter .seg { width: auto; flex: none; } .ablage-filter select { min-width: 0; }
+.ablage-baum { max-height: 380px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 0; }
+.ablage-o { display: flex; align-items: center; gap: 2px; padding-right: 10px; }
+.ablage-o.gewaehlt { background: var(--accent-soft); }
+.ablage-o .ablage-pfeil { width: 24px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0; color: var(--muted); }
+.ablage-o .ablage-name { flex: 1; display: flex; align-items: center; gap: 7px; border: 0; background: transparent; text-align: left; padding: 6px 4px; border-radius: 6px; color: var(--text); }
+.ablage-o .ablage-name svg { color: var(--accent, #b08a4a); flex: none; }
+.ablage-o .ablage-name small { margin-left: auto; }
+.ablage-o.gewaehlt .ablage-name { font-weight: 600; }
+.ablage-neu { gap: 8px; margin-top: 10px; } .ablage-neu input { flex: 1; }
+.ablage-ziel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-text, .sv-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; line-height: 1.65; margin: 0; }
 .mail-datei { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 13px; background: var(--head); flex-wrap: wrap; }
 .mail-pdf { background: #c0392b; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 4px; }
@@ -1424,12 +1437,21 @@ table.list.kompakt td, table.list.kompakt th { padding-top: 6px; padding-bottom:
 .adr-ic.gruppe { background: var(--accent-soft); }
 .adr-t { display: flex; flex-direction: column; min-width: 0; } .adr-t b { font-size: 13px; } .adr-t small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-sig { margin-top: 6px; border-left: 3px solid var(--line); padding: 2px 0 2px 12px; }
+.mail-sig-edit { display: flex; flex-direction: column; gap: 6px; }
+.mail-sig-edit textarea { width: 100%; font: inherit; font-size: 13px; line-height: 1.5; }
+.mail-sig .link { margin-top: 2px; }
+.mail-fenster { position: relative; }
+.mail-ablage { position: absolute; inset: 8px; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 2px dashed var(--accent, #b08a4a); border-radius: 14px; background: rgba(255,255,255,.88); color: var(--text); font-weight: 600; pointer-events: none; }
 .mail-sig pre { margin: 4px 0 0; font-family: inherit; font-size: 13px; color: var(--muted); white-space: pre-wrap; line-height: 1.5; }
 .neoss-anhang { width: 720px; }
 .neoss-filter { gap: 8px; margin-bottom: 10px; } .neoss-filter .ol-suche input { width: 100%; } .neoss-filter select { max-width: 240px; }
 .neoss-liste { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
 .neoss-liste button { display: flex; gap: 10px; align-items: center; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; padding: 9px 12px; }
 .neoss-liste button:last-child { border-bottom: 0; } .neoss-liste button:hover { background: var(--accent-soft); }
+.neoss-liste button.neoss-ordner { gap: 7px; color: var(--text); }
+.neoss-liste button.neoss-ordner svg { color: var(--accent, #b08a4a); flex: none; }
+.neoss-ansicht { width: auto; flex: none; } .neoss-ansicht button { display: inline-flex; gap: 5px; align-items: center; }
 .neoss-t { flex: 1; display: flex; flex-direction: column; min-width: 0; } .neoss-t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .neoss-t small { color: var(--muted); font-size: 11.5px; }
 .ol-html { width: 100%; border: 0; display: block; min-height: 200px; background: #fff; border-radius: 8px; }
 .ol-textwahl { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
