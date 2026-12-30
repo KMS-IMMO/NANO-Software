@@ -75,6 +75,20 @@ const { chromium } = require('playwright');
     if (await p.locator('.modal.breit').count()) await p.mouse.click(5, 5);
     await warte(300);
 
+    // Anhang herunterladen und in einen gewählten Ordner in Dokumente ablegen
+    const [laden] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(() => null), p.click('.ol-anh button:has-text("Herunterladen")')]);
+    ok('Anhang herunterladen', laden?.suggestedFilename() === 'Rechnung-2026-0815.pdf', laden?.suggestedFilename());
+    await p.click('.ol-anh button:has-text("In Dokumente ablegen")'); await warte(900);
+    ok('„In Dokumente ablegen“ zeigt die Ordner', await p.locator('.ablage-wahl .ablage-o').count() > 1);
+    await p.click('.ablage-wahl .seg button:has-text("Liegenschaft")'); await warte(700);
+    await p.click('.ablage-wahl button:has-text("Neuer Ordner")'); await p.fill('.ablage-neu input', 'Mail-Test');
+    await p.click('.ablage-neu button:has-text("Anlegen")'); await warte(600);
+    ok('Neuer Ordner im Fenster angelegt und gewählt', /Mail-Test/.test(await p.locator('.ablage-o.gewaehlt').innerText().catch(() => '')));
+    await p.click('.ablage-wahl button:has-text("Hier ablegen")'); await warte(900);
+    const abg = await p.evaluate(async () => { const { db } = await import('/src/db/index.ts'); return (await db.select("SELECT bezug, ordner FROM dokumente WHERE dateiname = 'Rechnung-2026-0815.pdf' ORDER BY id DESC LIMIT 1"))[0] ?? null; });
+    ok('Anhang liegt im gewählten Ordner', abg?.bezug === 'Objekt' && abg?.ordner === 'Mail-Test', JSON.stringify(abg));
+    ok('Meldung nennt den Ordner', /Mail-Test/.test(await p.locator('body').innerText()));
+
     // Freigegebenes Postfach aufklappen
     await p.click('.ol-konto:has-text("Service")'); await warte(1000);
     const svc = await p.locator('.ol-ordner').innerText();

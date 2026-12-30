@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Archive, ChevronDown, ChevronRight, FileText, Folder, FolderInput, Forward, Inbox, Mail as MailIcon, MailOpen, Paperclip, Pencil, Plus, RefreshCw,
+  Archive, ChevronDown, ChevronRight, Download, ExternalLink, FileText, Folder, FolderInput, Forward, Inbox, Mail as MailIcon, MailOpen, Paperclip, Pencil, Plus, RefreshCw,
   Reply, ReplyAll, Search, Send, Trash2, TriangleAlert, Unplug, Flag, Printer, ArrowDown,
 } from 'lucide-react';
 import { db, type Row } from '../db';
@@ -13,7 +13,8 @@ import {
 } from '../logic/ms365';
 import { MailFenster, type MailStart } from '../components/MailFenster';
 import { RechnungErfassen } from '../components/RechnungErfassen';
-import { oeffnen, speichern } from '../lib/dateien';
+import { AblageWahl } from '../components/AblageWahl';
+import { oeffnen } from '../lib/dateien';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -105,6 +106,7 @@ export function PostfachPage() {
   const [loeschFrage, setLoeschFrage] = useState(false);
   const [personWahl, setPersonWahl] = useState(false);
   const [ausgabe, setAusgabe] = useState<File | null>(null);
+  const [ablageFuer, setAblageFuer] = useState<{ name: string; bytes: Uint8Array; start: { art: 'Objekt' | 'Person' | 'Firma'; id: number } | null } | null>(null);
   const [stand, setStand] = useState(0);
 
   useEffect(() => {
@@ -269,33 +271,32 @@ export function PostfachPage() {
     await gelesen(wahl.postfach, voll.id, false).catch(() => {});
     setListe((l) => l.map((x) => (x.id === voll.id ? { ...x, isRead: false } : x)));
   }
-  async function anhangAktion(a: Anhang, art: 'oeffnen' | 'ablage' | 'ausgabe') {
+  async function anhangAktion(a: Anhang, art: 'oeffnen' | 'ablage' | 'ausgabe' | 'laden') {
     if (!voll || !wahl) return;
     try {
       const bytes = await anhangLaden(wahl.postfach, voll.id, a.id);
       if (art === 'ausgabe') { setAusgabe(new File([bytes as BlobPart], a.name, { type: a.contentType || 'application/pdf' })); return; }
       if (art === 'ablage') {
-        let pfad: string;
-        if (zu?.objekt_id) {
-          const o = (await db.select(`SELECT name FROM objekte WHERE id = $1`, [zu.objekt_id]))[0];
-          pfad = await speichern(bytes, a.name, { bezug: 'Objekt', bezugId: zu.objekt_id, ordner: [o?.name ?? 'Liegenschaft', 'E-Mail-Anhänge'] });
-        } else if (zu) {
-          pfad = await speichern(bytes, a.name, { bezug: zu.art === 'person' ? 'Person' : 'Firma', bezugId: zu.id, ordner: [zu.art === 'person' ? 'Personen' : 'Firmen', zu.name, 'E-Mail-Anhänge'] });
-        } else {
-          pfad = await speichern(bytes, a.name, { bezug: 'Person', bezugId: 0, ordner: ['E-Mail-Anhänge'] });
-        }
-        setInfo(`„${a.name}“ liegt in der Ablage.`);
-        return void pfad;
+        setAblageFuer({ name: a.name, bytes, start: zu?.objekt_id ? { art: 'Objekt', id: zu.objekt_id } : zu ? { art: zu.art === 'person' ? 'Person' : 'Firma', id: zu.id } : null });
+        return;
       }
       if (!isTauri) {
         const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: a.contentType }));
         const x = document.createElement('a'); x.href = url; x.download = a.name; x.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+        if (art === 'laden') setInfo(`„${a.name}“ wurde heruntergeladen.`);
         return;
       }
       const { downloadDir, join } = await import('@tauri-apps/api/path');
-      const { writeFile } = await import('@tauri-apps/plugin-fs');
-      const ziel = await join(await downloadDir(), a.name.replace(/[<>:"/\\|?*]/g, '-'));
+      const { writeFile, exists } = await import('@tauri-apps/plugin-fs');
+      const sauber = a.name.replace(/[<>:"/\\|?*]/g, '-');
+      let ziel = await join(await downloadDir(), sauber);
+      // Beim Herunterladen nichts überschreiben: „Name (2).pdf“
+      if (art === 'laden') {
+        const punkt = sauber.lastIndexOf('.'), stamm = punkt > 0 ? sauber.slice(0, punkt) : sauber, end = punkt > 0 ? sauber.slice(punkt) : '';
+        for (let n = 2; n < 100 && (await exists(ziel).catch(() => false)); n++) ziel = await join(await downloadDir(), `${stamm} (${n})${end}`);
+      }
       await writeFile(ziel, bytes);
+      if (art === 'laden') { setInfo(`„${ziel.split(/[\\/]/).pop()}“ liegt jetzt im Ordner Downloads.`); return; }
       oeffnen(ziel);
     } catch (e: any) { setFehler(String(e?.message ?? e)); }
   }
@@ -447,8 +448,9 @@ export function PostfachPage() {
                 {anh.map((a) => (
                   <div key={a.id} className="mail-datei">
                     <b className="mail-pdf">{(a.name.split('.').pop() ?? '').toUpperCase().slice(0, 4)}</b>{a.name} · {kb(a.size)}
-                    <button className="link" onClick={() => anhangAktion(a, 'oeffnen')}>Öffnen</button>
-                    <button className="link" onClick={() => anhangAktion(a, 'ablage')}>In Ablage</button>
+                    <button className="link" title="Anhang öffnen" onClick={() => anhangAktion(a, 'oeffnen')}><ExternalLink size={14} />Öffnen</button>
+                    <button className="link" title="In den Ordner Downloads speichern" onClick={() => anhangAktion(a, 'laden')}><Download size={14} />Herunterladen</button>
+                    <button className="link" title="Ordner in Dokumente wählen und dort ablegen" onClick={() => anhangAktion(a, 'ablage')}><FolderInput size={14} />In Dokumente ablegen</button>
                     {/\.pdf$/i.test(a.name) && <button className="link" onClick={() => anhangAktion(a, 'ausgabe')}>Als Ausgabe erfassen</button>}
                   </div>))}
               </div>}
@@ -457,6 +459,8 @@ export function PostfachPage() {
             </>)}
         </article>
       </div>
+      {ablageFuer && <AblageWahl name={ablageFuer.name} bytes={ablageFuer.bytes} start={ablageFuer.start}
+        onClose={() => setAblageFuer(null)} onFertig={(t) => { setInfo(t); setAblageFuer(null); }} />}
       {fenster && <MailFenster start={fenster} onClose={() => setFenster(null)} onGesendet={(t) => { setInfo(t); if (wahl) listeLaden(wahl); }} />}
       {ausgabe && (
         <div className="modal-bg" onClick={() => setAusgabe(null)}>
