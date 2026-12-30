@@ -1,6 +1,7 @@
 // Transaktionsliste unter „Einnahmen & Ausgaben“: alle gebuchten Zahlungen einer Liegenschaft, nach Buchungsdatum sortiert.
 // Jede Zeile ist direkt bearbeitbar (Datum, Art, Betrag, Konto, Einheit, Buchungsjahr, Unternehmen, Text, Rechnungs-Nr., § 35a, Notiz, Bank/bar).
 // Gespeichert wird beim Verlassen eines Feldes bzw. beim Auswählen. Abgeschlossene Jahre bleiben gesperrt.
+import { buchungsjahre } from '../logic/buchungsjahre';
 import { useEffect, useMemo, useState } from 'react';
 import { kontoWechselNachfragen } from '../logic/kontoPosten';
 import { ArrowDownUp, Check, Printer, Search, StickyNote, Trash2 } from 'lucide-react';
@@ -233,7 +234,7 @@ function Zeile({ r, konten, einheiten, aendern, loeschen }: { r: Row; konten: Ro
         onChange={(e) => aendern(r, { einheit_id: e.target.value ? Number(e.target.value) : null })}>
         <option value="">{vz > 0 ? 'Gesamtes Objekt' : 'Alle Einheiten'}</option>{einheiten.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></td>
       <td><select className="tl-jahr" value={bj} onChange={(e) => aendern(r, { jahr: Number(e.target.value) })}>
-        {[...new Set([dj - 1, dj, dj + 1, bj])].sort().map((j) => <option key={j} value={j}>{j}</option>)}</select></td>
+        {buchungsjahre(dj, bj).map((j) => <option key={j} value={j}>{j}</option>)}</select></td>
       <td><input className="tl-text" list="tl-firmen" value={firma} placeholder={r.gegenpartei ?? ''} onChange={(e) => setFirma(e.target.value)} onBlur={textFeld(firma, r.firma, 'firma', setFirma)} /></td>
       <td><input className="tl-text breit" value={text} title={text} onChange={(e) => setText(e.target.value)} onBlur={textFeld(text, r.text, 'text', setText)} /></td>
       <td><input className="tl-text schmal" value={rg} onChange={(e) => setRg(e.target.value)} onBlur={textFeld(rg, r.rg_nr, 'rechnungsnr', setRg)} /></td>

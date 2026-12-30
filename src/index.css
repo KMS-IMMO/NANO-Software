@@ -787,11 +787,11 @@ tr:hover .pill { transform: scale(1.04); }
 .bf-anteile label span { flex: 1; }
 .bf-anteile input { width: 120px; text-align: right; }
 
-.bf-jahre { position: relative; display: inline-grid; grid-template-columns: repeat(3, 92px); background: var(--head); border-radius: 10px; padding: 3px; }
-.bf-jahre button { position: relative; z-index: 1; width: 92px; display: flex; justify-content: center; text-align: center; background: none; border: none; box-shadow: none; padding: 8px 0; font-weight: 600; color: var(--muted); transition: color .25s; }
+.bf-jahre { position: relative; display: inline-grid; grid-template-columns: repeat(var(--n, 3), 80px); background: var(--head); border-radius: 10px; padding: 3px; }
+.bf-jahre button { position: relative; z-index: 1; width: 80px; display: flex; justify-content: center; text-align: center; background: none; border: none; box-shadow: none; padding: 8px 0; font-weight: 600; color: var(--muted); transition: color .25s; }
 .bf-jahre button.an { color: #fff; }
-.bf-jahr-gleiter { position: absolute; top: 3px; bottom: 3px; left: 3px; width: 92px; border-radius: 8px; background: var(--accent); box-shadow: 0 4px 12px rgba(176,138,74,.35);
-  transform: translateX(calc(var(--i, 1) * 92px)); transition: transform .4s var(--feder); }
+.bf-jahr-gleiter { position: absolute; top: 3px; bottom: 3px; left: 3px; width: 80px; border-radius: 8px; background: var(--accent); box-shadow: 0 4px 12px rgba(176,138,74,.35);
+  transform: translateX(calc(var(--i, 1) * 80px)); transition: transform .4s var(--feder); }
 .bf-buchen { min-width: 120px; justify-content: center; }
 /* Buchen-Knopf: eckiger, großer Tastbereich mit Aufschrift (14.12.2026) */
 .buchen-fenster .row.end { justify-content: flex-end; }
