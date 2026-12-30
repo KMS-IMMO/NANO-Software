@@ -15,7 +15,7 @@ import { sperrText } from '../logic/abschluss';
 import { DatumFeld } from '../components/DatumFeld';
 import { HausgeldMonate } from '../components/HausgeldMonate';
 import { abweichungen, handzahlungAufPosten, handzahlungText, type Abweichung } from '../logic/handzahlung';
-import { aufPassendenPosten, kontoKonflikte, type KontoKonflikt } from '../logic/kontoPosten';
+import { aufPassendenPosten, kontoAnPostenAnpassen, kontoKonflikte, type KontoKonflikt } from '../logic/kontoPosten';
 import { betragEinfuegen, betragTippen } from '../components/BetragFeld';
 
 const heute = () => new Date().toISOString().slice(0, 10);
@@ -218,7 +218,7 @@ export function SollstellungenPage() {
       {konfl.length > 0 && (
         <section className="card konto-konflikte">
           <div className="card-head"><h2>Konto passt nicht zum Posten</h2></div>
-          <p className="muted small">Diese Zahlungen hängen an einem Posten einer anderen Art als ihr Konto (z. B. auf 1001 Nebenkosten gebucht, aber mit „Kaltmiete“ verbunden). Für Sollstellungen und Nebenkostenabrechnung zählt der Posten. „Umhängen“ verbindet die Zahlung mit dem passenden Posten, der alte ist danach wieder offen.</p>
+          <p className="muted small">Diese Zahlungen hängen an einem Posten einer anderen Art als ihr Konto (z. B. auf 1001 Nebenkosten gebucht, aber mit „Kaltmiete“ verbunden). Für Sollstellungen und Nebenkostenabrechnung zählt der Posten. Gehört die Zahlung zu einem anderen Posten, hängst du sie um (der alte ist danach wieder offen). Stimmt der Posten und nur das Konto ist falsch, änderst du das Konto.</p>
           <div className="tablewrap"><table className="list">
             <thead><tr><th>Datum</th><th>Einheit</th><th>Konto</th><th>Text</th><th className="num">Betrag</th><th>Hängt an</th><th>Passend</th><th /></tr></thead>
             <tbody>{konfl.map((k) => (
@@ -230,7 +230,10 @@ export function SollstellungenPage() {
                 <td className="num">{eur(k.betrag)}</td>
                 <td><span className="pill st-mahnen">{k.alt}</span></td>
                 <td>{k.ziel ?? <span className="muted">kein Posten</span>}</td>
-                <td className="actions">{k.ziel && <button className="link" onClick={async () => { try { setInfo(await aufPassendenPosten(k.id)); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Auf {k.ziel} umhängen</button>}</td>
+                <td className="actions">
+                  {k.ziel && <button className="link" title={k.zielOffen < k.betrag - 0.005 ? `${k.ziel} ist schon (fast) bezahlt: danach stünden dort ${eur(k.betrag - Math.max(0, k.zielOffen))} mehr gezahlt` : `${k.alt} ist danach wieder offen`} onClick={async () => { try { setInfo(await aufPassendenPosten(k.id)); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Auf {k.ziel} umhängen{k.zielOffen < k.betrag - 0.005 && <span className="small posten-mehr"> (dann {eur(k.betrag - Math.max(0, k.zielOffen))} mehr gezahlt)</span>}</button>}
+                  {k.altKonto && <button className="link" title={`Die Zahlung bleibt bei ${k.alt}, nur das Konto wird korrigiert`} onClick={async () => { try { setInfo(await kontoAnPostenAnpassen(k.id)); } catch (e) { setInfo(String((e as Error)?.message ?? e)); } load(); }}>Konto auf {k.altKonto.split(' ')[0]} ändern</button>}
+                </td>
               </tr>))}</tbody>
           </table></div>
         </section>)}
